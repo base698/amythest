@@ -83,7 +83,7 @@ type strandBoardLinks struct {
 	boards  map[string]string
 	sources map[string]string
 	matches []strandMatch
-	store   *board.Store
+	store   board.Backend
 }
 
 func (s *Server) readStrandBoardLinks(boards, sources map[string]string) strandBoardLinks {

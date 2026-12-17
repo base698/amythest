@@ -200,8 +200,7 @@ export function StrandDecisions({ project, projectId, bead, revision, csrf, draf
   return <section className="strand-decisions" aria-labelledby={heading} aria-busy={busy} ref={area}>
     <h3 id={heading}>{ready ? <>Needs you <small>{ready}</small></> : 'Reviews'}</h3>
     {problem && <p role="alert">{problem} Showing the last read. <button type="button" className="quiet" onClick={reload}>Retry reviews</button></p>}
-    {unverified && <p className="strand-decisions-note"><b>Read-only.</b> This server has no way to confirm that a person is deciding,
-      so nobody can approve, reject, request changes or take over here.</p>}
+    {unverified && <p className="strand-decisions-note"><b>Read-only.</b> Decisions need a review passkey. If setup is available, open Handoffs to register one.</p>}
     {lock && !problem && <p className="strand-decisions-note" role="status">{lock}</p>}
     {draft && !active && <p className="strand-decisions-note" role="status">The review you were deciding has changed. Look at it again.</p>}
     {sent && (sent.problem ? <Unsettled sent={sent} problem={sent.problem} onResend={() => void send(sent.request, sent.confirmation)} onDismiss={() => setSent(undefined)} />

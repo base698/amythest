@@ -26,7 +26,7 @@ const (
 )
 
 type Config struct {
-	Store        *board.Store
+	Store        board.Backend
 	Auth         *auth.Manager
 	Assets       fs.FS
 	Now          func() time.Time

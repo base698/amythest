@@ -462,8 +462,8 @@ func (s *Store) CreateCardOnExistingBoard(name string, input CardInput) (Card, e
 // transaction, preventing edits, moves, archives, or deletes from racing its
 // compensating rollback.
 type TaskMoveBoard struct {
-	store *Store
-	name  string
+	create      func(CardInput) (Card, bool, error)
+	deleteExact func(Card) (Card, bool, error)
 }
 
 func (s *Store) WithTaskMoveBoard(name string, fn func(*TaskMoveBoard) error) error {
@@ -474,16 +474,26 @@ func (s *Store) WithTaskMoveBoard(name string, fn func(*TaskMoveBoard) error) er
 		if _, err := readBoard(s.boardPath(name)); err != nil {
 			return err
 		}
-		return fn(&TaskMoveBoard{store: s, name: name})
+		return fn(NewTaskMoveBoard(func(input CardInput) (Card, bool, error) {
+			return s.createCardOnExistingBoardResultUnlocked(name, input)
+		}, func(expected Card) (Card, bool, error) {
+			return s.deleteTaskMoveCardResultUnlocked(name, expected)
+		}))
 	})
 }
 
 func (tx *TaskMoveBoard) Create(input CardInput) (Card, bool, error) {
-	return tx.store.createCardOnExistingBoardResultUnlocked(tx.name, input)
+	if tx == nil || tx.create == nil {
+		return Card{}, false, errNoTaskMove
+	}
+	return tx.create(input)
 }
 
 func (tx *TaskMoveBoard) DeleteExact(expected Card) (Card, bool, error) {
-	return tx.store.deleteTaskMoveCardResultUnlocked(tx.name, expected)
+	if tx == nil || tx.deleteExact == nil {
+		return Card{}, false, errNoTaskMove
+	}
+	return tx.deleteExact(expected)
 }
 
 // CreateCardOnExistingBoardResult is the task-move transaction path. It

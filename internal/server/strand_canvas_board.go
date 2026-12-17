@@ -67,11 +67,10 @@ func (s *Server) strandCanvasCard(ctx context.Context, projects map[string]stran
 			return none
 		}
 	}
-	root := os.Getenv("KANBAN_ROOT")
-	if root == "" {
-		root = filepath.Join(s.cfg.Vault, "kanban")
+	card, err := s.lookupStrandCanvasCard(id)
+	if err != nil {
+		return none
 	}
-	card := findStrandCanvasCard(root, id)
 	if !strings.HasPrefix(n.ExternalRef, "amythest:card:") {
 		slug, _, _ := strings.Cut(strings.TrimPrefix(n.ExternalRef, strings.TrimRight(s.cfg.AuthPublicURL, "/")+"/kanban/"), "#card-")
 		if !card.boards[slug] {
@@ -79,6 +78,51 @@ func (s *Server) strandCanvasCard(ctx context.Context, projects map[string]stran
 		}
 	}
 	return card
+}
+
+// Never consult a retired Markdown tree for a migrated board, even if
+// the new backend has no record of the card or cannot verify its data.
+func (s *Server) lookupStrandCanvasCard(id string) (strandCanvasCard, error) {
+	if !canvasCardID.MatchString(id) {
+		return strandCanvasCard{}, nil
+	}
+	switch b := s.kanban.(type) {
+	case interface {
+		LookupCard(string) (string, board.Card, error)
+	}:
+		name, card, err := b.LookupCard(id)
+		if err != nil || card.ID != id {
+			return strandCanvasCard{}, err
+		}
+		return canvasCardHistory(name, card), nil
+	case *board.Store, nil:
+		root := os.Getenv("KANBAN_ROOT")
+		if root == "" {
+			root = filepath.Join(s.cfg.Vault, "kanban")
+		}
+		return findStrandCanvasCard(root, id), nil
+	default:
+		return strandCanvasCard{}, errors.New("board backend cannot verify card placement")
+	}
+}
+
+func canvasCardHistory(name string, card board.Card) strandCanvasCard {
+	if !canvasBoardName.MatchString(name) {
+		return strandCanvasCard{}
+	}
+	found := strandCanvasCard{current: name, card: card.ID, boards: map[string]bool{name: true}}
+	current := name
+	for _, a := range slices.Backward(card.Audit) {
+		if a.Action != "moved_board" && a.Action != "moved_archived_board" {
+			continue
+		}
+		if a.ToBoard != current || !canvasBoardName.MatchString(a.FromBoard) {
+			return strandCanvasCard{}
+		}
+		found.boards[a.FromBoard] = true
+		current = a.FromBoard
+	}
+	return found
 }
 
 // Read both active and archived documents without Store.Load (which can
@@ -145,17 +189,9 @@ func findStrandCanvasCard(root, id string) strandCanvasCard {
 				if found.card != "" || !bytes.Contains(raw, []byte(id)) {
 					return none
 				}
-				found = strandCanvasCard{current: name, card: id, boards: map[string]bool{name: true}}
-				current := name
-				for _, a := range slices.Backward(card.Audit) {
-					if a.Action != "moved_board" && a.Action != "moved_archived_board" {
-						continue
-					}
-					if a.ToBoard != current || !canvasBoardName.MatchString(a.FromBoard) {
-						return none
-					}
-					found.boards[a.FromBoard] = true
-					current = a.FromBoard
+				found = canvasCardHistory(name, card)
+				if found.card == "" {
+					return none
 				}
 			}
 		}
@@ -176,11 +212,11 @@ func (s *Server) serveBoardCanvases(w http.ResponseWriter, r *http.Request, proj
 		if n.ID != bead || n.Card == nil || n.Card.Board != boardID {
 			continue
 		}
-		root := os.Getenv("KANBAN_ROOT")
-		if root == "" {
-			root = filepath.Join(s.cfg.Vault, "kanban")
+		card, err := s.lookupStrandCanvasCard(n.Card.ID)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "Board unavailable", http.StatusServiceUnavailable)
+			return
 		}
-		card := findStrandCanvasCard(root, n.Card.ID)
 		if card.current != boardID {
 			break
 		}

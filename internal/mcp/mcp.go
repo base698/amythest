@@ -32,7 +32,7 @@ type Deps struct {
 	Presentations *presentation.Store
 	DB            *index.DB
 	Catalog       *bases.Catalog
-	Kanban        *board.Store // nil when kanban is disabled
+	Kanban        board.Backend // nil when kanban is disabled
 	Vault         func() *vault.Vault
 	BaseURL       string
 	// Rescan reindexes after a write so the new note is immediately
@@ -76,7 +76,7 @@ func HandlerNoAuth(deps Deps) http.Handler {
 	}
 	registerTaskTools(server, deps)
 	registerBaseTools(server, deps)
-	if deps.Kanban != nil {
+	if board.Configured(deps.Kanban) {
 		registerKanbanTools(server, deps)
 	}
 	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{Stateless: deps.ReadOnly})

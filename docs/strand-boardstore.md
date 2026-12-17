@@ -1,8 +1,84 @@
-# Reading migrated Kanban boards from Beads
+# Running existing board clients on Beads
 
-`internal/strand/boardstore` is a local adapter for a project created by the
-[board migration](strand-migration.md). Production still uses
-`*board.Store`. No route, client, queue, or writer selection has changed.
+The server has one board backend. Existing installations keep using the Markdown
+store until the operator sets `AMYTHEST_STRAND_BOARDS`. With that setting, the
+board API, `amy`, `kanban.py`, MCP, note task moves, board-backed Strand views,
+Canvas placement and Work bindings all use the same managed store. Client
+URLs, authentication, reader restrictions and CSRF checks stay in effect.
+Agent Jobs still use Work history keyed by card ID. Native Strand libraries
+and their review policies are configured separately.
+
+## Rehearse and switch
+
+Use a private copy of the entire Kanban directory including attachment bytes.
+Complete the [inventory and restore rehearsal](strand-migration.md) first.
+Keep your vault, database backups, authentication data, native libraries and
+board store in separate locations. The server and importer need embedded
+`bd` 1.4 on PATH. Use local disk with working file locks and atomic rename.
+
+```sh
+make build-strand
+make compat
+REAL_BOARDS="$copy/kanban" make compat-beads
+```
+
+The compatibility suite uses loopback and discards its working copy. For an
+actual switch, stop all board writers, back up the stopped deployment, and
+take a fresh copy. Use absolute, physical paths. The source must be private
+and free of lock files. Remove stale locks **only on the copy**. The parent
+of the new store must already exist.
+
+```sh
+chmod 700 "$copy/kanban"
+bin/strand-boards -source "$copy/kanban" -out "$private/managed-boards"
+bin/strand-boards -export "$private/managed-boards" -out "$private/rollback-check"
+```
+
+Check warnings and the recovery copy against the inventory. Set
+`AMYTHEST_STRAND_BOARDS` to the absolute path of `managed-boards` in the
+**server's** environment and start it with private authentication. Clients
+keep their server URL. Verify a login, archived cards, comments, downloads,
+Canvas placement and a test edit. A missing or invalid store stops startup.
+There is no automatic import or fallback to a second writer.
+
+## Storage and recovery
+
+The managed store is a dedicated board project. It keeps the same project,
+board and card IDs across generations. Every edit takes a process-shared
+writer lock, checks the native export and attachment hashes, and applies
+the existing board rules in a temporary private directory. It imports into
+a fresh copy of the empty project, verifies the resulting model and syncs
+the payloads before switching `CURRENT` atomically. The immediately previous
+generation remains available for recovery. Readers use a cached generation
+until the pointer changes. A sync error after publication can mean the edit
+already took effect. Read back before retrying.
+
+Each write rebuilds the board set and copies its attachments. Allow space for
+the current, previous, temporary and new copies. Measure write latency with
+representative data before switching a busy installation. A generation holds
+board data and card audit entries. It does not preserve native database
+commit history. Keep other writers, including direct `bd` edits, out of the
+managed directory. Never use a general-purpose project here.
+
+Back up the entire managed directory with writers stopped, along with the
+vault, Work, Canvas data and private configuration. For a rollback **after**
+edits, stop writers again and run `-export` to another new directory. That
+command includes archive cards and attachment bytes and checks the exported
+model against the current generation. Verify the inventory and restore that
+copy to the board root before unsetting the variable and starting the old
+server. Preserve any unrelated files from the original root separately.
+An earlier backup alone would discard edits made after the switch.
+
+Retain read-only Markdown copies through the first full working day and until
+a rollback has been verified and any file-based consumers have moved. Retire
+them only after those checks. Exports are manual point-in-time copies. No
+job refreshes them or deletes them automatically. Independent backups have
+their own retention policy.
+
+## Low-level adapter for a separate imported project
+
+The following APIs operate on a standalone project created by the migration
+tool. Do not point them at a managed generation.
 
 ## Read a board
 
@@ -142,39 +218,15 @@ changes.
   placement rules. A restore into another column or one that would
   resurrect a blocked assignment remains unsupported.
 
-## Integration still needed
-
-1. Replace concrete store dependencies in the HTTP API, MCP and server with
-   request-scoped interfaces. Keep authentication, CSRF, confirmation and
-   project access checks. Pass revisions through the clients, for example
-   with ETag and If-Match. Keep `/api/boards`, `kanban.py` and `amy` wire
-   behavior covered while adding conditional edits.
-2. Use the same verified card mapping for notes, canvases, Work bindings,
-   archive links and Agent Jobs. Retain card IDs, assignment, agent and dispatch
-   settings. This package neither launches jobs nor changes their history.
-   Verify offline queues and retries separately.
-3. Implement guarded create, delete, settings, comments, labels, agent,
-   remaining status and archive transitions, reorder, task moves and attachment mutations.
-   Transfers need one recoverable operation covering placement, audit, focus
-   and payload references. Keep a single authoritative writer. Never retry an
-   unsupported mutation against Markdown.
-4. Run the full client suite against that backend, including a write from
-   each client observed exactly once by every other client. Check recovery,
-   permissions and production-scale latency before switching any routes.
-
-**Markdown exports.** Retain read-only exports through the rollback
-window. Verify a restore and migrate consumers of board paths before
-retiring them. Keep attachment payloads, the
-migration inventory and independent backups under their own retention rules.
-Never ingest edits from an export. This change schedules no export or deletion.
-
 ## Verification
 
 ```sh
 go test -race -count=1 -parallel=3 ./internal/strand/boardstore ./internal/strand/migration/...
 go test -race -count=1 ./internal/kanban/board ./internal/kanban/httpapi
 go vet ./internal/strand/boardstore ./internal/strand/migration/...
+go test -count=1 ./internal/server -run 'TestStrand(BoardClients|CanvasMigratedBoards|Boards)'
 make compat
+make compat-beads
 ```
 
 The integration test uses bd 1.4 on PATH and skips in short mode or if bd
@@ -183,6 +235,6 @@ the adapter. It compares the original wire JSON, checks native edits and
 attachment bytes, and races two edits on one revision. It checks that all
 four fields come from one writer and verifies clearing the assignment.
 It also covers a guarded archive and restore, stale requests, preserved
-order and a reopened imported Done card. The existing compatibility
-suite exercises the unchanged server and clients. It cannot
-establish cross-client Beads parity until they use this adapter.
+order and a reopened imported Done card. The managed backend tests cover multiple writers,
+stale edits, recovery exports, damaged payloads, transfers, archived Canvas
+placement, MCP permissions and a completed Agent Job across a card move.

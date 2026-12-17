@@ -242,7 +242,7 @@ function HandoffDetails({ route, edit, nodes, canConfigure, locked, flow, saving
   const setting = ({ gate, beads }: Choice) => <>{labels[gate]}{gate === 'milestone' && <ul>{beads.map(b => <li key={b}>{name(b)}</li>)}</ul>}</>
   return <>
     <div className="strand-route-links">
-      {nodes.has(receiver) ? <button type="button" className="quiet" onClick={() => onReview(receiver)}>Review {to} in Details ›</button>
+      {nodes.has(receiver) ? <button type="button" className="quiet" onClick={() => onReview(receiver)}>Review {to} in Overview ›</button>
         : <p>{to} isn’t in this graph, so it can’t be opened here.</p>}
     </div>
     {!canConfigure || !route.editable ? <div className="strand-route-setting">

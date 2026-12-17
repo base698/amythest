@@ -94,6 +94,10 @@ func (files *Attachments) open(card string, a board.Attachment) (*os.File, error
 	}
 	parts := strings.Split(strings.TrimPrefix(item.Path, "kanban/"), "/")
 	for i, part := range parts {
+		if !component(part) {
+			dir.Close()
+			return nil, errors.New("invalid attachment path")
+		}
 		flags := unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NONBLOCK
 		if i < len(parts)-1 {
 			flags |= unix.O_DIRECTORY

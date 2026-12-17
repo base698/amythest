@@ -132,7 +132,7 @@ try {
 
     // Review the affected bead, come back, and use the browser's own history.
     await radio('Completion').check()
-    await act(button('Review Publish the package in Details ›'))
+    await act(button('Review Publish the package in Overview ›'))
     await details.getByRole('heading', { name: 'Publish the package' }).waitFor()
     assert.deepEqual([await panel.count(), await param('bead'), await param('project')], [0, 'wg-use', 'desk'])
     await act(details.getByRole('button', { name: 'Clear selection' }))

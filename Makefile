@@ -1,4 +1,4 @@
-.PHONY: all assets build build-amy build-collector build-strand install-amy run test compat clean
+.PHONY: all assets build build-amy build-collector build-strand install-amy run test compat compat-beads clean
 
 all: build build-amy build-collector build-strand
 
@@ -22,6 +22,7 @@ build-amy:
 
 build-strand:
 	go build -o bin/strand ./cmd/strand
+	go build -o bin/strand-boards ./cmd/strand-boards
 	ln -sf strand bin/st
 
 install-amy: build-amy
@@ -35,6 +36,10 @@ test:
 
 compat: build
 	bash scripts/compat.sh
+
+# The same suite against a Beads board store, created from a temporary copy.
+compat-beads: build
+	COMPAT_BACKEND=beads bash scripts/compat.sh
 
 clean:
 	rm -rf bin web/dist

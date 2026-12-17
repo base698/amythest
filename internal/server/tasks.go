@@ -177,7 +177,7 @@ func (s *Server) handleTasksTriagePage(w http.ResponseWriter, r *http.Request) {
 // boardNames lists kanban boards for the move-to-board controls, empty when
 // kanban is disabled. It must stay lock-free: the renderer calls it during
 // reindex, which can run while a board lock is already held (see
-// board.Store.BoardNames).
+// board.Backend.BoardNames).
 func (s *Server) boardNames() []string {
 	if s.kanban == nil {
 		return nil

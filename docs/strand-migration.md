@@ -17,7 +17,11 @@ back out to identical board files, and through a restore. Use a backup of your o
 4. **Strand becomes the only writer.** After the cutover, board files are
    one-way exports. Until then they remain the source of truth.
 
-### Vault git sync
+For existing clients, see [the managed board backend](strand-boardstore.md).
+It provides explicit Markdown recovery exports. It never writes into the live
+vault as a side effect of an edit.
+
+### Vault git sync for installations publishing exports
 
 Exports keep today's paths and format: `kanban/<board>/board.md` and `done.md`.
 Links keep their targets, the notes index still treats them as boards, and the
@@ -30,7 +34,7 @@ previous server can read them after a rollback.
 - Put `kanban/** -merge` in the vault's `.gitattributes` before the cutover.
   Git then reports a conflict without writing markers into a board. Resolve it
   with the server's copy or a new export, never by hand.
-- Attachments stay where they are. Keep the Beads project, `work.db`, backups
+- Managed stores copy referenced attachments into each generation. Keep the Beads project, `work.db`, backups
   and rehearsal output out of the vault repository.
 
 ## How boards are stored in Beads
@@ -214,16 +218,15 @@ directories.
 ## What still needs proof
 
 - **The deployment inventory.** Record counts and hashes for the target installation and review every blocker and warning before cutover.
-- **The real import.** Only the rehearsal calls the importer. Someone must choose
-  the project that receives the boards. Bead IDs use its prefix.
-- **Order in Strand.** Positions are stored, but Strand sorts cards by title. Its
-  reader must use `metadata.amythest.position`, and keep it current when a card
-  moves. Until then an export puts moved cards last.
-- **Imported comments, audit and due dates.** Live board views show comments. Reading native comments after a permanent Beads migration needs a separate adapter.
+- **The deployment switch.** Use `strand-boards` on a current backup. Check
+  permissions, write latency, attachment space and rollback on that host.
+  The managed store preserves the original column order, comments, dates
+  and audit entries and verifies them after each import.
 - **Audit protection.** The old audit is ordinary metadata, so anyone who can
   edit a bead with bd can change it.
-- **The exporter.** The one here is rehearsal code. Strand's own must also handle
-  new beads, run on a schedule, and pass the same inventory comparison.
+- **Scheduled exports.** The managed store offers `strand-boards -export` for a
+  verified recovery copy. Installations publishing exports must schedule and
+  check their own refreshes.
 - **Direct bd writers.** `.beads/strand.lock` only stops Strand. Keep other bd
   clients out during the import.
 - **Attachments in git.** Check with `git ls-files 'kanban/*/attachments/*'`.

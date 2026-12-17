@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -466,6 +467,38 @@ func (p *Project) BoardModel(ctx context.Context) ([]board.Board, error) {
 	if err != nil {
 		return nil, err
 	}
+	return boardModel(contents), nil
+}
+
+// BoardSnapshot includes a digest of every exported row, including records
+// outside the board projection. A managed writer must not discard a change
+// it cannot represent. Ignore the order in which bd enumerates the rows.
+func (p *Project) BoardSnapshot(ctx context.Context) ([]board.Board, string, error) {
+	var boards []board.Board
+	var digest string
+	err := p.locked(ctx, func(lock *os.File) error {
+		data, err := p.bd(ctx, lock, nil, "--readonly", "export", "--all")
+		if err != nil {
+			return err
+		}
+		rows, err := parseRows(data)
+		if err != nil {
+			return err
+		}
+		contents, err := p.decode(rows)
+		if err != nil {
+			return err
+		}
+		boards = boardModel(contents)
+		lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+		slices.SortFunc(lines, bytes.Compare)
+		digest = fmt.Sprintf("%x", sha256.Sum256(bytes.Join(lines, []byte("\n"))))
+		return nil
+	})
+	return boards, digest, err
+}
+
+func boardModel(contents []content) []board.Board {
 	compare := placementOrder()
 	boards := make([]board.Board, 0, len(contents))
 	for _, b := range contents {
@@ -477,7 +510,7 @@ func (p *Project) BoardModel(ctx context.Context) ([]board.Board, error) {
 		}
 		boards = append(boards, value)
 	}
-	return boards, nil
+	return boards
 }
 
 func (p *Project) rows(ctx context.Context, lock *os.File) ([]bead, error) {
@@ -485,6 +518,10 @@ func (p *Project) rows(ctx context.Context, lock *os.File) ([]bead, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseRows(data)
+}
+
+func parseRows(data []byte) ([]bead, error) {
 	var rows []bead
 	for dec := json.NewDecoder(bytes.NewReader(data)); dec.More(); {
 		var row bead

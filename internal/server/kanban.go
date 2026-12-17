@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -15,13 +17,21 @@ import (
 	"github.com/base698/amythest/internal/kanban/auth"
 	"github.com/base698/amythest/internal/kanban/board"
 	"github.com/base698/amythest/internal/kanban/httpapi"
+	"github.com/base698/amythest/internal/strand/boardstore"
 	"github.com/base698/amythest/web"
 )
+
+// openBoardBackend opens migrated boards. Tests replace it.
+var openBoardBackend = boardstore.OpenBackend
 
 // mountKanban wires the kanban app at /kanban/ when credentials are
 // configured. Boards live inside the vault at {vault}/kanban — the same
 // markdown-canonical format as the original board server, and the wire
 // API is identical so existing clients keep working.
+//
+// AMYTHEST_STRAND_BOARDS moves every client to the migrated boards in that
+// directory instead. Any problem with it stops the server. Falling back to
+// the Markdown boards would split new work between two stores.
 func (s *Server) mountKanban() error {
 	username, err := credentialEnv("AMYTHEST_USERNAME", "KANBAN_USERNAME")
 	if err != nil {
@@ -34,6 +44,19 @@ func (s *Server) mountKanban() error {
 	secret, err := credentialEnv("AMYTHEST_SESSION_SECRET", "KANBAN_SESSION_SECRET")
 	if err != nil {
 		return err
+	}
+	root := os.Getenv("KANBAN_ROOT")
+	if root == "" {
+		root = filepath.Join(s.cfg.Vault, "kanban")
+	}
+	strandBoards := os.Getenv("AMYTHEST_STRAND_BOARDS")
+	if strandBoards != "" {
+		if s.cfg.AuthMode != "private" || username == "" || password == "" || secret == "" {
+			return errors.New("AMYTHEST_STRAND_BOARDS requires private authentication with a username, password and session secret")
+		}
+		if strandBoards, err = s.strandBoardsDir(strandBoards, root); err != nil {
+			return err
+		}
 	}
 	if username == "" || password == "" || secret == "" {
 		slog.Info("kanban disabled: set KANBAN_USERNAME, KANBAN_PASSWORD, KANBAN_SESSION_SECRET to enable")
@@ -71,11 +94,19 @@ func (s *Server) mountKanban() error {
 	if err != nil {
 		return err
 	}
-	root := os.Getenv("KANBAN_ROOT")
-	if root == "" {
-		root = filepath.Join(s.cfg.Vault, "kanban")
+	var store board.Backend
+	if strandBoards != "" {
+		store, err = openBoardBackend(strandBoards, time.Now)
+		if err == nil && !board.Configured(store) {
+			err = errors.New("no storage was opened")
+		}
+		if err != nil {
+			_ = manager.Close()
+			return fmt.Errorf("open AMYTHEST_STRAND_BOARDS: %w", err)
+		}
+	} else {
+		store = board.NewStore(root, time.Now)
 	}
-	store := board.NewStore(root, time.Now)
 
 	assets, err := fs.Sub(web.FS, "dist/kanban-ui")
 	if err != nil {
@@ -97,8 +128,75 @@ func (s *Server) mountKanban() error {
 	// board list (and re-renders when it changes — see Engine.RenderSalt).
 	s.engine.SetBoards(s.boardNames)
 	s.mux.Handle("/kanban/", http.StripPrefix("/kanban", handler))
-	slog.Info("kanban enabled", "root", root)
+	if strandBoards != "" {
+		slog.Info("kanban enabled", "storage", "strand")
+	} else {
+		slog.Info("kanban enabled", "root", root)
+	}
 	return nil
+}
+
+// strandBoardsDir returns the resolved directory. It has to exist already, so
+// that a missing mount can't become an empty set of boards, and nothing else
+// may serve, index, export or write what is in it.
+func (s *Server) strandBoardsDir(raw, legacy string) (string, error) {
+	if !filepath.IsAbs(raw) || !privatePairDir(raw) {
+		return "", errors.New("AMYTHEST_STRAND_BOARDS must be the absolute path of an existing directory that only its owner can access")
+	}
+	dir, err := filepath.EvalSymlinks(raw)
+	if err != nil {
+		return "", fmt.Errorf("resolve AMYTHEST_STRAND_BOARDS: %w", err)
+	}
+	// Settings that don't parse are disabled where they are used.
+	var views map[string]string
+	var exports, repos, libraries []string
+	if json.Unmarshal([]byte(os.Getenv("AMYTHEST_STRAND_VIEWS")), &views) == nil {
+		for _, path := range views {
+			if !strings.HasPrefix(path, "board:") {
+				exports = append(exports, path)
+			}
+		}
+	}
+	var edits map[string]strandEditSource
+	if json.Unmarshal([]byte(os.Getenv("AMYTHEST_STRAND_EDITS")), &edits) == nil {
+		for _, source := range edits {
+			repos = append(repos, source.Repo)
+		}
+	}
+	var library struct {
+		Source strandEditSource `json:"source"`
+	}
+	if json.Unmarshal([]byte(os.Getenv("AMYTHEST_STRAND_LIBRARY")), &library) == nil {
+		libraries = append(libraries, library.Source.Repo)
+	}
+	type place struct {
+		name  string
+		paths []string
+	}
+	avoid := []place{
+		{"the vault", []string{s.cfg.Vault}},
+		{"the Markdown boards", []string{legacy}},
+		{"the data directory", []string{s.cfg.DataDir}},
+		{"Work storage", []string{s.cfg.Work.DB, s.cfg.Work.MediaDir}},
+		{"AMYTHEST_STRAND_VIEWS", exports},
+		{"AMYTHEST_STRAND_EDITS", repos},
+		{"AMYTHEST_STRAND_LIBRARY", libraries},
+	}
+	for _, name := range []string{"AMYTHEST_STRAND_SNAPSHOT", "AMYTHEST_STRAND_INBOX", "AMYTHEST_STRAND_PAIRING", "AMYTHEST_STRAND_SHARED_DIR", "AMYTHEST_STRAND_LINKS"} {
+		avoid = append(avoid, place{name, []string{os.Getenv(name)}})
+	}
+	for _, p := range avoid {
+		for _, path := range p.paths {
+			if path == "" {
+				continue
+			}
+			real, err := strandEditExportPath(path)
+			if err != nil || pairContains(dir, real) || pairContains(real, dir) {
+				return "", fmt.Errorf("AMYTHEST_STRAND_BOARDS must be separate from %s", p.name)
+			}
+		}
+	}
+	return dir, nil
 }
 
 func credentialEnv(current, legacy string) (string, error) {
