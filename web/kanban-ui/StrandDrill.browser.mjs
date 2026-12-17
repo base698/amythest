@@ -44,7 +44,8 @@ const fixture = () => [
   }),
 ]
 
-const browser = await chromium.launch({ headless: true, args: ['--disable-background-networking'] })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined,
+  args: ['--disable-background-networking', '--no-sandbox'] })
 try {
   for (const touch of [false, true]) {
     const page = await browser.newPage({ viewport: touch ? { width: 390, height: 844 } : { width: 1380, height: 900 },
@@ -113,6 +114,105 @@ try {
       await act(button('Graph'))
       await expect({ ...root, zoom: '0', linked: false })
       await capture('root')
+      // Zooming a small, centered plot at an off-center card should keep the
+      // same card point under the gesture, even with no scrollable overflow.
+      await zoom.selectOption('50')
+      const centerBefore = await node('wg-plan').evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+      })
+      await node('wg-plan').evaluate((el, point) => {
+        el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true,
+          deltaY: -18, clientX: point.x, clientY: point.y }))
+      }, centerBefore)
+      await page.waitForFunction(() => document.querySelector('[aria-label="Graph zoom"]').value !== '50')
+      await page.waitForTimeout(40)
+      const centerAfter = await node('wg-plan').evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+      })
+      assert.ok(Math.abs(centerAfter.x - centerBefore.x) < 2 && Math.abs(centerAfter.y - centerBefore.y) < 2,
+        `centered gesture drifted: ${JSON.stringify({ centerBefore, centerAfter })}`)
+      // Follow-up steps must use the already-panned position, not re-center it.
+      for (let i = 0; i < 4; i++) {
+        await node('wg-plan').evaluate((el, point) => el.dispatchEvent(new WheelEvent('wheel', {
+          bubbles: true, cancelable: true, ctrlKey: true, deltaY: -1, clientX: point.x, clientY: point.y,
+        })), centerBefore)
+        await page.waitForTimeout(25)
+      }
+      const repeated = await node('wg-plan').evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+      })
+      assert.ok(Math.abs(repeated.x - centerBefore.x) < 2 && Math.abs(repeated.y - centerBefore.y) < 2,
+        `repeated gesture drifted: ${JSON.stringify({ centerBefore, repeated })}`)
+      if (touch) {
+        const pinch = await page.locator('.strand-stage').evaluate((el, point) => {
+          const pair = (half) => [new Touch({ identifier: 1, target: el, clientX: point.x - half, clientY: point.y }),
+            new Touch({ identifier: 2, target: el, clientX: point.x + half, clientY: point.y })]
+          el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: pair(25) }))
+          const move = new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: pair(30) })
+          el.dispatchEvent(move)
+          el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [] }))
+          return move.defaultPrevented
+        }, centerBefore)
+        assert.equal(pinch, true)
+        await page.waitForTimeout(40)
+        const afterPinch = await node('wg-plan').evaluate(el => {
+          const r = el.getBoundingClientRect()
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+        })
+        assert.ok(Math.abs(afterPinch.x - centerBefore.x) < 2 && Math.abs(afterPinch.y - centerBefore.y) < 2,
+          `centered pinch drifted: ${JSON.stringify({ centerBefore, afterPinch })}`)
+      }
+      await zoom.selectOption('0')
+      assert.equal(await page.locator('.strand-plot').evaluate(el => el.style.translate), '', 'Fit retained gesture pan')
+      // A large project must truly fit, and scale changes must not reflow it.
+      nodes = fixture().concat(Array.from({ length: 90 }, (_, i) => task('extra-' + i, 'Extra ' + i, 'wg-root',
+        i === 1 ? { dependencies: [blocks('extra-0')] } : {})))
+      await act(button('Refresh'))
+      await node('extra-89').waitFor()
+      const state = () => page.evaluate(() => {
+        const plot = document.querySelector('.strand-plot'), point = document.querySelector('[data-card-id="extra-89"]').parentElement
+        return { scale: Number(plot.style.zoom), x: point.style.left, y: point.style.top }
+      })
+      const viewport = page.locator('.graph-viewport')
+      const initialViewport = await viewport.elementHandle()
+      const fit = await state()
+      assert.ok(fit.scale < .55, `Fit remained clamped at ${fit.scale}`)
+      await zoom.selectOption('50')
+      const half = await state()
+      await zoom.selectOption('75')
+      const threeQuarters = await state()
+      assert.deepEqual([half.x, half.y], [threeQuarters.x, threeQuarters.y], 'zoom reflowed graph nodes')
+      assert.equal(half.scale, .5)
+      assert.equal(threeQuarters.scale, .75)
+      assert.equal(await viewport.evaluate((el, old) => el === old, initialViewport), true, 'zoom remounted viewport')
+      const wheel = await page.locator('.strand-stage').evaluate(el => {
+        const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -35 })
+        el.dispatchEvent(event)
+        return event.defaultPrevented
+      })
+      assert.equal(wheel, true, 'modified wheel zoomed the browser rather than the graph')
+      await page.waitForFunction(() => document.querySelector('[aria-label="Graph zoom"]').value !== '75')
+      if (touch) {
+        const gesture = await page.locator('.strand-stage').evaluate(el => {
+          const point = (x, y) => new Touch({ identifier: x, target: el, clientX: x, clientY: y })
+          el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [point(100, 100), point(150, 100)] }))
+          const event = new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [point(100, 100), point(175, 100)] })
+          el.dispatchEvent(event)
+          return event.defaultPrevented
+        })
+        assert.equal(gesture, true, 'pinch zoomed the browser rather than the graph')
+      }
+      if (process.env.ZOOM_ONLY) {
+        assert.deepEqual(errors, [])
+        console.log('Strand graph zoom passed with ' + (touch ? 'touch' : 'mouse'))
+        await page.close()
+        continue
+      }
+      nodes = fixture()
+      await act(button('Refresh'))
       await zoom.selectOption('75')
       await act(node('wg-build'))
       await expect(inBuild)

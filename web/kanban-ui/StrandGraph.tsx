@@ -1,31 +1,119 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { artifactHref } from './StrandArtifacts'
 import { layoutGraph } from './strandLayout.ts'
 import { waitSummary, type Bead, type Drafts, type Hierarchy } from './strandViews.ts'
+import { graphColumns, graphScale, gestureZoom, zoomScroll } from './strandZoom.ts'
 
 const statuses = { ready: 'Ready', in_progress: 'In progress', done: 'Done', verify: 'Verify', triage: 'Triage', backlog: 'Backlog' }
 
-export function StrandGraph({ project, zoom, scope, beads, selection, drafts, onSelect, tree, onDrill }: {
+export function StrandGraph({ project, zoom, onZoomChange, scope, beads, selection, drafts, onSelect, tree, onDrill }: {
   project: string; zoom: number; scope: string; beads: Bead[]; selection: string; drafts: Drafts; onSelect: (id: string) => void
-  tree: Hierarchy; onDrill: (id: string) => void
+  tree: Hierarchy; onDrill: (id: string) => void; onZoomChange?: (zoom: number) => void
 }) {
   const stage = useRef<HTMLDivElement>(null)
+  const plot = useRef<HTMLDivElement>(null)
+  const pan = useRef({ x: 0, y: 0 })
+  const gestureValue = useRef<number | undefined>(undefined)
+  const pendingScroll = useRef<{ x: number; y: number } | undefined>(undefined)
+  const pendingAnchor = useRef<{ x: number; y: number; contentX: number; contentY: number } | undefined>(undefined)
   const [size, resize] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
     const viewport = stage.current!.parentElement!
-    const measure = () => resize({ width: viewport.clientWidth, height: viewport.clientHeight })
+    const measure = () => {
+      const rect = viewport.getBoundingClientRect()
+      resize({ width: rect.width, height: rect.height })
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(viewport)
     return () => observer.disconnect()
   }, [])
-  const columns = Math.max(1, Math.floor((size.width / (zoom / 100 || 1) - 20) / 270))
-  const graph = layoutGraph(beads, columns)
-  const min = !graph.edges.length ? 1 : size.width < 600 ? .7 : .55
-  const scale = zoom ? zoom / 100 : Math.max(min, Math.min(1, size.width / graph.right, size.height / graph.bottom))
+  const graph = layoutGraph(beads, graphColumns(size.width))
+  const scale = graphScale(zoom, size, graph)
+  const latest = useRef({ zoom, scale, onZoomChange, viewport: size, bounds: graph })
+  latest.current = { zoom, scale, onZoomChange, viewport: size, bounds: graph }
+  useLayoutEffect(() => {
+    // Presets and Fit re-center the plot; only gesture changes retain a pan.
+    if (zoom !== gestureValue.current) {
+      pan.current = { x: 0, y: 0 }
+      if (plot.current) plot.current.style.translate = ''
+      gestureValue.current = undefined
+    } else if (pendingAnchor.current && plot.current) {
+      const viewport = stage.current!.parentElement!
+      if (pendingScroll.current) viewport.scrollTo(pendingScroll.current.x, pendingScroll.current.y)
+      // After React commits the new scale, compensate actual (possibly
+      // clamped) scrolling with visual pan. Running before paint avoids drift.
+      const anchor = pendingAnchor.current
+      const now = plot.current.getBoundingClientRect()
+      const rendered = now.width / graph.right
+      if (rendered) {
+        pan.current.x += (anchor.x - now.left - anchor.contentX * rendered) / rendered
+        pan.current.y += (anchor.y - now.top - anchor.contentY * rendered) / rendered
+        plot.current.style.translate = `${pan.current.x}px ${pan.current.y}px`
+      }
+    }
+    pendingScroll.current = undefined
+    pendingAnchor.current = undefined
+  }, [zoom, scale])
+  useEffect(() => {
+    const el = stage.current!
+    const viewport = el.parentElement!
+    let pinch: { distance: number; zoom: number; scale: number } | undefined
+    const distance = (touches: TouchList) => Math.hypot(touches[0].clientX - touches[1].clientX,
+      touches[0].clientY - touches[1].clientY)
+    const change = (next: number, x: number, y: number) => {
+      const current = latest.current
+      if (!current.onZoomChange || next === current.zoom || !current.scale) return
+      const rect = viewport.getBoundingClientRect()
+      const pointer = { x: x - rect.left, y: y - rect.top }
+      const plotRect = plot.current!.getBoundingClientRect()
+      const renderedScale = plotRect.width / current.bounds.right
+      if (renderedScale) pendingAnchor.current = { x, y, contentX: (x - plotRect.left) / renderedScale,
+        contentY: (y - plotRect.top) / renderedScale }
+      const offset = (value: number) => ({
+        x: Math.max(0, (current.viewport.width - current.bounds.right * value) / 2),
+        y: Math.max(0, (current.viewport.height - current.bounds.bottom * value) / 2),
+      })
+      pendingScroll.current = zoomScroll(pendingScroll.current || { x: viewport.scrollLeft, y: viewport.scrollTop },
+        pointer, current.scale, next / 100, offset(current.scale), offset(next / 100))
+      latest.current = { ...current, zoom: next, scale: next / 100 }
+      gestureValue.current = next
+      current.onZoomChange(next)
+    }
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      change(gestureZoom(latest.current.zoom, latest.current.scale, Math.exp(-event.deltaY * .01)),
+        event.clientX, event.clientY)
+    }
+    const start = (event: TouchEvent) => {
+      if (event.touches.length === 2) pinch = { distance: distance(event.touches),
+        zoom: latest.current.zoom, scale: latest.current.scale }
+    }
+    const move = (event: TouchEvent) => {
+      if (event.touches.length !== 2 || !pinch || !pinch.distance) return
+      event.preventDefault()
+      const x = (event.touches[0].clientX + event.touches[1].clientX) / 2
+      const y = (event.touches[0].clientY + event.touches[1].clientY) / 2
+      change(gestureZoom(pinch.zoom, pinch.scale, distance(event.touches) / pinch.distance), x, y)
+    }
+    const end = (event: TouchEvent) => { if (event.touches.length < 2) pinch = undefined }
+    el.addEventListener('wheel', wheel, { passive: false })
+    el.addEventListener('touchstart', start, { passive: true })
+    el.addEventListener('touchmove', move, { passive: false })
+    el.addEventListener('touchend', end)
+    el.addEventListener('touchcancel', end)
+    return () => {
+      el.removeEventListener('wheel', wheel)
+      el.removeEventListener('touchstart', start)
+      el.removeEventListener('touchmove', move)
+      el.removeEventListener('touchend', end)
+      el.removeEventListener('touchcancel', end)
+    }
+  }, [])
   const { nodes } = tree
   return <div className="strand-stage" ref={stage}>
-    <div className="strand-plot" style={{ zoom: scale, width: graph.right, height: graph.bottom }} aria-label="Dependency graph" role="group">
+    <div className="strand-plot" ref={plot} style={{ zoom: scale, width: graph.right, height: graph.bottom }} aria-label="Dependency graph" role="group">
       <svg width={graph.right} height={graph.bottom} aria-hidden="true">
         <defs>
           {['blocks', 'handoff', 'related'].map(kind => <marker id={'arrow-' + kind} key={kind} markerWidth="6" markerHeight="6"

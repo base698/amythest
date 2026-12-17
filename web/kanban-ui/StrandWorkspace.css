@@ -89,7 +89,7 @@
   background-color:#131c2c; background-image:radial-gradient(#354765 1px, transparent 1px);
   background-size:24px 24px; background-attachment:local; color:#dbe5f7;
 }
-.strand-stage { min-height:100%; min-width:100%; width:max-content; display:grid; place-items:center; }
+.strand-stage { min-height:100%; min-width:100%; width:max-content; display:grid; place-items:center; touch-action:pan-x pan-y; }
 .strand-plot { position:relative; }
 .strand-plot svg { position:absolute; inset:0; }
 .strand-wire { stroke:var(--wire); stroke-width:2; fill:none; stroke-linejoin:round; }
@@ -123,7 +123,8 @@
 .strand-open { flex:none; color:#accbff; }
 .strand-inspect {
   position:absolute; bottom:1px; right:6px; font:inherit; font-size:12px; color:#accbff; background:transparent;
-  border:none; cursor:pointer; padding:9px 7px; border-radius:6px; text-decoration:underline; text-underline-offset:2px;
+  border:none; cursor:pointer; padding:9px 7px; min-width:48px; min-height:48px; box-sizing:border-box;
+  border-radius:6px; text-decoration:underline; text-underline-offset:2px;
 }
 .strand-inspect:hover, .strand-inspect[aria-pressed=true] { background:#354765; color:white; }
 @media (pointer:coarse) { .strand-inspect { padding:16px 8px 10px; bottom:0; right:4px; } }

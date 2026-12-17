@@ -258,7 +258,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
   const withinScope = !scope || reaches(nodes, bead, scope, 'parent')
   const crumbs = ancestors(nodes, selected && withinScope ? bead : scope)
   if (selected && withinScope && bead !== scope) crumbs.pop()
-  const scrollKey = JSON.stringify([project, view, scene.scope, view === 'graph' ? zoom : 100, onlyWaiting])
+  const scrollKey = JSON.stringify([project, view, scene.scope, onlyWaiting])
 
   function query(value: string) {
     filters.set(project, value)
@@ -357,7 +357,8 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
           onClick={() => { if (bead) select(''); if (handoffs) closeHandoffs(); setOutputsOpen(!outputsOpen) }}>Outputs · {outputs.length}</button>}
         <select aria-label="Graph zoom" value={zoom} onChange={e => setZoom(Number(e.target.value))}>
           <option value={0}>Fit</option>
-          {[50, 75, 100, 125, 150].map(value => <option key={value} value={value}>{value}%</option>)}
+          {[25, 50, 75, 100, 125, 150, 200].map(value => <option key={value} value={value}>{value}%</option>)}
+          {zoom !== 0 && ![25, 50, 75, 100, 125, 150, 200].includes(zoom) && <option value={zoom}>{zoom}%</option>}
         </select>
       </div>}
     </div>}
@@ -375,7 +376,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
           selected?.column === 'done' ? bead : selected?.card?.id || '', select)
           : scope && !scoped ? <p>This subgraph is unavailable. {crumb('', 'Show all roots')}</p>
           : !scene.beads.length ? <p>{hideDone && done ? 'All cards are done.' : filter ? <>No matching beads. <button className="quiet" type="button" onClick={() => query('')}>Clear filter</button></> : 'No beads in this project.'}</p>
-          : view === 'graph' ? <StrandGraph project={project} zoom={zoom} scope={scope} beads={scene.beads} selection={bead} tree={hierarchy} onDrill={drill} onSelect={select} drafts={drafts} />
+          : view === 'graph' ? <StrandGraph project={project} zoom={zoom} onZoomChange={setZoom} scope={scope} beads={scene.beads} selection={bead} tree={hierarchy} onDrill={drill} onSelect={select} drafts={drafts} />
           : <BoardView cards={list.map(asCard)} readOnly onOpen={card => select(card.id)}
               onMove={noop} onFocus={noop} onBlockedChange={noop}
               strand={{
