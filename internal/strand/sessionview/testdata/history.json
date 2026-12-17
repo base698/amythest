@@ -1,0 +1,66 @@
+{
+  "bead": {"project_id": "demo", "bead": "wg-7"},
+  "controller_scope": "wg-1",
+  "sessions": [
+    {
+      "strand_id": "claude:orbit", "provider": "Claude", "title": "Release checks",
+      "current_controller": true
+    },
+    {
+      "strand_id": "codex:atlas", "provider": "Codex",
+      "former_controller": true,
+      "members": [{"bead": "wg-7"}],
+      "work": [
+        {
+          "session_id": "resumed", "collector": "lab", "agent": "codex", "provider_ref": "atlas",
+          "project": "Tools", "current_project": "Tools",
+          "bindings": [
+            {"id": "b-resumed", "version": 1, "by": "owner", "session_id": "resumed",
+             "bead": {"project_id": "demo", "bead": "wg-7"}}
+          ],
+          "runs": [
+            {
+              "run_id": "run-3", "session_id": "resumed", "binding_id": "b-resumed",
+              "outcome": "interrupted", "started_at": "2026-04-03T14:00:00Z"
+            },
+            {
+              "run_id": "run-2", "session_id": "resumed", "binding_id": "b-resumed",
+              "outcome": "success", "started_at": "2026-04-03T13:00:00Z",
+              "finished_at": "2026-04-03T13:00:03Z", "duration_ms": 3000,
+              "evidence": [
+                {"kind": "commit", "id": "commit:example.test/tools:abc", "run_id": "run-2",
+                 "source": "exact", "filed_by": "owner", "filing_version": 1,
+                 "media_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                {"kind": "review", "id": "4", "run_id": "run-2", "source": "exact"}
+              ]
+            }
+          ]
+        },
+        {
+          "session_id": "first", "collector": "lab", "agent": "codex", "provider_ref": "atlas",
+          "project": "Tools", "current_project": "Publishing",
+          "bindings": [
+            {"id": "b-first", "version": 1, "by": "owner", "session_id": "first",
+             "bead": {"project_id": "demo", "bead": "wg-7"}}
+          ],
+          "runs": [
+            {
+              "run_id": "run-1", "session_id": "first", "binding_id": "b-first",
+              "outcome": "abandoned", "started_at": "2026-04-03T12:00:00Z",
+              "finished_at": "2026-04-03T12:01:31Z", "duration_ms": 91000,
+              "route": {
+                "session_id": "first", "bead": {"project_id": "demo", "bead": "wg-7"},
+                "strand": {"project_id": "demo", "bead": "wg-0"},
+                "space": {"machine": "lab", "id": "build"}, "rule": "session"
+              },
+              "evidence": [
+                {"kind": "attachment", "id": "scan", "run_id": "run-1", "source": "suggested"}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "filed": [{"kind": "milestone", "id": "beta", "source": "filed", "filed_by": "owner", "filing_version": 1}]
+}

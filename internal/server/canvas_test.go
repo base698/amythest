@@ -127,6 +127,33 @@ func TestCanvasRequiresSession(t *testing.T) {
 	}
 }
 
+func TestCanvasLinkChecksPreviousPlacement(t *testing.T) {
+	s := newCanvasServer(t)
+	auth := withSessionCSRF(t, s)
+	m, err := s.canvases.Create("Design", canvas.Placement{Workspace: "Publishing", Board: "catalog"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/canvas/" + m.ID + "/link"
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{`{"card":"x","expected":{}}`, http.StatusConflict},
+		{`{"card":"x","expected":{"workspace":"Design","board":"catalog"}}`, http.StatusConflict},
+		{`{"card":"x","expected":{"workspace":"Publishing","board":"drafts"}}`, http.StatusConflict},
+		{`{"card":"a","expected":{"workspace":"Publishing","board":"catalog"}}`, http.StatusOK},
+		{`{"card":"b","expected":{"workspace":"Publishing","board":"catalog"}}`, http.StatusConflict},
+	} {
+		if w := canvasDo(s, auth, "POST", path, tc.body); w.Code != tc.code {
+			t.Fatalf("link %s: %d %s", tc.body, w.Code, w.Body)
+		}
+	}
+	if got, err := s.canvases.Meta(m.ID); err != nil || got.Card != "a" || got.Rev != m.Rev {
+		t.Fatalf("stale link changed placement or drawing: %+v %v", got, err)
+	}
+}
+
 func TestCanvasRoundTrip(t *testing.T) {
 	s := newCanvasServer(t)
 	auth := withSessionCSRF(t, s)

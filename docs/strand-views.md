@@ -1,0 +1,218 @@
+# Strand in Amythest
+
+Open **Strand** next to Focus. Choose a project, then **Board** or **Graph**.
+Both views use the same Beads IDs, containment tree, and filter. The inspector
+stays open across switches. Each view remembers its own scroll position for
+each project and subgraph. Use Graph zoom for longer chains. Select the ID
+in the inspector to locate the selected bead again after scrolling.
+
+The Board shows the populated Strand columns, including Done. Blocked is a
+separate signal. See [readiness](strand-readiness.md) for the status mapping.
+Gray lines connect parents to children. Purple arrows point from prerequisites
+to the tasks that need them. Dashed lines show other relationships. Select
+either end to read the link type, follow incoming and outgoing links, and see
+unresolved references. Following a dependency outside the current subtree
+returns to the whole project. No external target is fetched.
+
+**Open subgraph** shows a bead and its descendants. The breadcrumbs lead
+back through its ancestors to all roots. A filter can hide the selected bead
+without closing its inspector. **Reveal selected bead** removes the filter.
+Copy the address bar to link to a view, for example
+`/notes/kanban/_strand?project=desktop&view=graph&scope=wg-root&bead=wg-one`.
+The mount prefix follows Kanban. The project key and full issue ID are stable
+across title and parent changes. Scope is optional. A missing or moved item
+can be located from All roots. Browser history tracks view, scope, and selection.
+Draft text and search terms stay out of the URL.
+
+On a uniquely linked Kanban card, **Graph** opens its bead. **Return to card**
+resumes the same editor, including unsaved text, comments and Canvas input.
+The card keeps its normal permissions. Strand's own Canvas tab shows explicit
+local drawing links in the issue text. An issue ID alone cannot claim a card's
+drawing placement.
+
+## Read access
+
+Whole-project views are off by default. They require private authentication,
+configured Kanban credentials and a separate server environment variable,
+`AMYTHEST_STRAND_VIEWS`. Its value is a JSON object mapping stable project
+keys to absolute snapshot paths. For example, with generated fixtures only,
+
+```json
+{
+  "desktop": "/tmp/strand-fixtures/desktop.jsonl",
+  "gas-town": "/tmp/strand-fixtures/town-backup"
+}
+```
+
+Use a standalone JSONL export with inline dependencies or a complete split
+backup directory supported by [Strand](strand.md). Only configure trusted
+exports that **every signed-in board user** may read. Keep them outside
+public paths. Do not reuse a project key for a different project. Keys here
+are administrator-defined names for routing. An export does not establish
+verified remote identity or grant write access.
+
+`AMYTHEST_STRAND_SNAPSHOT` continues to authorize **child counts only**.
+It never enables the view route, card lookup or project discovery. The two
+settings are independent. Both use the same existing rules for recognizing
+an Amythest card reference. Ambiguous matches or unavailable projects suppress
+the shortcut.
+
+The export endpoint is `GET /kanban/api/strand`, behind the private guard and
+the board session check. With no query it returns the configured keys. With
+`?project=KEY` it reads a single allowlisted snapshot. With `?card=ID` it
+resolves a unique project and bead. Paths, unparsed metadata, external card
+references and session records stay on the server. Responses are private and
+uncached. Neither snapshot setting enables writes.
+
+## Refresh and previews
+
+Replace a standalone export atomically. Refresh reads it again, as does the
+visible view every 15 seconds. A complete read replaces the previous graph.
+Export reads do not run bd. Incomplete reads report
+an error. Loss of authorization or a missing project clears the displayed graph.
+
+**Edit draft** previews changes in tab memory. Promote a task to an epic
+under its original ID, move a subtree to an epic or project root, and add or
+remove typed links. The inspector rejects self-links, duplicate targets and
+new blocking or containment cycles. Preview counts follow containment.
+Status and blockers still describe the last read. Previewing an edit does
+not write it. Reloading or signing out clears drafts.
+
+On an export, unrelated field changes can refresh under a draft. If the edited field
+changes on disk, a drafted bead vanishes or a structural edit conflicts with
+an updated graph, the preview retains its base and reports the conflict.
+Discard the affected drafts to see the current version.
+
+## Saving one bead
+
+**Save bead** is available only on an editable project. It sends the selected
+bead's changed title, description and new local `blocks` or `discovered-from`
+links. Clearing the description is supported. Existing links, metadata and
+other issue fields stay with the store. A link can cross workgraph boundaries
+within the same project.
+
+Moving, detaching, promoting and removing or replacing links require separate
+human confirmation. They stay in preview. A draft containing any unsupported
+change cannot be partially submitted. Closed or archived beads, external
+targets, status changes, controller changes and approval decisions are
+outside this control.
+
+The editable view pins the whole project revision. Even a change on another
+bead can invalidate a draft. A conflict keeps the draft and its original
+revision. Compare with a fresh read before reapplying changes. There is no
+automatic retry. If a save could not be verified, check the stored bead
+before trying again. Field updates, link batches and gate projection can
+complete separately. Only the trusted service can run [store recovery](strand-store.md).
+
+### Private configuration
+
+Editing is off by default. Each key in the server's `AMYTHEST_STRAND_EDITS`
+JSON object must already be listed in `AMYTHEST_STRAND_VIEWS`. The shared
+key only selects the project. The server reads the repository location,
+verified project ID, gate key and explicit grants independently at startup.
+This example uses placeholders for the private values.
+
+```json
+{
+  "desktop": {
+    "repo": "/tmp/strand-fixtures/desktop-repo",
+    "project_id": "<verified local project ID>",
+    "gate_key_hex": "<64 hex digits from the existing gate authority>",
+    "grants": {
+      "user:reader": ["read"],
+      "user:writer": ["read", "edit"]
+    }
+  }
+}
+```
+
+Use a trusted local bd 1.4 embedded project already [enrolled in gates](strand-gates.md).
+Keep its persistent 32-byte signing key private and outside the checkout.
+Use the authority's complete current grants, including reviewer identities
+needed to validate existing decisions. Restart after changing configuration.
+Keep independent writers out of the project as plain bd can bypass the
+store lock. The adapter never enrolls a project, accepts a path or authority
+from the browser, or supplies a human confirmation. It does not publish
+exports. The export endpoint retains its separate board-wide read permission.
+
+### Adapter and Save control
+
+The private view setup mounts edits alongside session history.
+Both GET and PATCH on `/kanban/api/strand/edits?project=KEY` require the
+private board session and a project read grant. PATCH also requires edit
+and the session's `X-CSRF-Token`. The request-scoped store verifies gates
+and the read must match the authorized revision. PATCH requires
+`project_id`, `revision`, `bead` and at least one change from `title`,
+`description` or `add` (an array of `type` and `depends_on_id` pairs).
+Success returns a fresh project read. Stale revisions return 409.
+
+`fetchStrandProject(project, controller.signal)` returns a Response. Only
+a 404 for an absent adapter or project binding falls back to the export.
+Authorization, configuration, store and network errors do not. The exported
+`StrandEditSnapshot` extends `StrandSnapshot` with optional `project_id`,
+`revision` and `canEdit`. Pass the CSRF token from App's existing session.
+
+```tsx
+<StrandEdits csrf={csrf} base={preview?.base}
+  current={pending || error ? undefined : incoming}
+  bead={bead} draft={drafts.get(bead)} onSaved={onSaved} />
+```
+
+`onSaved(next: StrandEditSnapshot, saved: StrandSaved)` runs only after
+the response verifies the submitted changes. `saved` contains the original
+`{ base, bead, draft }` references. The workspace reconciles the readback
+and clears only the submitted draft if it is still unchanged.
+
+## Checks
+
+Run from the repository root with the existing tools and dependencies.
+
+```sh
+go test -mod=readonly -run '^(TestStrand|TestCardProgress)' ./internal/server ./internal/kanban/httpapi
+node --experimental-strip-types --test web/kanban-ui/*.test.ts
+node_modules/.bin/esbuild web/kanban-ui/main.tsx --bundle --minify --format=esm --outdir=web/dist/kanban-ui --jsx=automatic
+node web/kanban-ui/strand.browser.mjs /path/to/local/playwright-core
+node web/kanban-ui/StrandHistory.browser.mjs /path/to/local/playwright-core
+node web/kanban-ui/strand-save.browser.mjs /path/to/local/playwright-core
+```
+
+The Go integration checks use isolated temporary bd 1.4 projects with
+`wg`, `gt` and `hq` prefixes. Short mode skips them. The browser checks use an
+existing Chromium installation for Playwright, a fresh profile and intercepted
+fixture requests. The read-only check rejects writes. The save check simulates
+a delayed refresh, edits made during a save and a revision conflict.
+
+The focused write checks are `go test -mod=readonly -run '^TestStrandEdit' ./internal/server`
+and `node --experimental-strip-types --test web/kanban-ui/strandEdits.test.ts`.
+They use generated projects, in-process handlers and simulated browser requests.
+Human confirmation, live publication and resolving references across projects
+remain separate work.
+
+## Preview an existing board
+
+On a private installation, add an explicit board ID to
+`AMYTHEST_STRAND_VIEWS`. A board alias can coexist with a snapshot alias.
+
+```json
+{"Catalog":"board:catalog","Checks":"/srv/private/checks.jsonl"}
+```
+
+The board reads active cards and the complete Done archive in one locked read.
+Card order, blocked flags, comments, dates and authors come from the source
+files. The **Done** column includes archived cards. The inspector shows their
+archive date and discussion. **Open original card** opens an active card in
+Kanban for edits. Use **Archive** on the original board for search and restore.
+The preview does not enroll the board in a Beads project or change its storage.
+
+For optional links in both directions, set `AMYTHEST_STRAND_LINKS` to the
+absolute path of a private JSON array outside the vault. Each row uses two
+configured view aliases, a stable card ID and the exact bead ID in the export.
+
+```json
+[{"board":"Catalog","card":"k_example","project":"Checks","bead":"check-1","note":"Validation of the first draft."}]
+```
+
+Restart the service after changing the mapping. **Related work** resolves
+current titles and states from the board and the selected export. Duplicate
+links collapse and absent targets disappear. A completed check leaves the
+card's status unchanged. Keep snapshots and link files private and outside Git.

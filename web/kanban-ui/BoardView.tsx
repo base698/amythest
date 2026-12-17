@@ -1,6 +1,7 @@
 import { WorkPill } from './Work'
-import type { DragEvent } from 'react'
+import { useState, type DragEvent, type ReactNode } from 'react'
 import { formatCreatedDate, formatDueDate } from './dates'
+import { CardIcon, CardProgress } from './CardSignals'
 
 export type Status = 'triage' | 'backlog' | 'ready' | 'in_progress' | 'verify' | 'done'
 export type Priority = 'p0' | 'p1' | 'p2' | 'p3'
@@ -32,9 +33,11 @@ export interface Card {
   assignee?: string
   agent?: string
   blocked?: boolean
+  childProgress?: { completed: number; total: number }
   labels: string[]
   comments: Comment[]
   attachments?: Attachment[] | null
+  audit?: { action: string; fromBoard?: string; toBoard?: string }[]
   createdAt: string
   updatedAt: string
   doneAt?: string
@@ -48,6 +51,12 @@ interface BoardViewProps {
   focusCardId?: string
   onFocus: (card: Card) => void
   readOnly?: boolean
+  strand?: {
+    selection: string
+    context: (card: Card) => ReactNode
+    parent: (card: Card) => string | undefined
+    childrenLink: (card: Card) => ReactNode
+  }
 }
 
 const columns: Array<{ status: Exclude<Status, 'done'>; label: string }> = [
@@ -63,7 +72,12 @@ const moveOptions: Array<{ status: Status; label: string }> = [
   { status: 'done', label: 'Done — archive' },
 ]
 
-export function BoardView({ cards, focusCardId, onMove, onOpen, onBlockedChange, onFocus, readOnly = false }: BoardViewProps) {
+export function BoardView({ cards, focusCardId, onMove, onOpen, onBlockedChange, onFocus, readOnly = false, strand }: BoardViewProps) {
+  const lanes = strand
+    ? [...columns, { status: 'done' as const, label: 'Done' }].filter(lane => cards.some(c => c.status === lane.status))
+    : columns
+  const [actions, setActions] = useState('')
+
   function startDrag(event: DragEvent, card: Card) {
     event.dataTransfer.setData('text/card-id', card.id)
     event.dataTransfer.effectAllowed = 'move'
@@ -75,7 +89,7 @@ export function BoardView({ cards, focusCardId, onMove, onOpen, onBlockedChange,
 
   return (
     <div className="board" aria-label="Kanban board">
-      {columns.map(({ status, label }) => {
+      {lanes.map(({ status, label }) => {
         const matching = cards.filter((card) => card.status === status)
         return (
           <section
@@ -98,8 +112,15 @@ export function BoardView({ cards, focusCardId, onMove, onOpen, onBlockedChange,
               {matching.map((card) => (
                 <article
                   className={`card${card.blocked ? ' blocked' : ''}${focusCardId === card.id ? ' focused' : ''}`}
+                  data-selected={strand ? strand.selection === card.id : undefined}
                   draggable={!readOnly}
                   key={card.id}
+                  onKeyDown={event => {
+                    if (actions !== card.id || event.key !== 'Escape') return
+                    event.preventDefault()
+                    setActions('')
+                    event.currentTarget.querySelector<HTMLButtonElement>('.card-actions-toggle')?.focus()
+                  }}
                   onDragStart={(event) => startDrag(event, card)}
                   onDragOver={(event) => {
                     if (readOnly) return
@@ -114,34 +135,44 @@ export function BoardView({ cards, focusCardId, onMove, onOpen, onBlockedChange,
                     if (dragged && dragged.id !== card.id) onMove(dragged, status, card.id)
                   }}
                 >
-                  <button className="card-open" aria-label={`Open ${card.title}`} onClick={() => onOpen(card)} type="button">
-                    <WorkPill card={card.id} />
-                    <span className="card-title">{card.blocked && <span className="blocked-flag">Blocked</span>}<span className={`priority-badge ${card.priority || 'p2'}`}>{(card.priority || 'p2').toUpperCase()}</span>{card.title}</span>
-                    {card.description && <span className="card-description">{card.description}</span>}
-                    {card.milestone && <span className="card-milestone">Milestone {card.milestone}</span>}
-                    {card.dueDate && <span className="card-due">Due {formatDueDate(card.dueDate)}</span>}
-                    {card.labels.length > 0 && (
+                  <button className="card-open" data-card-id={card.id} aria-pressed={strand && strand.selection === card.id} aria-label={`Open ${card.title}`} onClick={() => { setActions(''); onOpen(card) }} type="button">
+                    <span className="card-signals">
+                      <span className={`priority-badge ${card.priority || 'p2'}`}>{(card.priority || 'p2').toUpperCase()}</span>
+                      {card.blocked && <span className="blocked-flag">Blocked</span>}
+                      {strand ? strand.context(card) : <WorkPill card={card.id} />}
+                      {card.dueDate && <span className="card-deadline"><CardIcon name="time" size={13} />{formatDueDate(card.dueDate)}</span>}
+                    </span>
+                    <span className="card-title">{card.title}</span>
+                    <CardProgress card={card} compact />
+                    {(card.milestone || card.labels?.length > 0) && (
                       <span className="labels">
-                        {card.labels.map((label) => <span className="label" key={label}>{label}</span>)}
+                        {card.milestone && <span className="card-milestone">{card.milestone}</span>}
+                        {card.labels?.slice(0, 2).map((label) => <span className="label" key={label}>{label}</span>)}
+                        {card.labels?.length > 2 && <span title={card.labels.slice(2).join(', ')}>+{card.labels.length - 2}</span>}
                       </span>
                     )}
                     <span className="card-footer">
-                      <span>{card.assignee || 'Unassigned'}</span>
-                      <time dateTime={card.createdAt}>Created {formatCreatedDate(card.createdAt)}</time>
-                      {card.comments.length > 0 && <span>{card.comments.length} comment{card.comments.length === 1 ? '' : 's'}</span>}
+                      <span className="card-owner" title={card.assignee || 'Unassigned'}>{card.assignee || 'Unassigned'}</span>
+                      {strand && <span className="strand-parent">{strand.parent(card) || 'Project root'}</span>}
+                      {!!card.attachments?.length && <span title="Attachments"><CardIcon name="file" size={14} />{card.attachments.length}</span>}
+                      {!!card.comments?.length && <span title="Comments"><CardIcon name="comment" size={14} />{card.comments.length}</span>}
+                      {card.createdAt && !card.attachments?.length && !card.comments?.length && <time dateTime={card.createdAt} title="Created">{formatCreatedDate(card.createdAt)}</time>}
                     </span>
                   </button>
-                  {!readOnly && <button aria-label={`${focusCardId === card.id ? 'Clear focus from' : 'Focus'} ${card.title}`} aria-pressed={focusCardId === card.id} className="card-focus-button" onClick={() => onFocus(card)} title={focusCardId === card.id ? 'Clear current focus' : 'Make this the current focus'} type="button">◎</button>}
-                  {!readOnly && <div className="card-move">
-                    <label className="card-blocked">
-                      <input
-                        aria-label={`Blocked: ${card.title}`}
-                        checked={Boolean(card.blocked)}
-                        onChange={(event) => onBlockedChange(card, event.target.checked)}
-                        type="checkbox"
-                      />
-                      <span>Blocked</span>
-                    </label>
+                  {strand?.childrenLink(card)}
+                  {!readOnly && <button className="card-actions-toggle" type="button" aria-label={`Actions for ${card.title}`}
+                    aria-expanded={actions === card.id} onClick={() => setActions(actions === card.id ? '' : card.id)}>
+                    {focusCardId === card.id ? <CardIcon name="focus" size={17} /> : <span aria-hidden="true">•••</span>}
+                  </button>}
+                  {!readOnly && actions === card.id && <div className="card-move">
+                    <button aria-label={`${focusCardId === card.id ? 'Clear focus from' : 'Focus'} ${card.title}`}
+                      aria-pressed={focusCardId === card.id} className="card-focus-button" onClick={() => onFocus(card)}
+                      title={focusCardId === card.id ? 'Clear current focus' : 'Make this the current focus'} type="button">
+                      <CardIcon name="focus" size={17} />
+                    </button>
+                    <button className="card-block-toggle" type="button" aria-label={`Blocked: ${card.title}`} aria-pressed={Boolean(card.blocked)} onClick={() => onBlockedChange(card, !card.blocked)}>
+                      <CardIcon name="block" size={14} />{card.blocked ? 'Unblock' : 'Block'}
+                    </button>
                     <select
                       aria-label={`Move ${card.title}`}
                       value={card.status}

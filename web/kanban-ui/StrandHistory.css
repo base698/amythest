@@ -1,0 +1,125 @@
+.strand-history {
+  --sh-line: var(--border-2, #323641);
+  --sh-note: var(--text-soft, #d6d8de);
+  --sh-link: var(--accent-text, #c4b5fd);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 1rem;
+  color: var(--text, #f4f4f5);
+  background: var(--panel, #111318);
+  font: 0.875rem/1.5 var(--font-body, system-ui, sans-serif);
+  text-align: start;
+}
+.strand-history :is(h3, h4, h5, p, ul) { margin: 0; }
+.strand-history h3 { font-size: 1.125rem; letter-spacing: -0.02em; }
+.strand-history h4 { font-size: 1rem; }
+.strand-history h5 { font: inherit; font-weight: 600; }
+.strand-history code {
+  font: 0.8125rem/1.5 var(--font-mono, ui-monospace, monospace);
+  color: var(--sh-note);
+}
+.strand-history p { color: var(--sh-note); font-size: 0.8125rem; margin-top: 0.25rem; }
+.strand-history :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  color: var(--sh-link);
+  text-underline-offset: 0.18em;
+  font: inherit;
+}
+.strand-history button {
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--sh-line);
+  border-radius: 0.5rem;
+  background: var(--panel-2, #17191f);
+  font-weight: 600;
+  cursor: pointer;
+}
+.strand-history :is(button, a):hover { color: var(--text, #f4f4f5); }
+.strand-history button:hover { border-color: currentColor; }
+.strand-history :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--sh-link);
+  outline-offset: 3px;
+}
+.strand-heading, .strand-session h4, .strand-roles, .strand-run-line, .strand-history-actions, .strand-evidence li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.875rem;
+}
+.strand-heading { justify-content: space-between; align-items: center; }
+.strand-session { border-top: 1px solid var(--sh-line); margin-top: 1rem; padding-top: 1rem; }
+.strand-session h4 span { font-weight: 400; }
+.strand-roles { font-size: 0.8125rem; margin-top: 0.25rem; }
+.strand-roles strong, .strand-evidence strong { color: var(--sh-link); }
+
+/* A separate rail for each Work ID keeps resumes apart within a conversation. */
+.strand-work {
+  border-inline-start: 2px solid var(--sh-line);
+  margin: 1rem 0 0 0.3125rem;
+  padding-inline-start: 1rem;
+  position: relative;
+}
+.strand-work::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(-0.3125rem - 1px);
+  top: 0.375rem;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--sh-link);
+}
+.strand-run { margin-top: 0.5rem; }
+.strand-run summary {
+  position: relative;
+  cursor: pointer;
+  list-style: none;
+  padding: 0.5625rem 0.75rem 0.5625rem 1.875rem;
+  background: var(--panel-2, #17191f);
+  border-radius: 0.375rem;
+}
+.strand-run summary::-webkit-details-marker { display: none; }
+.strand-run summary::before {
+  content: "";
+  position: absolute;
+  left: 0.75rem;
+  top: 1rem;
+  width: 0.375rem;
+  height: 0.375rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.strand-run[open] summary::before { transform: rotate(45deg); }
+.strand-run summary:hover { background: var(--card-hover, #1d2027); }
+.strand-run-line + .strand-run-line { font-size: 0.8125rem; color: var(--sh-note); }
+.strand-run-line strong::first-letter { text-transform: uppercase; }
+.strand-interrupted { color: var(--danger-text, #fda4af); }
+.strand-duration { font-variant-numeric: tabular-nums; margin-inline-start: auto; }
+.strand-run-body { display: grid; gap: 0.375rem; padding: 0.75rem; font-size: 0.8125rem; }
+.strand-evidence { padding: 0; list-style: none; }
+.strand-evidence li { padding: 0.5rem 0; align-items: center; }
+.strand-evidence li + li { border-top: 1px solid var(--sh-line); }
+.strand-evidence span + span { color: var(--sh-note); }
+.strand-history-actions { align-items: center; margin-top: 0.25rem; }
+.strand-history-disclosure { margin: 1rem 0; border-block: 1px solid var(--border); }
+.strand-history-disclosure > summary {
+  padding-block: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.strand-history-disclosure > summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.strand-history-disclosure > summary span { margin-inline-start: 0.5rem; color: var(--text-soft); font-weight: 400; }
+.strand-inspector .strand-history { padding: 0 0 1rem; }
+.strand-inspector .strand-history p { color: var(--sh-note); font-size: 0.8125rem; }
+@media (max-width: 480px) {
+  .strand-history { padding: 0.625rem; }
+  .strand-history :is(button, a) { min-height: 2.75rem; }
+  .strand-work { padding-inline-start: 0.75rem; }
+  .strand-run-body { padding-inline: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .strand-history :is(button, a) { transition: none; }
+}

@@ -116,6 +116,12 @@ func (l Placement) apply(m *Meta) {
 
 // SetLink records where a canvas belongs.
 func (s *Store) SetLink(id string, l Placement) (Meta, error) {
+	return s.SetLinkIf(id, l, nil)
+}
+
+// SetLinkIf checks the previous placement under the same lock as the write.
+// Drawing revisions do not change when another client moves a canvas.
+func (s *Store) SetLinkIf(id string, l Placement, expected *Placement) (Meta, error) {
 	dir, err := s.dir(id)
 	if err != nil {
 		return Meta{}, err
@@ -125,6 +131,9 @@ func (s *Store) SetLink(id string, l Placement) (Meta, error) {
 	m, err := readMeta(dir)
 	if err != nil {
 		return Meta{}, err
+	}
+	if expected != nil && (expected.Workspace != m.Workspace || expected.Board != m.Board || expected.Card != m.Card) {
+		return Meta{}, ErrConflict
 	}
 	l.apply(&m)
 	return m, s.writeMeta(dir, m)

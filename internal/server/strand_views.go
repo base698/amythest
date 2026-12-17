@@ -1,0 +1,188 @@
+package server
+
+import (
+	"encoding/json"
+	"log/slog"
+	"maps"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/base698/amythest/internal/strand"
+)
+
+// Only the administrator's explicit view allowlist grants whole-project reads.
+// AMYTHEST_STRAND_SNAPSHOT is a separate, counts-only permission.
+func (s *Server) mountStrandViews(raw string) {
+	if s.cfg.AuthMode != "private" || s.kanbanAuth == nil || raw == "" {
+		return
+	}
+	var sources map[string]string
+	if err := json.Unmarshal([]byte(raw), &sources); err != nil || len(sources) == 0 {
+		slog.Warn("Strand views disabled: expected a project to snapshot map")
+		return
+	}
+	projects := slices.Sorted(maps.Keys(sources))
+	boards := make(map[string]string)
+	for name, path := range sources {
+		if name == "" || name != strings.TrimSpace(name) {
+			slog.Warn("Strand views disabled: invalid project name")
+			return
+		}
+		if id, ok := strings.CutPrefix(path, "board:"); ok {
+			if !slices.Contains(s.kanban.BoardNames(), id) {
+				slog.Warn("Strand views disabled: unknown board")
+				return
+			}
+			// A live board is never an enrolled Beads project. Keep these
+			// aliases out of the edit, identity and artifact adapters.
+			boards[name] = id
+			delete(sources, name)
+		} else if !filepath.IsAbs(path) {
+			slog.Warn("Strand views disabled: expected absolute paths or board IDs")
+			return
+		}
+	}
+	s.mountStrandHistory(sources)
+	s.mountStrandEdits(sources)
+	s.mountStrandSync(sources)
+	s.mountStrandCanvas(sources)
+	s.mountStrandPairing(sources)
+	s.mountStrandNotes(sources)
+	links := s.readStrandBoardLinks(boards, sources)
+	s.mux.HandleFunc("/kanban/api/strand", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if !s.requireKanbanSession(w, r, "view Strand") {
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			http.Error(w, "GET required", http.StatusMethodNotAllowed)
+			return
+		}
+		q := r.URL.Query()
+		switch {
+		case q.Has("project"):
+			project := q.Get("project")
+			if id, ok := boards[project]; ok {
+				view, err := s.strandBoardView(project, id)
+				if err != nil {
+					http.Error(w, "Strand board unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				links.attach(&view)
+				s.writeJSON(w, view)
+				return
+			}
+			path, ok := sources[project]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			g, err := strand.ReadSnapshot(path)
+			if err != nil {
+				// A parser error may include issue content or a private filename.
+				http.Error(w, "Strand snapshot unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			view := projectView(project, g)
+			links.attach(&view)
+			s.writeJSON(w, view)
+		case q.Has("card"):
+			// Resolve only an unambiguous link, including across projects.
+			card := q.Get("card")
+			var match map[string]string
+			if card != "" {
+				for key, path := range sources {
+					g, err := strand.ReadSnapshot(path)
+					if err != nil {
+						s.writeJSON(w, nil)
+						return
+					}
+					for _, n := range g.Nodes {
+						if linkedCardID(n.ExternalRef, s.cfg.AuthPublicURL) == card {
+							if match != nil {
+								s.writeJSON(w, nil)
+								return
+							}
+							match = map[string]string{"project": key, "bead": n.ID}
+						}
+					}
+				}
+				// Explicit workgraph links take precedence over the card's
+				// own board. A card in two board projections is ambiguous.
+				if match == nil {
+					for key, id := range boards {
+						b, err := s.kanban.ReadWithArchive(id)
+						if err != nil || b.Name != id {
+							s.writeJSON(w, nil)
+							return
+						}
+						for _, c := range b.Cards {
+							if c.ID == card {
+								if match != nil {
+									s.writeJSON(w, nil)
+									return
+								}
+								match = map[string]string{"project": key, "bead": "am-" + c.ID}
+							}
+						}
+					}
+				}
+			}
+			s.writeJSON(w, match)
+		default:
+			s.writeJSON(w, projects)
+		}
+	})
+}
+
+// Keep references, raw metadata, session identities, handoff details and
+// credentials out of the wire format. Use resolved containment exactly once.
+type strandViewNode struct {
+	ID            string              `json:"id"`
+	Title         string              `json:"title"`
+	Type          string              `json:"type"`
+	Status        string              `json:"status"`
+	Column        strand.Column       `json:"column"`
+	Blocked       bool                `json:"blocked,omitempty"`
+	Archived      bool                `json:"archived,omitempty"`
+	Priority      int                 `json:"priority"`
+	Description   string              `json:"description,omitempty"`
+	Acceptance    string              `json:"acceptance,omitempty"`
+	Assignee      string              `json:"assignee,omitempty"`
+	Labels        []string            `json:"labels,omitempty"`
+	Parent        string              `json:"parent,omitempty"`
+	ChildProgress *strand.Progress    `json:"childProgress,omitempty"`
+	Dependencies  []strand.Dependency `json:"dependencies,omitempty"`
+	Card          *strandBoardCard    `json:"card,omitempty"`
+	Related       []strandRelated     `json:"related,omitempty"`
+}
+
+type strandView struct {
+	Project string           `json:"project"`
+	Nodes   []strandViewNode `json:"nodes"`
+}
+
+func projectView(project string, g strand.Graph) strandView {
+	status := strand.Evaluate(g, nil)
+	view := strandView{Project: project, Nodes: make([]strandViewNode, 0, len(g.Nodes))}
+	for _, n := range g.Nodes {
+		place := status[n.ID]
+		node := strandViewNode{
+			ID: n.ID, Title: n.Title, Type: n.Type, Status: n.Status, Column: place.Column,
+			Blocked: place.Blocked, Archived: n.Status == "archived" || n.Workgraph != nil && n.Workgraph.Archived,
+			Priority: n.Priority, Description: n.Description, Acceptance: n.Acceptance, Assignee: n.Assignee,
+			Labels: n.Labels, Parent: n.Parent, ChildProgress: n.ChildProgress,
+		}
+		for _, d := range n.Dependencies {
+			if d.Type != "parent-child" {
+				node.Dependencies = append(node.Dependencies, d)
+			}
+		}
+		view.Nodes = append(view.Nodes, node)
+	}
+	return view
+}

@@ -19,6 +19,18 @@ Mermaid, images or text back.
 - **Workspace dashboard:** the wall shows a preview beneath each canvas.
   Native edits appear without opening the browser, and refresh with the wall.
   Enter still opens the native editor.
+- **Kanban:** open a saved card and choose **Canvas**. The tab shows drawings
+  filed on the card and links to this site's canvases in its description or
+  comments. Select a drawing to open the editor in a new tab. The preview
+  refreshes when you return. The tab follows recorded board transfers, so
+  earlier drawings stay visible without changing their original workspace.
+
+**New canvas** files a drawing under the current card, board and workspace.
+**Link existing** lists unassigned drawings compatible with that placement.
+If another person files the drawing first, refresh to see the updated list.
+To reference a canvas already assigned elsewhere, paste its link into a
+comment. Cards on archived boards show previews only, with links to the
+separate editor.
 
 Native drawings get a server-rendered PNG preview with shapes, text, arrows,
 freehand strokes and embedded bitmap images. It uses a standard font and clean

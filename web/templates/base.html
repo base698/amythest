@@ -60,7 +60,7 @@
         {{range $i, $c := .Breadcrumbs}}{{if $i}}<span class="crumb-sep">❯</span>{{end}}<a href="{{$c.URL}}">{{$c.Name}}</a>{{end}}
       </nav>
       {{end}}
-      <article class="note">
+      <article class="note"{{if .StrandVersion}} data-strand-version="{{.StrandVersion}}"{{end}}>
         <h1 class="article-title">{{.Title}}</h1>
         {{if .Properties}}
         <details class="note-properties">

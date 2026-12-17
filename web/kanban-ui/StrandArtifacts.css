@@ -1,0 +1,49 @@
+.strand-artifact {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.strand-artifact-name {
+  flex: 1 1 126px;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-weight: 550;
+}
+.strand-artifact-name small {
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.strand-artifact-links { display: flex; gap: 4px; margin-left: auto; }
+.strand-artifact-links a, .strand-artifacts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 5px;
+  min-height: 34px;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: none;
+}
+.strand-artifact-links a:first-child { color: var(--text-soft); font-weight: 500; }
+.strand-artifact-links a:hover, .strand-artifacts button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.strand-artifact-links a:focus-visible, .strand-artifacts button:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .strand-artifact-links a, .strand-artifacts button { min-height: 44px; min-width: 44px; }
+}

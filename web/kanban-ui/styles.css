@@ -396,7 +396,6 @@
 .card.focused { border-color: var(--accent-2); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent); }
 .card-focus-button { background: transparent; border: 0; color: var(--muted-2); cursor: pointer; font-size: 18px; position: absolute; right: 7px; top: 7px; z-index: 2; }
 .card-focus-button:hover, .card-focus-button[aria-pressed="true"] { color: var(--accent-text); text-shadow: 0 0 10px color-mix(in srgb, var(--accent-2) 55%, transparent); }
-.card-open { padding-right: 32px !important; }
 .focus-tab > span { background: transparent !important; border: 0 !important; color: var(--accent-text); font-size: 15px !important; margin: 0 !important; padding: 0 !important; }
 .focus-page { margin: 0 auto; max-width: 1240px; }
 .focus-page-header { align-items: flex-end; display: flex; gap: 20px; justify-content: space-between; margin-bottom: 20px; }

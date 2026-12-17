@@ -7,6 +7,7 @@ import { setupPopovers } from "./popover"
 import { setupShare } from "./share"
 import { setupTaskToggles, setupTaskTriage } from "./tasks"
 import { setupBaseEditing } from "./bases"
+import { setupStrandNotes } from "./strandNotes"
 import { setupSPA } from "./spa"
 
 function init() {
@@ -14,6 +15,7 @@ function init() {
   setupExplorer()
   setupSearch()
   setupGraph()
+  setupStrandNotes()
   setupPopovers()
   setupTaskToggles()
   setupTaskTriage()

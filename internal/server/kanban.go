@@ -20,7 +20,7 @@ import (
 
 // mountKanban wires the kanban app at /kanban/ when credentials are
 // configured. Boards live inside the vault at {vault}/kanban — the same
-// markdown-canonical format as the original Netexplore server, and the wire
+// markdown-canonical format as the original board server, and the wire
 // API is identical so existing clients keep working.
 func (s *Server) mountKanban() error {
 	username, err := credentialEnv("AMYTHEST_USERNAME", "KANBAN_USERNAME")
@@ -87,9 +87,12 @@ func (s *Server) mountKanban() error {
 		Assets:       assets,
 		Now:          time.Now,
 		CookieSecure: os.Getenv("KANBAN_COOKIE_SECURE") == "true",
+		Progress:     strandProgress(os.Getenv("AMYTHEST_STRAND_SNAPSHOT"), s.cfg.AuthPublicURL),
 	})
 	s.kanban = store
 	s.kanbanAuth = manager
+	s.mountStrandViews(os.Getenv("AMYTHEST_STRAND_VIEWS"))
+	s.mountStrandArtifacts(os.Getenv("AMYTHEST_STRAND_ARTIFACTS"))
 	// Task lines inside notes offer move-to-board, so the renderer needs the
 	// board list (and re-renders when it changes — see Engine.RenderSalt).
 	s.engine.SetBoards(s.boardNames)

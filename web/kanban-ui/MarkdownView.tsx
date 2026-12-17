@@ -1,4 +1,4 @@
-import { createElement, Fragment, type ReactNode } from 'react'
+import { createElement, Fragment, useMemo, type ReactNode } from 'react'
 import { canvasImage, parseMarkdown, type Block, type Inline, type ListItem } from './markdown'
 
 // Renders card-description markdown. When onToggleTask is given, task
@@ -7,7 +7,8 @@ export function Markdown({ text, onToggleTask }: {
   text: string
   onToggleTask?: (line: number, done: boolean) => void
 }) {
-  return <div className="markdown-body">{parseMarkdown(text).map((block, index) => <BlockNode block={block} key={index} onToggleTask={onToggleTask} />)}</div>
+  const blocks = useMemo(() => parseMarkdown(text), [text])
+  return <div className="markdown-body">{blocks.map((block, index) => <BlockNode block={block} key={index} onToggleTask={onToggleTask} />)}</div>
 }
 
 function BlockNode({ block, onToggleTask }: { block: Block; onToggleTask?: (line: number, done: boolean) => void }) {

@@ -1,0 +1,169 @@
+# Strand
+
+Use Strand to inspect a local Beads project or an explicit export. The
+queries below leave issues, sessions and approvals unchanged.
+
+## Following a workgraph in Herdr
+
+Open the root graph and select **Outstanding** for all unfinished beads,
+including work waiting on dependencies. **Working** shows live sessions.
+**Needs review** includes finished turns whose beads are still open. Inspect
+the reason before acting. A finished turn alone grants no approval.
+
+The controller and the selected bead each have a session button. **Jump to
+session** focuses the existing pane. When that pane is in another workspace
+on this machine, the button names the workspace. For example, **Jump to
+design** leaves the graph and its other workers in Publishing and takes you
+to the original terminal in Design.
+
+Herdr checks the provider session ID or the saved terminal ID and creation
+time again when you click. **Check session** shows where a possible match
+is open when the evidence is ambiguous. A matching title and directory
+alone cannot bind another workspace's terminal. **Open session** can resume
+a saved conversation in the graph's workspace when no live pane matches.
+
+## Local commands
+
+See the [CLI guide](strand-cli.md) for edits and recovery, and
+[Board and Graph](strand-views.md) for the private web interface.
+
+Build the CLI from the Amythest checkout. Live reads need `bd` on PATH
+(tested with 1.4.0).
+
+```sh
+make build-strand   # builds bin/strand and its short name bin/st
+repo="$HOME/.config/herdr-app/data/workgraph/beads"
+bin/strand --repo "$repo" graph
+bin/strand --repo "$repo" tasks "$epic"
+bin/strand --repo "$repo" status "$epic"
+bin/strand --repo "$repo" ready "$epic" --json
+bin/strand --repo "$repo" show "$bead"
+```
+
+Set `epic` and `bead` to IDs printed by `graph`. A Herdr workgraph ID also
+selects its epic. Omit the ID for the entire project. `graph` follows native
+parent-child edges, falling back to legacy Herdr `parentId` only when there
+is no native parent. An “after” link records a prerequisite even after it
+closes. `tasks` lists every non-epic issue, including closed work.
+
+`status` shows the board column and explains why a task might be held.
+It checks the full hierarchy before narrowing the results to one graph.
+Approval gates remain pending without a verified decision. A claimable
+task still needs a session to run. See [readiness](strand-readiness.md).
+
+`ready` shows the native non-epic candidates from `bd ready`. Verify
+handoffs and required reviews in Herdr before starting work. Local session references are scoped to their owning
+Herdr graph, even inside plain nested epics. When a handoff targets an
+epic or lacks a resolvable entry task, descendants show a separate
+`handoff_warnings` entry identifying the scope. Check routing in Herdr.
+Warnings leave `bd_ready` unchanged.
+
+The list and readiness queries are separate reads,
+so an edit between them can change the result. Recheck before claiming work.
+
+**Data sources.** Use the directory containing `.beads/metadata.json` for
+`--repo`. Strand runs `bd --readonly --sandbox --json` in that project with an
+isolated home and no inherited database routing. Dolt may still refresh
+its journal and locks. Use an export for immutable inputs or projects
+that require a different connection setup.
+
+```sh
+bin/strand --snapshot path/to/issues.jsonl graph
+bin/strand --snapshot path/to/.beads/backup tasks --json
+```
+
+Use the directory for a split backup so the reader loads
+`dependencies.jsonl` and optional `labels.jsonl` alongside `issues.jsonl`.
+Use a file for a standalone export with inline dependencies. Snapshots
+can't supply authoritative readiness, and `ready` rejects them.
+
+Every command supports `--json` and returns a `nodes` array. Each node
+carries the original ID, issue type, status, project-relative depth,
+parent, typed dependencies and available Herdr session information.
+`bd_ready` is present only on live reads. References outside the selected
+tree retain their original target IDs.
+
+## Child progress
+
+`st show` and `st graph` count closed descendant issues over all descendant
+issues. An ordinary task can have children and still count as work for its
+parent. Epics and gates only group work. Archived branches are excluded.
+Dependency links never add to the total. Leaf issues omit `childProgress`.
+
+To show the counts on existing Kanban cards, set `AMYTHEST_STRAND_SNAPSHOT`
+to a standalone Beads JSONL export with inline dependencies. Use one trusted
+project that all signed-in board readers may see. Publish updates by replacing
+the file atomically. The next board read picks up the new snapshot. This
+optional bridge does not run `bd` or synchronize with a live database.
+
+Link the parent issue with an `external_ref` of `amythest:card:<card-id>`
+or a card URL under this server's configured `auth_public_url`. The card
+ID survives a board transfer. Missing, invalid or ambiguous links leave the
+card unchanged. Only counts reach the API. The compact and expanded views
+show child progress separately from Markdown checklist completion.
+
+## Beads and sessions
+
+A card, a plain human task and the root of a workgraph each have a Beads
+issue ID. Promote a task in place by retaining that ID and its metadata,
+using the epic type and adding workgraph settings. A graph can have zero
+or one current controller. The controller can be a member or a separate
+session. Its children can have different sessions and controllers, or
+none. The same session can control several graphs.
+
+Use a Beads project per independent storage and access boundary. Multiple
+roots and nested workgraphs can share one project. Preserve the project's
+existing ID prefix, including `wg` for Herdr. Never derive a database,
+workspace, or permission from the prefix. A portable reference is the
+pair of project ID and full issue ID. Resolve the project against a known
+remote and check its project ID before use. A backup without a verified
+project ID remains useful for viewing. A clone that intentionally forks
+the project needs a new project ID before it can become a separate remote.
+
+Only parent-child edges determine containment. A blocks edge records a
+prerequisite and discovered-from records provenance. Changing a session
+does not change those links. A Herdr graph alias is local to its project.
+Session IDs include the provider. A live terminal key includes its creation
+time, so reusing a pane never identifies a new run as the old session.
+
+`st show` includes previous controllers when available. The
+[local store](strand-store.md) checks the project and revision before a
+write. Changing a controller preserves its history and removes the old
+approval. Use [session routing](strand-routing.md) to understand how a
+new run picks a bead and workspace. [Session history](strand-history.md)
+explains how to keep the original attribution when a card moves.
+
+## Integration status
+
+- [Review rules](strand-review.md) and [access policy](strand-access.md)
+  describe the checks a caller must enforce. A finished terminal turn alone
+  cannot grant a human review.
+- [Artifact manifests](strand-artifacts.md) identify immutable files. The
+  [local and SFTP stores](strand-storage.md) verify the bytes before use.
+  [Cloud storage and recovery](strand-gcs.md) covers retaining and restoring
+  published revisions.
+- The [remote comparison](strand-remotes.md) and [migration rehearsal](strand-migration.md)
+  document the remaining synchronization and rollback checks.
+
+## Build a different client
+
+A desktop app or trusted backend can run `st --repo DIR graph --json` and
+`st --repo DIR status --json` without opening a Herdr terminal. For a static
+viewer, pass `--snapshot PATH` in place of `--repo DIR`. Use full project and
+bead IDs, retain unresolved links and show the reasons behind holds.
+The [CLI guide](strand-cli.md) covers conditional edits to plain local beads.
+Run commands with an argument vector and a host-selected repository. Never
+expose an arbitrary shell or filesystem path to an untrusted browser.
+
+The Go packages under `internal/` are private to this module. The authenticated
+[web views](strand-views.md) use the Amythest board session. Terminal launch
+and focus use a host adapter. An alternate client must preserve review gates
+and use its own authenticated backend for privileged operations.
+
+## Herdr integration
+
+The optional Workgraph mod is in [herdr/mods/workgraph](../herdr/mods/workgraph).
+It uses Herdr App, its local `hc` command, Python 3 and `bd`. Install the folder
+as the Workgraph mod in the app's mods directory. Keep existing data separate
+from mod source. The mod's session launcher owns its own queue. Do not point a
+second launcher at that project.

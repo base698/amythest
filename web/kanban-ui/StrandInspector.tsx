@@ -1,0 +1,160 @@
+import { Activity, Fragment, isValidElement, useState, type ReactNode } from 'react'
+import { CardIcon, CardProgress } from './CardSignals'
+import { CardSections, type CardSection } from './CardSections'
+import { StrandCanvas } from './StrandCanvas'
+import { StrandEdits, type StrandEditsProps } from './StrandEdits.tsx'
+import { Markdown } from './MarkdownView'
+import { StrandHistoryInspector } from './StrandHistoryInspector'
+import { KANBAN_MOUNT, NOTES_BASE } from './mount.ts'
+import { StrandNotesInspector } from '../src/strandNotesInspector'
+import { StrandArtifacts } from './StrandArtifacts'
+import { asCard, isPrerequisite, linkError, reaches, strandPath, type Bead, type Draft, type Hierarchy } from './strandViews.ts'
+
+type Props = {
+  node: Bead; hierarchy: Hierarchy; draft?: Draft; hidden: boolean
+  source?: { project: string; projectId?: string; revision: number }
+  editable: boolean; saveControl: ReactNode
+  onSelect: (id: string) => void; onScope: (id: string) => void; onReveal: () => void
+  onEdit: (patch?: Draft) => void
+}
+
+export function StrandInspector({ node, hierarchy, draft, hidden, source, editable, saveControl, onSelect, onScope, onEdit, onReveal }: Props) {
+  const [section, setSection] = useState<CardSection>('details')
+  const [editing, setEditing] = useState(!!draft)
+  const [target, setTarget] = useState('')
+  const [kind, setKind] = useState('blocks')
+  const { nodes, children, ordered } = hierarchy
+  const card = asCard(node)
+  // The workspace passes its session and draft base in the existing edit
+  // control. Its history refresh counter is not a store revision.
+  const edits = isValidElement<StrandEditsProps>(saveControl) && saveControl.type === StrandEdits &&
+    saveControl.props.bead === node.id ? saveControl.props : undefined
+  const canvasCSRF = editable && edits?.current?.canEdit && edits.current.project === source?.project &&
+    edits.current.project_id === source.projectId && edits.current.revision ? edits.csrf : undefined
+  const nested = children.get(node.id) || []
+  const links = node.dependencies || []
+  const error = target ? linkError(nodes, node, target, kind) : ''
+
+  function link(id: string, label: string, remove?: () => void) {
+    const other = nodes.get(id)
+    return <div className="strand-relation">
+      {other ? <button type="button" onClick={() => onSelect(id)}>
+        <small>{label} · {id}</small>{other.title || id}
+      </button> : <span><small>{label} · Outside this snapshot</small>{id}</span>}
+      {remove && <button type="button" className="icon-button" aria-label={'Remove link to ' + id} onClick={remove}>
+        <CardIcon name="close" />
+      </button>}
+    </div>
+  }
+
+  return <aside className="strand-inspector" aria-label="Selected bead">
+    <header>
+      <button className="strand-locate" type="button" title="Locate selected bead" aria-label="Locate selected bead" onClick={onReveal}>
+        <CardIcon name="focus" size={14} /><code>{node.id}</code>
+      </button>
+      {draft && <b>Draft</b>}
+      <button className="icon-button" type="button" aria-label="Clear selection" onClick={() => onSelect('')}><CardIcon name="close" /></button>
+    </header>
+    {hidden && <button className="quiet" type="button" onClick={onReveal}>Reveal selected bead</button>}
+    <h2>{card.title}</h2>
+    <div className="strand-facts">
+      <span className="card-state" data-status={node.column}>{node.status.replaceAll('_', ' ')}</span>
+      <span>{node.type}</span><span>P{node.priority}</span>
+      {node.archived && <span>Archived</span>}
+      {node.blocked && <span className="strand-held">Blocked</span>}
+      {node.assignee && <span>{node.assignee}</span>}
+    </div>
+    <CardSections prefix="strand" cardId={node.id} selected={section} workEnabled={false} disabled={false} onSelect={setSection} />
+    <div role="tabpanel" id="strand-panel-canvas" aria-labelledby="strand-tab-canvas" hidden={section !== 'canvas'}>
+      <Activity mode={section === 'canvas' ? 'visible' : 'hidden'}>
+        <StrandCanvas source={source} bead={node.id} title={card.title} text={card.description || ''}
+          csrf={canvasCSRF} dirty={!!edits?.base || !!draft} />
+      </Activity>
+    </div>
+    <div role="tabpanel" id="strand-panel-details" aria-labelledby="strand-tab-details" hidden={section !== 'details'}>
+      <div className="card-story"><CardProgress card={card} /></div>
+      {node.card?.doneAt && <p>Archived <time dateTime={node.card.doneAt}>{new Date(node.card.doneAt).toLocaleDateString()}</time></p>}
+      {!!node.related?.length && <section className="strand-related">
+        <h3>Related work · {node.related.length}</h3>
+        {node.related.map(item => <article key={JSON.stringify([item.project, item.bead])}>
+          <small>{item.project} · {item.state.replaceAll('_', ' ')}</small>
+          <a href={strandPath({ project: item.project, view: 'graph', scope: '', bead: item.bead })}
+            target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
+          {item.note && <p>{item.note}</p>}
+        </article>)}
+      </section>}
+      <div className="strand-actions">
+        {(nested.length > 0 || node.type === 'epic') && <button className="quiet" type="button" onClick={() => onScope(node.id)}>Open subgraph ({nested.length})</button>}
+        <button className="quiet" type="button" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+          <CardIcon name="edit" size={14} />{editing ? 'Preview' : 'Edit draft'}
+        </button>
+      </div>
+      {editing ? <div className="strand-edit">
+        <p>{editable ? 'Save this bead to publish supported changes.' : 'Read-only project. Drafts stay in this tab.'}</p>
+        <label>Title<input value={node.title} onChange={e => onEdit({ title: e.target.value })} /></label>
+        <label>Description<textarea rows={4} value={node.description || ''} onChange={e => onEdit({ description: e.target.value })} /></label>
+        {node.type !== 'epic' && node.type !== 'gate' &&
+          <button type="button" className="quiet" onClick={() => onEdit({ type: 'epic' })}>Promote to workgraph</button>}
+        <label>Parent<select aria-label="Parent" value={node.parent || ''} onChange={e => onEdit({ parent: e.target.value })}>
+          <option value="">Project root</option>
+          {node.parent && !nodes.has(node.parent) && <option value={node.parent}>{node.parent} (outside snapshot)</option>}
+          {ordered.filter(n => n.id === node.parent || (n.type === 'epic' && !reaches(nodes, n.id, node.id, 'parent') &&
+            !links.some(d => d.depends_on_id === n.id))).map(n => <option key={n.id} value={n.id}>{n.title} · {n.id}</option>)}
+        </select></label>
+        {draft && <button className="quiet" type="button" onClick={() => onEdit()}>Discard bead draft</button>}
+      </div> : card.description && <div className="card-story"><Markdown text={card.description} /></div>}
+      {saveControl}
+      {node.card && <section className="strand-card-comments">
+        {node.column !== 'done' && <a target="_blank" rel="noopener noreferrer"
+          href={`${KANBAN_MOUNT}/${encodeURIComponent(node.card.board)}#card-${encodeURIComponent(node.card.id)}`}>
+          Open original card ↗
+        </a>}
+        <h3>Comments · {card.comments?.length || 0}</h3>
+        {card.comments?.map(comment => <article key={comment.id}>
+          <strong>{comment.author}</strong>{' '}
+          <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString()}</time>
+          <p>{comment.body}</p>
+        </article>)}
+      </section>}
+      {section === 'details' && source &&
+        <Fragment key={JSON.stringify([source.project, node.id, source.revision])}>
+          <StrandHistoryInspector project={source.project} projectId={source.projectId} bead={node.id} />
+          {!draft && !edits?.base && edits?.current?.project === source.project &&
+            edits.current.project_id === source.projectId &&
+            <StrandNotesInspector base={NOTES_BASE} current={edits.current} bead={node.id}
+              csrf={source.projectId ? canvasCSRF : edits.csrf} />}
+          <StrandArtifacts project={source.projectId || source.project} bead={node.id} />
+        </Fragment>}
+      {node.parent && link(node.parent, 'Parent')}
+      <h3>Dependencies</h3>
+      {editing && <form className="strand-edit" onSubmit={event => {
+        event.preventDefault()
+        if (!target || error) return
+        onEdit({ dependencies: [...links, { type: kind, depends_on_id: target }] })
+        setTarget('')
+      }}>
+        <label>Relationship<select aria-label="Relationship" value={kind} onChange={e => setKind(e.target.value)}>
+          <option value="blocks">Depends on</option>
+          <option value="discovered-from">Discovered from</option>
+        </select></label>
+        <label>Target<select aria-label="Target" value={target} onChange={e => setTarget(e.target.value)}>
+          <option value="">Choose a bead…</option>
+          {ordered.filter(n => n.id !== node.id).map(n => <option key={n.id} value={n.id}>{n.title} · {n.id}</option>)}
+        </select></label>
+        {error && <span role="alert">{error}</span>}
+        <button className="quiet" type="submit" disabled={!target || !!error}>Add link</button>
+      </form>}
+      {!links.length && <p>No outgoing links.</p>}
+      {links.map((d, i) => <div key={i}>
+        {link(d.depends_on_id, d.type === 'blocks' ? 'Depends on' : isPrerequisite(d.type) ? 'Depends on · ' + d.type : d.type,
+          editing ? () => onEdit({ dependencies: links.filter((_, index) => index !== i) }) : undefined)}
+      </div>)}
+      {ordered.map(other => {
+        const edge = other.dependencies?.find(d => d.depends_on_id === node.id)
+        return edge && <div key={other.id}>{link(other.id, isPrerequisite(edge.type) ? 'Blocks' : 'Incoming · ' + edge.type)}</div>
+      })}
+      {nested.length > 0 && <><h3>Children</h3>
+        {nested.map(n => <div key={n.id}>{link(n.id, n.type)}</div>)}</>}
+    </div>
+  </aside>
+}

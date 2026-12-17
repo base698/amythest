@@ -1,0 +1,602 @@
+import { div } from "gpui-kit";
+import { h_flex, v_flex, Input } from "gpui-base";
+import { closeOverlay, props, pickFiles, pickFolder, focused } from "herdr";
+import { TYPES, basename, gateReady, statusOf, beadActivity, isTest, testBoard, hierarchy, ancestors, jumpLabel, strandArtifactLink } from "./graph.js";
+import { drawing, icon, when } from "./draw.js";
+
+const row = () => h_flex().items_center().flex_none();
+const filler = () => div().flex_1();
+const text = s => div().min_w(0).truncate().child(s || "");
+const number = (n, label) => n + " " + label + (n === 1 ? "" : "s");
+const button = (c, id, label, click, active = false, symbol) => {
+  const ink = active ? c.accent_foreground : c.foreground;
+  return row().id(id).h(30).px(9).gap(6).justify_center().rounded(6).text_size(12).font_medium()
+    .text_color(ink).bg(active ? c.accent : c.raised).cursor_pointer()
+    .hover(s => active ? s.opacity(0.86) : s.bg(c.hover))
+    .on_click((e, cx) => { cx.stop_propagation(); click(cx); cx.notify(); })
+    .when(!!symbol, d => d.child(icon(symbol, ink, 14))).when(!!label, d => d.child(label));
+};
+const clear = (ui, cx) => {
+  ui.input.set_value("");
+  ui.kind = "all";
+  ui.resetView();
+  cx.notify();
+};
+function search(ui, c) {
+  return row().flex_1().min_w(80).h(34).px(10).gap(8).rounded(7).border_1().border_color(c.input).bg(c.background)
+    .child(icon("search", c.muted))
+    .child(Input.new(ui.input).h_full().flex_1().text_size(13).text_color(c.foreground))
+    .when(!!ui.input.value(), el => el.child(button(c, "clear", "", cx => clear(ui, cx), false, "x").h(22).px(4)));
+}
+
+function activity(c, state) {
+  const ink = state.blocked ? c.orange : state.working ? c.blue : state.done ? c.mint : c.muted;
+  return row().gap(6).text_size(12).font_medium().text_color(ink)
+    .child(div().size(8).rounded_full().border(1.5).border_color(ink)
+      .when(!!(state.working || state.blocked), d => d.bg(ink)))
+    .child(state.blocked ? state.blocked + " to review" : state.working ? state.working + " working" : state.label)
+    .when(!!(state.working && state.blocked), d => d.child(div().text_color(c.blue).child(state.working + " working")))
+    .when(!!(state.done && (state.working || state.blocked)), d => d.child(div().text_color(c.mint).child(state.done + "/" + state.total + " done")));
+}
+
+const activityNames = { review: "Needs review", working: "Working", done: "Done", queued: "Queued",
+  outstanding: "Outstanding", open: "Open", waiting: "Waiting" };
+const activityInk = (c, kind) => ({ working: c.blue, review: c.orange, done: c.mint, queued: c.graphInk,
+  outstanding: c.graphInk, open: c.foreground, waiting: c.muted })[kind];
+
+function counts(ui, c, state, graph) {
+  const compact = ui.width < 810;
+  const kinds = ["review", "working"];
+  if (state.buckets.queued.length) kinds.push("queued");
+  kinds.push("outstanding", "done");
+  return row().gap(6).children(kinds.map(kind => {
+    const items = state.buckets[kind], active = ui.graph?.id === graph.id && ui.activityKind === kind;
+    const value = kind === "done" ? items.length + "/" + state.total : String(items.length);
+    const color = items.length ? activityInk(c, kind) : c.muted;
+    const name = compact && kind === "review" ? "Review" : compact && kind === "outstanding" ? "Left" : activityNames[kind];
+    const tip = kind === "outstanding" ? "All unfinished tasks in this workgraph and its children, including active and waiting tasks" :
+      items.length ? "Show " + activityNames[kind].toLowerCase() + " · " + items.slice(0, 3).map(i => i.title).join(" · ") :
+      "No tasks in this group";
+    return row().id("status-" + graph.id + "-" + kind).h(30).px(compact ? 6 : 10).gap(5).rounded(7)
+      .border_1().border_color(active ? color : items.length ? color + "50" : c.border)
+      .bg(active ? color + "30" : items.length ? color + "10" : c.surface).text_color(color).text_size(12)
+      .tooltip(tip).when(items.length > 0 || active, d => d.cursor_pointer().hover(s => s.bg(c.hover))
+        .on_click((_, cx) => { cx.stop_propagation(); ui.showActivity(kind, cx, graph); }))
+      .when(!compact, d => d.child(kind === "outstanding" ? icon("layers", color, 14) : kind === "done" ? icon("circle-check", color, 14) :
+        kind === "review" ? icon("review", color, 14) : kind === "queued" ? icon("clock", color, 14) :
+        div().size(7).rounded_full().bg(color)))
+      .child(div().font_semibold().child(value)).child(name);
+  }));
+}
+
+function activityBar(ui, c) {
+  const state = ui.activity;
+  const lead = state.buckets.review[0] || state.buckets.working[0];
+  const color = state.blocked ? c.orange : c.blue;
+  return row().id("branch-activity").h(45).px(15).gap(12).border_b_1().border_color(c.border)
+    .overflow_x_scroll().child(counts(ui, c, state, ui.graph))
+    .when(!!lead && ui.width >= 760, el => el.child(row().id("first-result").flex_1().min_w(0)
+      .gap(7).h(30).px(8).rounded(6).cursor_pointer().hover(d => d.bg(c.hover))
+      .tooltip(lead.path.join("  ›  ") + " · " + lead.reason)
+      .on_click((_, cx) => ui.openResult(lead, cx))
+      .child(div().text_size(12).font_medium().text_color(color).child(state.blocked ? "Check next" : "Follow"))
+      .child(text(lead.title).text_size(12).font_semibold()).child(icon("chevron-right", color, 14))))
+    .when(!lead && ui.width >= 760, el => el.child(text(state.offline ? "Workspace offline" :
+      state.done === state.total && state.total ? "All work complete" :
+      [state.buckets.open.length + " open", state.buckets.waiting.length + " waiting"].join("   ·   ")).text_color(c.muted).text_size(12)));
+}
+
+function activityRail(ui, c) {
+  const kind = ui.activityKind, items = ui.activity.buckets[kind], color = activityInk(c, kind);
+  const narrow = ui.width <= 580;
+  return v_flex().when(narrow, d => d.flex_1()).when(!narrow, d => d.w(Math.min(425, Math.max(334, ui.width * .31))).flex_none())
+    .min_h(0).border_l_1().border_color(c.border).bg(c.surface)
+    .child(row().h(46).px(14).gap(8).border_b_1().border_color(c.border)
+      .child(text(activityNames[kind]).text_color(color).font_semibold().text_size(14))
+      .child(text(String(items.length)).text_color(c.muted).flex_1())
+      .child(button(c, "dismiss-activity", "", () => { ui.activityKind = null; }, false, "x")))
+    .child(v_flex().id("activity-list-" + kind).flex_1().min_h(0).overflow_y_scrollbar().px(9).py(8).gap(5)
+      .when(!items.length, d => d.child(text("No tasks in this group").p(14).text_color(c.muted)))
+      .children(items.map(item => {
+        const path = item.path.slice(1).join("  ›  ") || ui.graph.name;
+        const all = kind === "outstanding", ink = all ? activityInk(c, item.kind) : color;
+        const pending = all ? item.pending : [];
+        const provider = item.provider && item.provider !== "Test" ? item.provider : "";
+        const status = !all ? [provider, item.reason] :
+          item.kind === "working" ? ["Working", provider] :
+          item.kind === "review" ? ["Needs review", item.reason] :
+          item.kind === "queued" && pending.length ? ["Queued", item.reason] : [item.reason];
+        return row().id("result-" + item.key).h(82 + pending.length * 21).px(11).gap(8).rounded(8).bg(c.raised)
+          .cursor_pointer().hover(d => d.bg(c.hover)).tooltip([item.path.join("  ›  "), item.title, item.reason, ...pending].join("\n"))
+          .on_click((_, cx) => { cx.stop_propagation(); ui.openResult(item, cx); })
+          .child(v_flex().flex_1().min_w(0).gap(5)
+            .child(text(path).text_size(11.5).text_color(c.muted))
+            .child(text(item.title).font_semibold())
+            .child(text(status.filter(Boolean).join(" · ")).text_size(12).text_color(ink))
+            .children(pending.map(title => text("↳  " + title).text_size(12).text_color(c.muted))))
+          .child(icon("chevron-right", ink, 15));
+      })));
+}
+
+function header(ui, c) {
+  const board = ui.page === "board" && !ui.plan && !ui.organize, home = ui.page === "home";
+  return row().h(62).px(18).gap(12).border_b_1().border_color(c.border)
+    .child(row().id("library").gap(9).cursor_pointer().on_click((_, cx) => ui.home(cx))
+      .child(icon("graph", c.blue, 23))
+      .when(!board || ui.width > 870, d => d.child(div().font_semibold().text_size(17).child("Workgraphs"))))
+    .when(!home, el => el.child(icon("chevron-right", c.dim))
+      .child(text(ui.organize ? "Organize workgraph" : ui.plan ? ui.plan.target?.title || "New session" : board ? ui.graph.name : ui.editing ? "Edit workgraph" : "New workgraph").font_semibold()
+        .max_w(Math.min(330, ui.width * 0.24)).text_size(15)))
+    .when(board, d => d.child(search(ui, c))
+      .child(button(c, "reload", "", cx => ui.refresh(cx), false, ui.loading ? "spinner" : "refresh").tooltip("Refresh sessions and artifacts"))
+      .child(button(c, "edit", ui.width > 830 ? "Edit" : "", cx => ui.edit(ui.graph, cx), false, "square-pen")
+        .tooltip("Rename or change membership")))
+    .when(!!ui.plan || !!ui.organize, d => d.child(text(ui.graph.name).text_color(c.muted)))
+    .when(!board, d => d.child(filler()))
+    .when(home, d => d.child(button(c, "reload-list", "", cx => ui.load(cx), false, "refresh").tooltip("Reload workgraphs")))
+    .when(home && ui.before !== undefined && !!focused()?.terminal, d => d.child(button(c, "from-current", "From this session", cx => ui.edit(null, cx, true), false, "terminal")))
+    .when(home && ui.before !== undefined, d => d.child(button(c, "create", "New workgraph", cx => ui.edit(null, cx), true, "plus")))
+    .child(button(c, "dismiss", "", () => closeOverlay(props().overlay), false, "x").tooltip("Close · Esc"));
+}
+
+function library(ui, c) {
+  const summary = ui.activityReader();
+  const list = v_flex().id("library-scroll").flex_1().min_h(0).overflow_y_scrollbar().p(26).gap(10);
+  if (!ui.graphs.length) return list.items_center().justify_center().gap(12)
+    .child(icon("graph", c.blue, 58))
+    .child(div().font_semibold().text_size(22).child(ui.reading ? "Opening workgraphs…" : "Start a workgraph"))
+    .when(!ui.reading, d => d.child(div().text_color(c.muted).child("Group sessions around a goal and follow the artifacts they produce."))
+      .child(button(c, "first", ui.error ? "Reload" : "Choose sessions", cx => ui.error ? ui.load(cx) : ui.edit(null, cx), true)));
+  return list.child(row().h(28).text_color(c.muted).child(number(ui.graphs.length, "workgraph")))
+    .children(hierarchy(ui.graphs).map(({ graph: g, depth }) => {
+      const s = ui.spaces.find(s => s.id === g.space);
+      const state = summary(g);
+      const titles = g.controller ? ["Controller · " + g.controller.title] : g.members.filter(m => !m.helper).map(m => m.title);
+      return row().id("g-" + g.id).ml(Math.min(5, depth) * 32).h(98).px(19).gap(19).border_1().border_color(c.border).rounded(10)
+        .bg(c.raised).hover(d => d.border_color(c.blue)).cursor_pointer().on_click((_, cx) => ui.open(g, cx))
+        .when(depth > 0, d => d.child(div().text_color(c.muted).child("↳")))
+        .child(icon("graph", state.working ? c.mint : c.blue, 29))
+        .child(v_flex().flex_1().min_w(0).gap(5)
+          .child(text(g.name).text_size(17).font_semibold())
+          .child(text([s?.name || g.spaceName, number(g.members.length, testBoard(g.members) ? "test" : "session"), number(g.count || 0, "artifact")].join("   ·   ")).text_size(12).text_color(c.muted))
+          .when(titles.length > 0, d => d.child(text(titles.join("   /   ")).text_color(c.muted).text_size(12))))
+        .when(ui.width >= 930, d => d.child(counts(ui, c, state, g)))
+        .when(ui.width < 930, d => d.child(activity(c, state))).child(icon("chevron-right", c.dim));
+    }));
+}
+
+function folderButton(ui, c) {
+  const remote = ui.spaces.find(s => s.id === ui.graph.space)?.machine;
+  return button(c, "folder", "", cx => {
+    if (remote) return;
+    cx.spawn(async cx => {
+      try { ui.folder = await pickFolder({ prompt: "Start session here" }) || ui.folder; }
+      catch (e) { ui.error = e.message; }
+      cx.notify();
+    });
+  }, false, "folder").max_w(Math.max(120, ui.width - 560))
+    .child(text(ui.folder || "Home")).tooltip(ui.folder || "Home");
+}
+
+function edit(ui, c) {
+  const g = ui.graph;
+  const current = ui.spaces.find(s => s.id === g.space);
+  const list = v_flex().id("picker-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(ui.scroll);
+  const active = ui.name.value().trim() && !ui.loading && !ui.saving;
+  return v_flex().flex_1().min_h(0).px(24).py(18).gap(14)
+    .child(row().gap(12)
+      .child(div().w(100).text_color(c.muted).child("Name"))
+      .child(Input.new(ui.name).h(38).flex_1().px(10).rounded(7).border_1().border_color(c.input).bg(c.background).text_color(c.foreground).text_size(15)))
+    .child(row().gap(12)
+      .child(div().w(100).text_color(c.muted).child("Herdr space"))
+      .child(ui.editing || ui.newChildOf ? text(current?.name || g.spaceName) :
+        h_flex().id("space-list").flex_1().min_w(0).overflow_x_scroll().gap(5)
+          .children(ui.spaces.map(s => button(c, "space-" + s.id, s.name, cx => ui.switchSpace(s, cx), s.id === g.space)))))
+    .child(row().gap(12).child(div().w(100).text_color(c.muted).child("Start new"))
+      .children(["", "Codex", "Claude"].map(provider => button(c, "new-" + provider, provider || "None",
+        () => { ui.newProvider = provider; }, ui.newProvider === provider)))
+      .when(!!ui.newProvider, d => d.child(folderButton(ui, c)))
+      .when(!ui.newProvider && ui.width > 730, d => d.child(text("Start a new session when you save.").text_color(c.muted).text_size(12))))
+    .child(row().h(42).gap(12).child(div().w(100).text_color(c.muted).child("Sessions")).child(search(ui, c))
+      .child(text(ui.loading ? "Loading history…" : number(ui.chosen.size, "selected session")).text_color(c.muted)))
+    .child(list.children(ui.choices.map(n => {
+      const chosen = ui.chosen.has(n.id);
+      return row().id("pick-" + n.id).h(53).gap(12).px(10).rounded(6)
+        .when(chosen, d => d.bg(c.selected)).hover(d => d.bg(c.hover)).cursor_pointer()
+        .on_click((_, cx) => ui.toggle(n, cx))
+        .child(div().size(17).rounded(4).border_1().border_color(chosen ? c.accent : c.input)
+          .when(chosen, d => d.bg(c.accent).child(icon("check", c.accent_foreground, 15))))
+        .child(text(n.provider).w(76).text_size(12).text_color(n.provider === "Claude" ? c.orange : c.blue))
+        .child(v_flex().gap(3).flex_1().min_w(0).child(text(n.title).font_medium())
+          .child(text([n.branch || basename(n.cwd), n.helper ? "Helper" : "", n.unavailable ? "Unavailable" : "",
+            n.outputs.length ? number(n.outputs.length, "artifact") : ""].filter(Boolean).join("  ·  ")).text_size(11.5).text_color(c.muted)))
+        .when(!!n.address, d => d.child(activity(c, statusOf([n]))))
+        .child(text(when(n.time)).w(58).text_color(c.muted).text_size(12));
+    })).when(!ui.loading && !ui.choices.length, d => d.child(div().p(20).text_color(c.muted)
+      .child("No sessions found. You can create an empty workgraph and start a session inside it."))))
+    .child(row().gap(10).h(40)
+      .when(ui.editing, d => d.child(button(c, "remove", ui.confirmRemove ? "Remove workgraph only" : "Remove…", cx => {
+        if (ui.confirmRemove) ui.save(g, cx, cx => ui.home(cx), true);
+        else ui.confirmRemove = true;
+      }).tooltip("Keep all sessions and files")))
+      .when(ui.width > 760, d => d.child(text("Selecting a session includes its helpers.").text_color(c.muted).text_size(12)))
+      .child(filler())
+      .child(button(c, "cancel", "Cancel", cx => ui.editing ? ui.pageTo("board", cx) : ui.newChildOf ? ui.open(ui.newChildOf, cx) : ui.home(cx)))
+      .child(button(c, "save", ui.newProvider ? "Save and start " + ui.newProvider : ui.editing ? "Save changes" : "Create workgraph", cx => ui.submit(cx), true).opacity(active ? 1 : 0.45)));
+}
+
+function toolbar(ui, c) {
+  const n = ui.model.sessions.get(ui.source) || ui.childCards.find(card => card.id === ui.source);
+  const tests = testBoard(ui.graph.members);
+  let bar = row().h(48).px(15).gap(6).border_b_1().border_color(c.border);
+  if (ui.linking) return bar.child(icon("graph", c.blue))
+    .child(text(n ? "Link from “" + n.title + "” to a session or workgraph." : "Choose a source, then a receiving session or workgraph.").flex_1())
+    .child(button(c, "stop-link", "Cancel", () => { ui.linking = false; ui.source = null; ui.note = ""; }));
+  return bar.child(h_flex().id("kinds").flex_1().min_w(0).overflow_x_scroll().gap(5)
+    .children(Object.entries(TYPES).map(([id, label]) =>
+      button(c, "kind-" + id, tests && id === "all" ? "Tests  " + ui.graph.members.length : label + "  " + ui.filtered.counts[id], () => {
+        ui.kind = ui.kind === id ? "all" : id;
+        ui.resetView();
+      }, ui.kind === id, id === "all" || ui.width < 1240 ? null : id))))
+    .when(!tests && !!ui.filtered.results.length, d => d.child(button(c, "outputs", "Outputs", () => {
+      ui.outputMode = !ui.showOutputs;
+      ui.view = null;
+    }, ui.showOutputs).tooltip("Show or hide output cards on the canvas")))
+    .when(!!ui.model.edges.length, d => d.child(button(c, "fold", ui.folded.size ? "Expand" : "Fold", cx => {
+      clear(ui, cx); ui.toggleFold();
+    }).tooltip("Collapse or expand upstream sessions")))
+    .child(button(c, "link", "Link", cx => { clear(ui, cx); ui.linking = true; }, false, "graph"))
+    .child(button(c, "launch", "Session", () => ui.startMenu(), false, "plus").tooltip("Start Codex or Claude"))
+    .child(button(c, "rail", "", () => { ui.railHidden = !ui.railHidden; ui.activityKind = null; }, false, "sidebar").tooltip("Toggle artifacts"));
+}
+
+function canvas(ui, c) {
+  const el = div().id("surface").relative().flex_1().min_h(0).min_w(0).overflow_hidden().bg(c.paper).cursor_grab()
+    .on_size_change((s, cx) => {
+      ui.size = { width: s.width / ui.scale, height: s.height / ui.scale };
+      ui.fit(false);
+      cx.notify();
+    })
+    .on_mouse_down("left", (e, cx) => { ui.drag = { ...e.position, view: ui.view }; ui.handle.focus(); cx.notify(); })
+    .on_window_mouse_move((e, cx) => {
+      if (!ui.drag) return;
+      if (e.pressed_button !== "left") { ui.drag = null; return; }
+      const p = ui.drag;
+      ui.view = { z: p.view.z, x: p.view.x + (e.position.x - p.x) / ui.scale, y: p.view.y + (e.position.y - p.y) / ui.scale };
+      cx.notify();
+    })
+    .on_window_mouse_up("left", () => { ui.drag = null; })
+    .on_pinch((e, cx) => { ui.zoom(1 + e.delta, e.local_position); cx.stop_propagation(); cx.notify(); })
+    .on_scroll_wheel((e, cx) => {
+      if (e.modifiers.platform || e.modifiers.control) ui.zoom(Math.exp(-e.delta.y / 290), e.local_position);
+      else { ui.view.x += e.delta.x; ui.view.y += e.delta.y; }
+      cx.stop_propagation();
+      cx.notify();
+    }).children(drawing(ui, c));
+  if (!ui.scene.placed.size) {
+    const blank = !ui.graph.members.length;
+    return el.child(v_flex().absolute().size_full().items_center().justify_center().gap(12).text_color(c.ink)
+      .child(icon(blank ? "graph" : "search", c.soft, 32))
+      .child(div().font_semibold().text_size(16).child(blank ? "Add the first session" : "No matching sessions"))
+      .child(button(c, "empty", blank ? "Choose sessions" : "Reset filters", cx => blank ? ui.edit(ui.graph, cx) : clear(ui, cx), true)));
+  }
+  return el;
+}
+
+function rail(ui, c) {
+  const owner = ui.model.sessions.get(ui.owner) || (ui.owner && ui.controller?.id === ui.owner ? ui.controller : null);
+  const items = owner ? ui.model.artifacts.filter(a => owner.external || a.owners.includes(owner.id)) :
+    ui.filtered.results.filter(a => !ui.targets || ui.targets.has(a.target));
+  if (!owner && ui.graph.controller?.review) {
+    const target = ui.graph.controller.review;
+    items.sort((a, b) => Number(b.target === target) - Number(a.target === target));
+  }
+  if (owner?.review) items.sort((a, b) => Number(b.target === owner.review) - Number(a.target === owner.review));
+  let box = v_flex().w(Math.min(366, Math.max(300, ui.width * 0.29))).min_h(0).flex_none()
+    .border_l_1().border_color(c.border).bg(c.surface)
+    .child(row().h(46).px(14).gap(8).border_b_1().border_color(c.border)
+      .child(text(owner?.title || (ui.targets ? "Linked artifacts" : "Artifacts")).flex_1().font_semibold().text_size(14))
+      .when(!ui.reader, d => d.child(text(String(items.length)).text_color(c.muted)))
+      .when(!!owner || !!ui.targets, d => d.child(button(c, "all-files", "", () => {
+        ui.reader = ui.owner = ui.targets = ui.highlight = null;
+        ui.scroll.scroll_to_item(0);
+      }, false, "x"))));
+  if (owner?.bead && !owner.external) {
+    const [kind, reason] = beadActivity(owner);
+    if (activityNames[kind]) box = box.child(row().h(30).px(14).gap(7).bg(c.raised)
+      .child(div().size(7).rounded_full().bg(activityInk(c, kind)))
+      .child(text(reason).text_color(activityInk(c, kind)).font_medium().text_size(12).tooltip(reason)));
+  }
+  if (owner && !owner.queued && !isTest(owner)) {
+    box = box.child(row().h(46).gap(7).px(10)
+      .child(button(c, "review", "Open review", cx => ui.review(owner, cx), true, "review").tooltip(owner.review || "Automatic status and artifacts"))
+      .child(button(c, "jump", jumpLabel(owner),
+        cx => ui.jump(owner, cx), false, "terminal")));
+    if (owner.review) box = box.child(row().h(35).px(10).gap(6)
+      .child(button(c, "summary", "Overview", cx => ui.review(owner, cx, true)).h(25))
+      .child(text(basename(owner.review)).flex_1().text_size(12).text_color(c.muted)));
+  }
+  if (owner) box = box.child(row().px(10).gap(6).h(44)
+    .child(button(c, "attach", "File", cx => {
+      const g = ui.graph.id;
+      cx.spawn(async cx => {
+        try {
+          const paths = await pickFiles({ multiple: true, prompt: "Attach" });
+          if (paths?.length && g === ui.graph?.id) ui.attach(owner, paths, cx);
+        } catch (e) { ui.note = e.message; cx.notify(); }
+      });
+    }, false, "plus"))
+    .child(button(c, "paste-link", "Paste link", cx => ui.pasteLink(owner, cx))
+      .tooltip("Attach a Strand artifact, GitHub PR or GitLab merge request"))
+    .when(!owner.external, d => d.child(button(c, "branch", "Branch", () => ui.startMenu(), false, "graph"))));
+  if (owner && !owner.external) {
+    box = box.child(row().h(38).px(10).gap(6)
+      .child(button(c, "inputs", "Inputs  " + owner.inputs.length, () => ui.dependencies(owner)))
+      .when(!!owner.bead && !owner.queued, d => d.child(button(c, "bead", owner.beadStatus === "closed" ? "Reopen" : isTest(owner) ? "Mark done" : "Close bead",
+        cx => ui.changeStatus(owner, cx)).tooltip(owner.bead + " · Closing can start waiting sessions")))
+      .when(!!owner.inputs.length, d => d.child(button(c, "copy-in", "Copy", cx => {
+        cx.write_to_clipboard(owner.inputs.map(i => i.target).join("\n"));
+        ui.note = "Copied input references";
+      }).tooltip("Copy input references"))));
+    if (owner.bead) box = box.child(row().h(30).px(12).text_size(11).text_color(c.muted)
+      .child(text(owner.bead + "   ·   " + owner.beadStatus + (owner.queued ? "   ·   Queued" : ""))));
+  }
+  if (owner?.handoffs?.length) {
+    box = box.child(v_flex().id("gates").max_h(124).overflow_y_scrollbar().px(12).gap(6).py(8).bg(c.raised)
+      .children(owner.handoffs.map(f => v_flex().gap(2).tooltip(f.reason)
+        .child(text((f.ready ? "Ready · " : "Waiting · ") + f.label).text_size(12).font_medium().text_color(f.ready ? c.mint : c.graphInk))
+        .child(text(f.reason + " · " + number(f.count, "artifact")).text_color(c.muted).text_size(11)))));
+  }
+  if (isTest(owner)) {
+    box = box.child(v_flex().id("procedure-" + owner.id).max_h(245).overflow_y_scrollbar().px(14).py(12)
+      .gap(7).bg(c.raised).text_size(13)
+      .child(div().font_semibold().child(owner.title))
+      .children((owner.prompt || "").split("\n").map(line => div().child(line))));
+  }
+  if (ui.reader) return box.child(div().id("reply-" + owner.id).flex_1().min_h(0).overflow_y_scrollbar().p(15).text_size(13).child(ui.reader));
+  if (owner?.inputs.length) {
+    box = box.child(v_flex().id("received").max_h(147).overflow_y_scrollbar().px(12).gap(4).py(6).bg(c.raised)
+      .children(owner.inputs.map((item, index) => row().id("received-" + index).gap(7).h(25).cursor_pointer()
+        .on_click((_, cx) => ui.openFile(item, cx)).tooltip(item.target)
+        .child(icon(item.kind, c[item.kind], 14)).child(text(item.title).text_size(12)))));
+  }
+  if (owner) box = box.child(row().h(29).px(12).text_size(12).font_semibold().text_color(c.muted)
+    .child((owner.external ? "Workgraph artifacts" : isTest(owner) ? "Test artifacts" : "Session artifacts") + "   " + items.length));
+  if (!items.length) return box.child(v_flex().px(18).py(26).gap(10).text_color(c.muted)
+    .child(text(ui.loading ? "Looking for artifacts…" : "No matching artifacts").font_medium())
+    .child(div().text_size(12).child("Drop a file on a session, or right-click the session to attach a file or PR.")));
+  const rows = [];
+  const page = ui.artifactLimit || 60;
+  for (let i = 0; i < Math.min(items.length, page); i++) {
+    const a = items[i], ink = c[a.kind];
+    const owners = a.owners.map(id => ui.model.sessions.get(id)?.title || ui.catalog.sessions.get(id)?.title || ui.graph.priorControllers?.find(m => m.id === id)?.title).filter(Boolean);
+    const source = (a.attached.length ? "Attached" : "Linked") + " · " + owners[0] + (owners.length > 1 ? " +" + (owners.length - 1) : "");
+    const link = strandArtifactLink(a.target);
+    const path = link?.source || a.target.split("/").slice(a.kind === "pr" ? 3 : -3).join("/");
+    const published = ui.graph.published?.includes(a.target);
+    rows.push(row().id("item-" + i).h(81).px(12).gap(9).border_b_1().border_color(c.border)
+      .when(a.target === ui.highlight, d => d.bg(c.selected)).hover(d => d.bg(c.hover)).cursor_pointer()
+      .on_click((_, cx) => ui.openFile(a, cx)).tooltip(a.target + "\n" + owners.join(" · "))
+      .child(icon(a.kind, ink, 17))
+      .child(v_flex().flex_1().min_w(0).gap(4).child(text(link ? "Preview · " + link.name : a.title).font_semibold())
+        .child(text(a.snippet || path).text_color(a.snippet ? c.blue : c.muted).text_size(11.5))
+        .child(text(source).text_color(c.muted).text_size(11)))
+      .when(!!link, d => d.child(button(c, "raw-" + i, "Raw", cx => cx.open_url(link.raw)).px(5).h(25).tooltip(link.raw)))
+      .when(!!ui.graph.parentId, d => d.child(button(c, "publish-" + i, published ? "Shared" : "Share",
+        cx => ui.share(a, cx), !!published).px(5).h(25).tooltip(published ? "Remove from local handoffs" : "Publish locally for workgraph handoffs")))
+      .when(!!owner && !isTest(owner) && a.target.startsWith("/") && a.kind === "review" && a.owners.includes(owner.id), d =>
+        d.child(button(c, "pin-" + i, owner.review === a.target ? "Pinned" : "Pin",
+          cx => ui.pin(owner, owner.review === a.target ? null : a, cx), owner.review === a.target)
+          .px(6).h(25).tooltip(owner.review === a.target ? "Use the automatic review" : "Set as the session review")))
+      .when(!owner, d => d.child(button(c, "locate-" + i, "", cx => ui.locate(a, cx), false, "locate").px(5).tooltip("Show in graph")))
+      .when(!!owner && owner.review !== a.target && a.attached.includes(owner.id), d => d.child(button(c, "detach-" + i, "", cx => {
+        ui.save({ ...ui.graph, files: ui.graph.files.filter(f => f.owner !== owner.id || f.target !== a.target) }, cx);
+      }, false, "x").px(4).tooltip("Remove attachment without deleting the file"))));
+  }
+  if (items.length > page) rows.push(button(c, "more-items", "Show more artifacts", () => { ui.artifactLimit = page + 60; }));
+  return box.child(v_flex().id("artifacts").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(ui.scroll).children(rows));
+}
+
+function dependencies(ui, c) {
+  const { target, choices, provider, sources, expanded, gates, entry } = ui.plan;
+  const fresh = !target || target.queued;
+  const pending = sources.filter(n => choices.has(n.id) && (n.workgraph ? !gateReady(n.workgraph, gates.get(n.id)) : n.beadStatus !== "closed")).length;
+  const action = target ? "Save dependencies" : pending ? "Queue " + provider : "Start " + provider;
+  const input = field => Input.new(field).h(36).flex_1().px(10).rounded(7).border_1().border_color(c.input)
+    .bg(c.background).text_color(c.foreground).text_size(13);
+  const check = on => div().size(17).flex_none().rounded(4).border_1().border_color(on ? c.accent : c.input)
+    .when(on, d => d.bg(c.accent).child(icon("check", c.accent_foreground, 15)));
+  let box = v_flex().flex_1().min_h(0).px(25).py(19).gap(13);
+  if (target?.workgraph) box = box.child(text("Receiving task in " + target.title).font_semibold())
+    .child(h_flex().id("entry").h(38).gap(6).overflow_x_scroll().children(target.workgraph.members.map(m =>
+      button(c, "entry-" + m.bead, m.title, cx => ui.dependencies(target, ui.plan.first, m.bead), entry === m.bead))));
+  if (fresh) box = box.child(row().gap(8)
+    .children(["Codex", "Claude"].map(p => button(c, "provider-" + p, p, () => { ui.plan.provider = p; }, p === provider)))
+    .child(input(ui.taskTitle)).child(folderButton(ui, c)))
+    .child(row().gap(12).child(input(ui.prompt)));
+  box = box.child(row().gap(12).h(32).child(text("Prerequisites").font_semibold().text_size(16))
+    .child(text(fresh ? "Starts once every selected condition is met." : "Update the receiving task without restarting it.").text_color(c.muted).flex_1())
+    .child(button(c, "choose-all", "All sources", () => { for (const n of sources) if (!choices.has(n.id)) choices.set(n.id, null); }))
+    .child(button(c, "choose-none", "Clear", () => choices.clear())));
+  if (target?.problem) box = box.child(text(target.problem).text_color(c.orange));
+  const rows = [];
+  for (const n of sources) {
+    const checked = choices.has(n.id), rule = choices.get(n.id);
+    const all = rule === null, show = expanded.has(n.id);
+    const gate = gates.get(n.id);
+    const items = n.workgraph ? n.workgraph._published || [] : ui.model.artifacts.filter(a => a.owners.includes(n.id));
+    const selected = all ? items.length : rule?.size || 0;
+    const toggle = () => { if (checked) choices.delete(n.id); else choices.set(n.id, null); };
+    const reveal = () => { if (show) expanded.delete(n.id); else expanded.add(n.id); };
+    rows.push(row().id("dep-" + n.id).h(56).px(13).gap(11).rounded(7).bg(checked ? c.selected : c.raised)
+      .hover(d => d.bg(c.hover)).cursor_pointer().on_click((_, cx) => { toggle(); cx.notify(); })
+      .child(check(checked)).child(v_flex().flex_1().min_w(0).gap(3)
+        .child(text(n.title).font_medium())
+        .child(text(n.workgraph ? "Workgraph   ·   " + n.activity.label + "   ·   " + items.length + " published" : [n.provider, n.bead, n.beadStatus === "closed" ? "Closed" : n.queued ? "Queued" : "Open"].filter(Boolean).join("   ·   ")).text_size(11.5).text_color(c.muted)))
+      .when(checked, d => d.child(button(c, "all-" + n.id, "All", () => choices.set(n.id, null), all)
+        .tooltip("Import all outputs available when this session starts"))
+        .child(button(c, "select-" + n.id, "Pick" + (!all && selected ? "  " + selected : ""), () => {
+          if (all) choices.set(n.id, new Set());
+          expanded.add(n.id);
+        }, !all && selected > 0))
+        .child(button(c, "wait-" + n.id, "Wait only", () => choices.set(n.id, new Set()), !all && !selected)))
+      .child(button(c, "reveal-" + n.id, (show ? "▾  " : "▸  ") + number(items.length, "artifact"), reveal).w(116)));
+    if (checked && n.workgraph) {
+      const ready = gateReady(n.workgraph, gate);
+      rows.push(row().h(44).pl(42).gap(7).child(text("Wait for").text_color(c.muted))
+        .children([["approval","Approval"], ["complete","All tasks closed"], ["milestone","Milestones"]].map(([id, label]) =>
+          button(c, id + n.id, label, () => { gate.gate = id; }, gate.gate === id)))
+        .child(text(ready ? "Ready" : "Pending").text_color(ready ? c.mint : c.muted)));
+      if (gate.gate === "milestone") for (const m of n.workgraph.members) {
+        const selected = gate.beads.includes(m.bead);
+        rows.push(row().id("milestone-" + n.id + m.bead).h(34).pl(58).gap(9).cursor_pointer()
+          .on_click((_, cx) => { gate.beads = selected ? gate.beads.filter(b => b !== m.bead) : [...gate.beads, m.bead]; cx.notify(); })
+          .child(check(selected)).child(text(m.title).flex_1()).child(text(m.beadStatus).text_color(c.muted)));
+      }
+    }
+    if (!show) continue;
+    if (!items.length) rows.push(row().h(34).pl(45).text_color(c.muted).child("No outputs yet. All includes anything produced before launch."));
+    for (const [i, a] of items.entries()) {
+      const on = all || !!rule?.has(a.target);
+      rows.push(row().id("import-" + n.id + "-" + i).h(44).pl(44).pr(14).gap(10).rounded(5)
+        .hover(d => d.bg(c.hover)).cursor_pointer().tooltip(a.target)
+        .on_click((_, cx) => {
+          const next = all ? new Set(items.map(i => i.target)) : new Set(rule || []);
+          if (on) next.delete(a.target); else next.add(a.target);
+          choices.set(n.id, next);
+          cx.notify();
+        })
+        .child(check(on)).child(icon(a.kind, c[a.kind], 16)).child(text(a.title).flex_1().font_medium())
+        .child(text(a.target.split("/").slice(-3).join("/")).max_w(ui.width * 0.42).text_size(11.5).text_color(c.muted)));
+    }
+  }
+  if (!rows.length) rows.push(text("No earlier sessions are available in this graph.").text_color(c.muted).p(18));
+  return box.child(v_flex().id("dependencies").flex_1().min_h(0).overflow_y_scrollbar().gap(5).children(rows))
+    .child(row().h(44).gap(10).border_t_1().border_color(c.border).pt(12)
+      .child(text(choices.size + " selected   ·   " + (pending ? pending + " open" : "No open prerequisites")).text_color(c.muted).flex_1())
+      .child(button(c, "cancel-plan", "Cancel", () => { ui.plan = null; ui.error = ""; }))
+      .child(button(c, "apply-plan", ui.saving ? "Saving…" : action, cx => ui.applyDependencies(cx), true)));
+}
+
+function graphBar(ui, c) {
+  const n = ui.controller;
+  let bar = row().h(47).px(15).gap(8).border_b_1().border_color(c.border);
+  if (ui.parents.length) bar = bar.child(button(c, "back-up", "←  " + ui.parents[0].name, cx => ui.back(cx))
+    .max_w(ui.width * 0.28).tooltip("Back to " + ui.parents[0].name));
+  if (n) {
+    bar = bar.child(row().id("controller").flex_1().min_w(0).gap(8).h(32).rounded(5).cursor_pointer()
+      .hover(d => d.bg(c.hover)).tooltip("Show controller and artifacts")
+      .on_click((_, cx) => ui.inspect(n, cx))
+      .child(icon("terminal", c.blue, 16))
+      .child(div().text_size(12).text_color(c.muted).child("Controller"))
+      .child(text(n.title).font_semibold())
+      .when(!!n.address, d => d.child(div().size(7).rounded_full().bg(n.status === "blocked" ? c.orange : c.mint)))
+      .when(!!n.address && ui.width > 980, d => d.child(text(n.status === "working" ? "Working" :
+        n.status === "blocked" ? "Needs you" : "Live").text_size(12).text_color(c.muted))))
+      .child(button(c, "controller-review", "Open review", cx => ui.review(n, cx), false, "review"))
+      .child(button(c, "controller-jump", jumpLabel(n), cx => ui.jump(n, cx), false, "terminal"));
+  } else bar = bar.child(text("Choose a controlling session").text_color(c.muted).flex_1());
+  return bar.child(button(c, "organize", "Organize", cx => ui.manage(cx), false, "graph").tooltip("Set the controller or nest workgraphs"));
+}
+
+function nested(ui, c) {
+  return h_flex().id("nested-graphs").h(62).px(15).gap(10).items_center().overflow_x_scroll().border_b_1().border_color(c.border)
+    .child(text("Workgraphs").text_color(c.muted).text_size(12))
+    .children(ui.childCards.map(n => row().id("child-" + n.workgraph.id).px(12).gap(10).h(44).rounded(7).border_1().border_color(c.border)
+      .bg(c.raised).hover(d => d.border_color(c.blue)).cursor_pointer().on_click((_, cx) => ui.choose(n, cx))
+      .child(icon("graph", c.blue, 18)).child(text(n.title).font_semibold().max_w(340))
+      .child(activity(c, n.activity)).child(icon("chevron-right", c.dim))));
+}
+
+function organize(ui, c) {
+  const g = ui.graph;
+  const candidates = ui.graphs.filter(n => n.id !== g.id && n.space === g.space &&
+    !ancestors(ui.graphs, g).some(a => a.id === n.id));
+  const item = (id, label, detail, action, chosen, iconName) => row().id(id).h(54).px(12).gap(12).rounded(6)
+    .when(chosen, d => d.bg(c.selected)).hover(d => d.bg(c.hover)).cursor_pointer()
+    .on_click((_, cx) => action(cx)).child(icon(iconName, c.blue, 17))
+    .child(v_flex().flex_1().min_w(0).gap(3).child(text(label).font_medium()).child(text(detail).text_size(12).text_color(c.muted)))
+    .child(icon(chosen ? "check" : "chevron-right", c.blue, 16));
+  const heading = label => div().text_size(16).font_semibold().child(label);
+  return v_flex().flex_1().min_h(0).gap(14).px(24).py(20)
+    .when(!!g.parentId, d => d.child(row().gap(10)
+      .child(heading("Handoff")).child(text(number(g.published?.length || 0, "published output") + " · Use Share in the artifact list").text_color(c.muted).flex_1())
+      .child(button(c, "approval", g._approved ? "Revoke approval" : ui.confirmApproval === g.version ? "Confirm approval" : "Approve handoff",
+        cx => ui.approve(cx), ui.confirmApproval === g.version).tooltip("Approving can start waiting sessions"))))
+    .child(row().gap(10).child(heading("Inside this workgraph")).child(filler())
+      .when(!!g.parentId, d => d.child(button(c, "unnest", "Move to top level", cx => ui.nest(g, null, cx))))
+      .child(button(c, "create-child", "New workgraph", cx => {
+        ui.edit({ id: Date.now().toString(36), space: g.space, spaceName: g.spaceName, root: g.root, machine: g.machine,
+          parentId: g.id, members: [], files: [], links: [] }, cx);
+        ui.editing = false;
+        ui.newChildOf = g;
+        ui.chosen.clear();
+        ui.refresh(cx);
+      }, false, "plus")))
+    .when(!!g._flowStates?.length, d => d.child(v_flex().id("handoffs").max_h(148).overflow_y_scrollbar().gap(4)
+      .children(g._flowStates.map((f, i) => row().h(32).gap(10).child(text(f.ready ? "Ready" : "Waiting").w(60).text_color(f.ready ? c.mint : c.graphInk))
+        .child(text(f.label + " → " + f.destination).flex_1()).child(text(f.reason).max_w(210).text_color(c.muted).tooltip(f.reason))
+        .child(button(c, "edit-flow-" + i, "Edit", cx => ui.editFlow(g.flows[i], cx)))))))
+    .child(v_flex().id("available-graphs").min_h(0).max_h(185).overflow_y_scrollbar().gap(3)
+      .when(!candidates.length, d => d.child(text("No other eligible workgraphs in this space.").text_color(c.muted)))
+      .children(candidates.map(n => {
+        const inside = n.parentId === g.id;
+        const prior = ui.graphs.find(p => p.id === n.parentId);
+        return item("nest-" + n.id, n.name, inside ? "Nested here · click to move to top level" :
+          prior ? "Move here from " + prior.name : "Add to this workgraph", cx => ui.nest(n, inside ? null : g, cx), inside, "graph");
+      })))
+    .child(row().gap(12).child(heading("Controlling session")).child(text("Select a session from this space").text_color(c.muted)))
+    .child(v_flex().id("controllers").flex_1().min_h(0).overflow_y_scrollbar().gap(3)
+      .children(ui.controllers.map(n => item("root-" + n.id, n.title,
+        [n.provider, n.address ? "Live · " + n.address : "Saved", basename(n.cwd)].join("   /   "),
+        cx => ui.setController(n, cx), ui.controller?.id === n.id, "terminal"))))
+    .child(row().child(filler()).child(button(c, "organize-back", "Done", () => { ui.organize = false; }, true)));
+}
+
+function board(ui, c) {
+  if (ui.organize) return organize(ui, c);
+  if (ui.plan) return dependencies(ui, c);
+  const count = ui.filtered.nodes.length;
+  const checks = ui.filtered.nodes.filter(isTest).length;
+  const totals = [count > checks && number(count - checks, "session"), checks > 0 && number(checks, "test"),
+    ui.childCards.length > 0 && number(ui.childCards.length, "workgraph")].filter(Boolean).join("  ·  ");
+  const tests = testBoard(ui.graph.members);
+  const showSide = !!ui.activityKind || (!ui.railHidden && (ui.width > 580 || !!ui.owner));
+  return v_flex().flex_1().min_h(0).child(activityBar(ui, c)).child(graphBar(ui, c))
+    .when(ui.childCards.length > 0, d => d.child(nested(ui, c))).child(toolbar(ui, c))
+    .child(h_flex().flex_1().min_h(0).items_stretch()
+      .when(ui.width > 580 || !showSide, d => d.child(canvas(ui, c)))
+      .when(showSide, d => d.child(ui.activityKind ? activityRail(ui, c) : rail(ui, c))))
+    .child(row().h(46).px(14).gap(6).border_t_1().border_color(c.border)
+      .child(button(c, "out", "", () => ui.zoom(0.82), false, "minus"))
+      .child(button(c, "reset", Math.round(100 * ui.view.z) + "%", () => ui.fit(false)).tooltip("Reset view"))
+      .child(button(c, "in", "", () => ui.zoom(1.22), false, "plus"))
+      .child(button(c, "fit", "Fit", () => ui.fit(true)))
+      .child(text(ui.note || (ui.loading ? "Loading local history…" : tests ? "Click a test for steps and evidence   ·   Mark done after verifying the result" : "Click a session to review its work or jump into Herdr"))
+        .flex_1().text_color(ui.note ? c.foreground : c.muted).text_size(11.5).ml(8))
+      .child(text((ui.graph.spaceName || "") + "   /   " + totals).text_color(c.muted).text_size(12)));
+}
+
+export function render(ui, c) {
+  const warning = ui.error || (ui.saving ? "Saving to Beads…" : ui.history.warnings.join(" "));
+  return v_flex().id("workgraph").size_full().min_h(0).relative().overflow_hidden()
+    .bg(c.surface).text_color(c.foreground).text_size(13)
+    .on_size_change((s, cx) => { ui.width = s.width / ui.scale; cx.notify(); })
+    .track_focus(ui.handle).on_key_down((e, cx) => {
+      if (e.keystroke === "cmd-f" && ui.page !== "home") ui.input.focus();
+      else if (e.key === "escape") {
+        if (ui.activityKind && !ui.plan && !ui.organize) ui.activityKind = null;
+        else if (ui.linking || ui.plan || ui.organize) { ui.organize = false; ui.plan = null; ui.linking = false; ui.source = null; }
+        else if (ui.page === "board" && (ui.owner || ui.targets || ui.input.value() || ui.kind !== "all")) clear(ui, cx);
+        else if (ui.page === "edit" && ui.editing) ui.pageTo("board", cx);
+        else if (ui.page === "board") ui.back(cx);
+        else if (ui.page !== "home") ui.home(cx);
+        else closeOverlay(props().overlay);
+      } else return;
+      cx.stop_propagation();
+      cx.notify();
+    })
+    .child(header(ui, c))
+    .when(!!warning, d => d.child(text(warning).px(18).py(6).text_color(c.orange)))
+    .child(ui.page === "board" ? board(ui, c) : ui.page === "edit" ? edit(ui, c) : library(ui, c));
+}

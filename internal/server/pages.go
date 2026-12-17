@@ -47,6 +47,8 @@ type pageProperty struct {
 }
 
 type pageData struct {
+	StrandVersion string
+
 	SiteName    string
 	Base        string
 	Title       string
@@ -151,6 +153,8 @@ func (s *Server) handleNote(w http.ResponseWriter, r *http.Request) {
 		Tree:        s.tree.Load(),
 		Slug:        n.Slug,
 		Backlinks:   backlinks,
+
+		StrandVersion: s.strandNoteVersion(n.Hash),
 	})
 }
 

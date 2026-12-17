@@ -1,6 +1,6 @@
-.PHONY: all assets build build-amy build-collector install-amy run test compat clean
+.PHONY: all assets build build-amy build-collector build-strand install-amy run test compat clean
 
-all: build build-amy build-collector
+all: build build-amy build-collector build-strand
 
 node_modules: package.json
 	npm install
@@ -19,6 +19,10 @@ build-collector:
 # amy is the terminal client; pure Go, no web assets needed.
 build-amy:
 	go build -o bin/amy ./cmd/amy
+
+build-strand:
+	go build -o bin/strand ./cmd/strand
+	ln -sf strand bin/st
 
 install-amy: build-amy
 	install -m 0755 bin/amy $(HOME)/bin/amy

@@ -48,7 +48,16 @@ echo "== boards list =="
 k boards | tee "$TMP/boards.txt"
 
 echo "== create board =="
-k new-board compat-suite
+if [[ -n "${REAL_BOARDS:-}" ]]; then
+  # A copied vault can already have all its favorite slots in use.
+  python3 - "$KANBAN_PY" <<'PY'
+import runpy, sys
+client = runpy.run_path(sys.argv[1])
+client["request"]("POST", "/api/boards", {"name": "compat-suite", "pinned": False})
+PY
+else
+  k new-board compat-suite
+fi
 k boards | grep -q compat-suite
 
 echo "== create card =="
@@ -96,6 +105,8 @@ if k card compat-suite "$CARD_ID" 2>/dev/null | grep -q '"id"'; then
 fi
 
 echo "== board.md format sanity =="
-grep -q 'AMYTHEST_KANBAN_DATA_START' "$TMP/vault/kanban/compat-suite/board.md"
+grep -qx 'kanban: 4' "$TMP/vault/kanban/compat-suite/board.md"
+grep -qx 'name: compat-suite' "$TMP/vault/kanban/compat-suite/board.md"
+grep -qx '# Ready' "$TMP/vault/kanban/compat-suite/board.md"
 
 echo "COMPAT SUITE PASSED"

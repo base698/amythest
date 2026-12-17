@@ -298,12 +298,15 @@ func (s *Server) handleCanvasLink(w http.ResponseWriter, r *http.Request) {
 	if !s.requireKanbanSessionCSRF(w, r, "use canvases") {
 		return
 	}
-	var in canvas.Placement
+	var in struct {
+		canvas.Placement
+		Expected *canvas.Placement `json:"expected"`
+	}
 	if err := jsonDecodeLimit(r, &in, 1<<14); err != nil {
 		writeCanvasJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
-	m, err := s.canvases.SetLink(r.PathValue("id"), in)
+	m, err := s.canvases.SetLinkIf(r.PathValue("id"), in.Placement, in.Expected)
 	if err != nil {
 		canvasError(w, err)
 		return

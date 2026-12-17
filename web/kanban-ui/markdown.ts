@@ -39,7 +39,13 @@ export function parseMarkdown(text: string): Block[] {
   return parseBlocks(lines)
 }
 
-function parseBlocks(lines: Line[]): Block[] {
+function parseBlocks(lines: Line[], quoteDepth = 0): Block[] {
+  // One pasted line of '>' characters can exhaust the stack during board
+  // rendering. Keep excess quotation markers readable as literal text.
+  if (quoteDepth >= 12) {
+    return [{ kind: 'paragraph', content: lines.flatMap<Inline>(({ text }, index) =>
+      index ? [{ kind: 'br' }, { kind: 'text', text }] : [{ kind: 'text', text }]) }]
+  }
   const blocks: Block[] = []
   let index = 0
   while (index < lines.length) {
@@ -78,7 +84,7 @@ function parseBlocks(lines: Line[]): Block[] {
         inner.push({ text: lines[index].text.trimStart().replace(/^>\s?/, ''), line: lines[index].line })
         index++
       }
-      blocks.push({ kind: 'quote', children: parseBlocks(inner) })
+      blocks.push({ kind: 'quote', children: parseBlocks(inner, quoteDepth + 1) })
       continue
     }
 
@@ -222,7 +228,7 @@ export function safeHref(href: string): boolean {
   return href.startsWith('/') || href.startsWith('#')
 }
 
-const CHECKBOX = /^(\s*[-*+]\s+\[).([\]])/
+const CHECKBOX = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)[ xX-](\])(?=\s)/
 const DONE_DATE = /\s*✅\s*\d{4}-\d{2}-\d{2}/
 
 // toggleTaskLine mirrors the server-side tasks.ToggleLine convention for the
@@ -232,13 +238,14 @@ const DONE_DATE = /\s*✅\s*\d{4}-\d{2}-\d{2}/
 export function toggleTaskLine(text: string, line: number, done: boolean, today: string): string {
   const lines = text.split('\n')
   if (line < 0 || line >= lines.length || !CHECKBOX.test(lines[line])) return text
-  let updated = lines[line].replace(CHECKBOX, `$1${done ? 'x' : ' '}$2`)
+  const cr = lines[line].endsWith('\r') ? '\r' : ''
+  let updated = lines[line].replace(/\r$/, '').replace(CHECKBOX, `$1${done ? 'x' : ' '}$2`)
   if (done) {
     if (!updated.includes('✅')) updated = `${updated.trimEnd()} ✅ ${today}`
   } else {
     updated = updated.replace(DONE_DATE, '').trimEnd()
   }
-  lines[line] = updated
+  lines[line] = updated + cr
   return lines.join('\n')
 }
 

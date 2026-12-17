@@ -33,7 +33,7 @@ const (
 	// first time a board is opened or written:
 	//   v3 — whole-file YAML documents (board.yaml/done.yaml)
 	//   v2 — markdown with an embedded JSON blob between AMYTHEST markers
-	//   v1 — the predecessor server's NETEXPLORE markers
+	//   v1 — the legacy board markers
 	yamlBoardFile   = "board.yaml"
 	yamlDoneFile    = "done.yaml"
 	dataStart       = "<!-- AMYTHEST_KANBAN_DATA_START -->\n```json\n"
@@ -50,6 +50,7 @@ var boardColorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
 var ErrBoardExists = errors.New("board already exists")
 var ErrCardExists = errors.New("card already exists on destination board")
+var ErrDescriptionChanged = errors.New("the description changed in another session. Reopen the card to see the latest version before editing")
 var ErrFavoriteLimit = errors.New("at most three active boards may be favorites")
 var ErrFavoriteInspection = errors.New("favorite board inspection failed")
 
@@ -208,19 +209,17 @@ func (s *Store) strictBoardNames() ([]string, error) {
 }
 
 func (s *Store) ListBoards() ([]BoardSummary, error) {
-	entries, err := os.ReadDir(s.root)
+	// A failed create can leave a lock directory without a board file.
+	names, err := s.strictBoardNames()
 	if errors.Is(err, os.ErrNotExist) {
 		return []BoardSummary{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	out := make([]BoardSummary, 0)
-	for _, entry := range entries {
-		if !entry.IsDir() || !validBoardName(entry.Name()) {
-			continue
-		}
-		board, err := s.Load(entry.Name())
+	out := make([]BoardSummary, 0, len(names))
+	for _, name := range names {
+		board, err := s.Load(name)
 		if err != nil {
 			return nil, err
 		}
@@ -266,6 +265,32 @@ func (s *Store) Load(name string) (Board, error) {
 		}
 	}
 	return loaded, err
+}
+
+// ReadWithArchive reads both halves of the board under the same lock. A
+// concurrent move to Done cannot duplicate or hide a card in the result.
+func (s *Store) ReadWithArchive(name string) (Board, error) {
+	var active Board
+	err := s.withReadLock(name, func() error {
+		var err error
+		active, err = readBoard(s.boardPath(name))
+		if err != nil {
+			return err
+		}
+		done, err := readBoard(s.donePath(name))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if done.Name != name {
+			return errors.New("archive belongs to a different board")
+		}
+		active.Cards = append(active.Cards, done.Cards...)
+		return nil
+	})
+	return active, err
 }
 
 func (s *Store) hasLegacyFiles(name string) bool {
@@ -565,6 +590,9 @@ func (s *Store) UpdateCard(name, id string, patch CardPatch) (Card, error) {
 			return os.ErrNotExist
 		}
 		updated = board.Cards[index]
+		if patch.ExpectedDescription != nil && updated.Description != *patch.ExpectedDescription {
+			return ErrDescriptionChanged
+		}
 		if patch.Title != nil {
 			updated.Title = strings.TrimSpace(*patch.Title)
 		}

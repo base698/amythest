@@ -1,4 +1,4 @@
-import { createElement, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { createElement, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { buildTaskTogglePayload } from '../src/taskToggle.ts'
 import type { Card } from './BoardView.tsx'
 import { boardLabel } from './boardOrganization.ts'
@@ -101,7 +101,7 @@ export function isDialogCloseKey(event: Pick<KeyboardEvent, 'key'> | Pick<ReactK
   return event.key === 'Escape'
 }
 
-const DIALOG_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+const DIALOG_FOCUSABLE = 'summary, a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 interface InertState {
   count: number
@@ -115,7 +115,9 @@ const inertStates = new WeakMap<HTMLElement, InertState>()
 const dialogStacks = new WeakMap<Document, HTMLElement[]>()
 
 export function isEffectivelyDisabled(element: HTMLElement): boolean {
-  return (typeof element.matches === 'function' && element.matches(':disabled')) || element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true'
+  return Boolean(element.closest?.('[hidden], [inert], dialog:not([open])')) ||
+    (typeof element.matches === 'function' && element.matches(':disabled')) ||
+    element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true'
 }
 
 function inertDialogBackground(dialog: HTMLElement): () => void {
@@ -168,11 +170,13 @@ export function activateDialogFocus(dialog: HTMLElement, { onClose, closeDisable
   dialogStacks.set(ownerDocument, stack)
   const isTopDialog = () => stack[stack.length - 1] === dialog
   const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE))
-    .filter((element) => !isEffectivelyDisabled(element) && element.getAttribute('aria-hidden') !== 'true')
+    .filter((element) => !isEffectivelyDisabled(element) && element.getAttribute('tabindex') !== '-1' && element.getAttribute('aria-hidden') !== 'true')
   if (!dialog.contains(ownerDocument.activeElement)) (focusable()[0] || dialog).focus()
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (!isTopDialog()) return
+    // Work previews use native modal dialogs. Their own Escape and Tab
+    // handling must finish before the outer card handles either key.
+    if (!isTopDialog() || event.defaultPrevented || event.isComposing || dialog.querySelector?.('dialog[open]')) return
     if (isDialogCloseKey(event)) {
       if (!closeDisabled()) {
         event.preventDefault()
@@ -214,7 +218,14 @@ export function activateDialogFocus(dialog: HTMLElement, { onClose, closeDisable
     if (stack.length === 0) dialogStacks.delete(ownerDocument)
     releaseBackground()
     const fallback = ownerDocument.querySelector?.<HTMLElement>('[data-dialog-restore]') || null
-    const restoreTarget = invoker?.isConnected && !isEffectivelyDisabled(invoker) ? invoker : fallback
+    // Moving between columns remounts the compact card while the reader
+    // stays open. Prefer its replacement over losing the user's place.
+    const cardId = invoker?.dataset?.cardId
+    const replacement = cardId && !invoker.isConnected
+      ? Array.from(ownerDocument.querySelectorAll<HTMLElement>('[data-card-id]')).find(el => el.dataset.cardId === cardId)
+      : null
+    const restoreTarget = invoker?.isConnected && invoker !== ownerDocument.body &&
+      !dialog.contains(invoker) && !isEffectivelyDisabled(invoker) ? invoker : replacement ?? fallback
     if (restoreTarget?.isConnected && !isEffectivelyDisabled(restoreTarget)) restoreTarget.focus()
   }
 }
@@ -225,7 +236,7 @@ export function useDialogFocus(onClose: () => void, closeDisabled = false) {
   const closeDisabledRef = useRef(closeDisabled)
   onCloseRef.current = onClose
   closeDisabledRef.current = closeDisabled
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!dialogRef.current) return
     return activateDialogFocus(dialogRef.current, {
       onClose: () => onCloseRef.current(),

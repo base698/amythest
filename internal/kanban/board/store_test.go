@@ -307,22 +307,22 @@ func TestDispatchSettingDefaultsFalseAndSurvivesCardAndArchiveWrites(t *testing.
 func TestStoreCreatesReadableBoardAndArchivesDoneCard(t *testing.T) {
 	root := t.TempDir()
 	store := NewStore(root, fixedClock)
-	if err := store.EnsureBoard("proof"); err != nil {
+	if err := store.EnsureBoard("catalog"); err != nil {
 		t.Fatal(err)
 	}
 
-	card, err := store.CreateCard("proof", CardInput{
-		Title:       "Deploy Proof production with login",
+	card, err := store.CreateCard("catalog", CardInput{
+		Title:       "Publish the sample catalog",
 		Description: "Deploy the private production service with authentication.",
 		Status:      Ready,
 		Assignee:    "Operator",
-		Labels:      []string{"proof", "deployment", "1.0"},
+		Labels:      []string{"catalog", "deployment", "1.0"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	active, err := store.Load("proof")
+	active, err := store.Load("catalog")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,18 +330,18 @@ func TestStoreCreatesReadableBoardAndArchivesDoneCard(t *testing.T) {
 		t.Fatalf("active cards = %#v", active.Cards)
 	}
 
-	boardMD, err := os.ReadFile(filepath.Join(root, "proof", "board.md"))
+	boardMD, err := os.ReadFile(filepath.Join(root, "catalog", "board.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(boardMD)
-	for _, want := range []string{"name: proof", "# Ready", "## Deploy Proof production with login", "assignee:: Operator"} {
+	for _, want := range []string{"name: catalog", "# Ready", "## Publish the sample catalog", "assignee:: Operator"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("board.md missing %q", want)
 		}
 	}
 
-	done, err := store.UpdateCard("proof", card.ID, CardPatch{Status: ptrStatus(Done)})
+	done, err := store.UpdateCard("catalog", card.ID, CardPatch{Status: ptrStatus(Done)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestStoreCreatesReadableBoardAndArchivesDoneCard(t *testing.T) {
 		t.Fatal("done timestamp was not recorded")
 	}
 
-	active, err = store.Load("proof")
+	active, err = store.Load("catalog")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,11 +357,11 @@ func TestStoreCreatesReadableBoardAndArchivesDoneCard(t *testing.T) {
 		t.Fatalf("done card remained active: %#v", active.Cards)
 	}
 
-	doneMD, err := os.ReadFile(filepath.Join(root, "proof", "done.md"))
+	doneMD, err := os.ReadFile(filepath.Join(root, "catalog", "done.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(doneMD), card.ID) || !strings.Contains(string(doneMD), "Deploy Proof production with login") {
+	if !strings.Contains(string(doneMD), card.ID) || !strings.Contains(string(doneMD), "Publish the sample catalog") {
 		t.Fatalf("done.md missing archived card:\n%s", doneMD)
 	}
 }
@@ -752,28 +752,28 @@ func TestLoadQuarantinesCorruptDoneArchiveJournal(t *testing.T) {
 
 func TestRestoreCardMovesDoneCardBackToActiveBoard(t *testing.T) {
 	store := NewStore(t.TempDir(), fixedClock)
-	if err := store.EnsureBoard("operations"); err != nil {
+	if err := store.EnsureBoard("demo"); err != nil {
 		t.Fatal(err)
 	}
-	card, err := store.CreateCard("operations", CardInput{Title: "Update Costco address", Status: Triage, Assignee: "Operator"})
+	card, err := store.CreateCard("demo", CardInput{Title: "Review the demo checklist", Status: Triage, Assignee: "Operator"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.UpdateCard("operations", card.ID, CardPatch{Status: ptrStatus(Done)}); err != nil {
+	if _, err = store.UpdateCard("demo", card.ID, CardPatch{Status: ptrStatus(Done)}); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := store.RestoreCard("operations", card.ID, Triage)
+	restored, err := store.RestoreCard("demo", card.ID, Triage)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if restored.Status != Triage || restored.DoneAt != nil || restored.Assignee != "Operator" {
 		t.Fatalf("restored card = %#v", restored)
 	}
-	active, err := store.Load("operations")
+	active, err := store.Load("demo")
 	if err != nil || cardIndex(active.Cards, card.ID) < 0 {
 		t.Fatalf("active board missing restored card: %#v err=%v", active.Cards, err)
 	}
-	archived, err := readBoard(store.donePath("operations"))
+	archived, err := readBoard(store.donePath("demo"))
 	if err != nil || cardIndex(archived.Cards, card.ID) >= 0 {
 		t.Fatalf("done archive retained restored card: %#v err=%v", archived.Cards, err)
 	}
@@ -1554,6 +1554,9 @@ func TestCreateBoardRejectsFourthActiveFavorite(t *testing.T) {
 	}
 	if _, err := os.Stat(store.boardPath("four")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("rejected board was created: %v", err)
+	}
+	if boards, err := store.ListBoards(); err != nil || len(boards) != 3 {
+		t.Fatalf("listing after failed creation: got %d boards, %v", len(boards), err)
 	}
 }
 

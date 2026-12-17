@@ -141,6 +141,10 @@ type CardInput struct {
 }
 
 type CardPatch struct {
+	// ExpectedDescription guards edits made from a previously displayed copy.
+	// An explicit empty string guards the first edit of a blank description.
+	ExpectedDescription *string `json:"expectedDescription,omitempty"`
+
 	Title       *string   `json:"title"`
 	Description *string   `json:"description"`
 	DueDate     *string   `json:"dueDate"`

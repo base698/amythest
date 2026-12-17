@@ -31,6 +31,8 @@ type Config struct {
 	Assets       fs.FS
 	Now          func() time.Time
 	CookieSecure bool
+	// Progress is an optional read-only projection keyed by stable card ID.
+	Progress func() map[string]*ChildProgress
 }
 
 type server struct {
@@ -210,7 +212,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, value)
+		writeJSON(w, http.StatusOK, s.boardResponse(value))
 		return
 	}
 	if r.Method != http.MethodGet && !checkCSRF(r, session) {
@@ -240,7 +242,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, cards)
+		writeJSON(w, http.StatusOK, s.cardResponses(cards))
 		return
 	}
 	if len(parts) == 4 && parts[1] == "archive" && parts[3] == "restore" && r.Method == http.MethodPost {
@@ -256,7 +258,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, card)
+		writeJSON(w, http.StatusOK, s.cardResponse(card))
 		return
 	}
 	if len(parts) == 4 && parts[1] == "archive" && parts[3] == "board" && r.Method == http.MethodPost {
@@ -277,7 +279,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, card)
+		writeJSON(w, http.StatusOK, s.cardResponse(card))
 		return
 	}
 	if len(parts) == 2 && parts[1] == "settings" && (r.Method == http.MethodPut || r.Method == http.MethodPatch) {
@@ -291,7 +293,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, value)
+		writeJSON(w, http.StatusOK, s.boardResponse(value))
 		return
 	}
 	if len(parts) == 2 && parts[1] == "cards" && r.Method == http.MethodPost {
@@ -305,7 +307,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, card)
+		writeJSON(w, http.StatusCreated, s.cardResponse(card))
 		return
 	}
 	if len(parts) == 4 && parts[1] == "cards" && parts[3] == "attachments" {
@@ -407,7 +409,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, card)
+		writeJSON(w, http.StatusOK, s.cardResponse(card))
 		return
 	}
 	if len(parts) == 4 && parts[1] == "cards" && parts[3] == "board" && r.Method == http.MethodPost {
@@ -432,7 +434,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, card)
+		writeJSON(w, http.StatusOK, s.cardResponse(card))
 		return
 	}
 	if len(parts) == 3 && parts[1] == "cards" && r.Method == http.MethodDelete {
@@ -445,7 +447,8 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 3 && parts[1] == "cards" && r.Method == http.MethodPut {
 		var patch board.CardPatch
-		if err := decodeJSON(w, r, &patch, 12*1024); err != nil {
+		// Two 10 KB descriptions (baseline and edit) may be JSON escaped.
+		if err := decodeJSON(w, r, &patch, 128*1024); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -454,7 +457,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, card)
+		writeJSON(w, http.StatusOK, s.cardResponse(card))
 		return
 	}
 	if len(parts) == 4 && parts[1] == "cards" && parts[3] == "comments" && r.Method == http.MethodPost {
@@ -470,7 +473,7 @@ func (s *server) boardRoutes(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, card)
+		writeJSON(w, http.StatusCreated, s.cardResponse(card))
 		return
 	}
 	writeError(w, http.StatusNotFound, "not found")
@@ -582,6 +585,10 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any, limit int64)
 	return nil
 }
 func writeStoreError(w http.ResponseWriter, err error) {
+	if errors.Is(err, board.ErrDescriptionChanged) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		writeError(w, http.StatusNotFound, "not found")
 		return

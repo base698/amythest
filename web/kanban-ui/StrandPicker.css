@@ -1,0 +1,151 @@
+.strand-picker {
+  container-type: inline-size;
+  color: var(--text);
+  background: var(--panel);
+  font: 13px/1.45 var(--font-body);
+  overflow-wrap: anywhere;
+  text-align: left;
+  min-width: 0;
+}
+.strand-picker .sp-heading, .strand-picker .sp-save, .strand-picker .sp-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.strand-picker .sp-heading { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.strand-picker .sp-heading strong { font-size: 16px; }
+.strand-picker .sp-heading span { color: var(--text-soft); }
+.strand-picker .sp-heading button, .strand-picker .sp-save button { margin-left: auto; }
+.strand-picker :is(button, select, input, textarea) {
+  background: var(--input-bg);
+  border: 1px solid var(--border-2);
+  border-radius: 7px;
+  color: var(--text);
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 9px;
+  transition: none;
+}
+.strand-picker :is(select, input, textarea) { width: 100%; }
+.strand-picker textarea { resize: vertical; }
+.strand-picker :is(button, summary) { cursor: pointer; font-weight: 550; }
+.strand-picker :is(button, select, textarea):disabled { opacity: .58; cursor: default; }
+.strand-picker button:enabled:hover { background: var(--card-hover); border-color: var(--border-strong); }
+.strand-picker :is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+.strand-picker button.sp-action { color: var(--accent-text); border-color: var(--accent); }
+.strand-picker :is(small, code, p) { font-size: 12px; color: var(--muted); }
+.strand-picker code { font-family: var(--font-mono); }
+.strand-picker p { margin: 8px 0; }
+.strand-picker [role="alert"], .strand-picker button.sp-remove { color: var(--danger-text); padding: 9px; }
+.strand-picker .sp-body { display: grid; grid-template-columns: minmax(240px, 40%) minmax(0, 1fr); }
+.strand-picker .sp-index, .strand-picker .sp-editor { padding: 12px; min-width: 0; }
+.strand-picker .sp-index { border-right: 1px solid var(--border); }
+.strand-picker .sp-groups { display: flex; flex-wrap: wrap; margin-bottom: 9px; }
+.strand-picker .sp-groups button {
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 7px;
+}
+.strand-picker .sp-groups button[aria-pressed=true] { color: var(--accent-text); border-color: var(--accent-2); }
+.strand-picker .sp-index ul { list-style: none; padding: 0; margin: 9px 0 0; overflow: auto; max-height: 25rem; }
+.strand-picker .sp-index li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--border);
+}
+.strand-picker .sp-index li[data-selected=true] {
+  border-left-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent) 11%, var(--panel));
+}
+.strand-picker .sp-index li > button { border: none; background: transparent; color: var(--text-soft); font-size: 12px; }
+.strand-picker .sp-index button.sp-graph {
+  display: grid;
+  flex: 1 1 130px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 400;
+  gap: 1px;
+  padding-block: 10px;
+}
+.strand-picker .sp-index button.sp-graph[aria-pressed=true] { opacity: 1; color: var(--text); }
+.strand-picker .sp-index button.sp-graph[aria-pressed=true] small { color: var(--accent-text); }
+.strand-picker .sp-confirm { padding: 8px; font-size: 12px; }
+.strand-picker .sp-editor > strong { display: block; font-size: 15px; }
+.strand-picker .sp-editor label { display: grid; gap: 4px; margin: 12px 0 5px; color: var(--text-soft); }
+.strand-picker .sp-editor details { margin: 10px 0; }
+.strand-picker .sp-editor summary { color: var(--accent-text); padding-block: 5px; }
+.strand-picker .sp-editor details button { text-align: left; margin: 4px 5px 0 0; }
+.strand-picker .sp-editor details button[aria-pressed=true] { border-color: var(--accent); }
+.strand-picker .sp-route { border-top: 1px solid var(--border); padding-top: 12px; }
+.strand-picker .sp-route [role=status] { margin-block: 8px; }
+.strand-picker .sp-route span {
+  display: block;
+  position: relative;
+  margin-left: 5px;
+  border-left: 1px solid var(--border-strong);
+  color: var(--text-soft);
+  padding: 3px 0 3px 16px;
+}
+.strand-picker .sp-route span::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.strand-picker .sp-route span:last-child::before { background: var(--accent-2); }
+.strand-picker .sp-route b { color: var(--accent-text); }
+@container (width < 560px) {
+  .strand-picker .sp-body { grid-template-columns: minmax(0, 1fr); }
+  .strand-picker .sp-index { border-right: 0; border-bottom: 1px solid var(--border); }
+  .strand-picker .sp-index ul { max-height: 12rem; }
+}
+@media (pointer: coarse) {
+  .strand-picker :is(button, select, input, summary) { min-height: 44px; }
+}
+
+.strand-header:has(.sp-workspace) { position: relative; z-index: 4; }
+.sp-workspace { margin-left: auto; min-width: 0; max-width: 100%; }
+.sp-workspace .sp-trigger {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-workspace .sp-trigger[aria-expanded=true] { border-color: var(--accent-2); }
+.sp-workspace .sp-dock {
+  position: absolute;
+  top: 100%;
+  right: var(--gutter);
+  width: min(696px, calc(100% - 2 * var(--gutter)));
+  max-height: min(76dvh, 740px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 36px #0005;
+}
+.sp-workspace .sp-dock > label, .strand-picker .sp-restore {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sp-workspace .sp-dock > label { padding: 12px; border-bottom: 1px solid var(--border); }
+.sp-workspace .sp-dock select { max-width: 100%; }
+.sp-workspace .sp-dock > label select { flex: 1 1 160px; }
+.strand-picker .sp-restore { margin-top: 8px; }

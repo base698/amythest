@@ -255,6 +255,35 @@ test('dialog focus enters, wraps in both directions, closes on Escape, and resto
   assert.equal(document.activeElement, invoker, 'focus returns to the control that opened the dialog')
 })
 
+test('a native Work preview handles Escape before the card and a shared link returns to main', () => {
+  const listeners = new Map<string, (event: KeyboardEvent) => void>()
+  let previewOpen = true, closed = false, restored = false
+  const body = { isConnected: true, focus() { assert.fail('body is not a focus target') } }
+  const fallback = {
+    isConnected: true, focus() { restored = true }, hasAttribute: () => false, getAttribute: () => null,
+  }
+  const document = {
+    activeElement: body, body, querySelector: () => fallback,
+    addEventListener: (type: string, listener: (event: KeyboardEvent) => void) => listeners.set(type, listener),
+    removeEventListener: (type: string) => listeners.delete(type),
+  }
+  const dialog = {
+    ownerDocument: document, contains: () => false, focus: () => {}, querySelectorAll: () => [],
+    querySelector: (selector: string) => selector === 'dialog[open]' && previewOpen ? {} : null,
+  }
+  const cleanup = activateDialogFocus(dialog as unknown as HTMLElement, { onClose() { closed = true } })
+  const escape = { key: 'Escape', preventDefault() {} } as KeyboardEvent
+  listeners.get('keydown')!(escape)
+  assert.equal(closed, false)
+  previewOpen = false
+  listeners.get('keydown')!({ ...escape, isComposing: true })
+  assert.equal(closed, false)
+  listeners.get('keydown')!(escape)
+  assert.equal(closed, true)
+  cleanup()
+  assert.equal(restored, true)
+})
+
 test('dialog Escape is ignored while its mutation is busy', () => {
   const listeners = new Map<string, (event: KeyboardEvent) => void>()
   const control = { isConnected: true, focus: () => undefined, hasAttribute: () => false, getAttribute: () => null, matches: () => false }
@@ -271,6 +300,11 @@ test('dialog Escape is ignored while its mutation is busy', () => {
   assert.equal(closes, 0)
 })
 
+test('dialog focus skips controls inside inactive card sections', () => {
+  const inactive = { closest: (selector: string) => selector.includes('[hidden]') ? {} : null }
+  assert.equal(isEffectivelyDisabled(inactive as unknown as HTMLElement), true)
+})
+
 test('dialog focus excludes controls disabled by an ancestor fieldset', () => {
   const inheritedDisabled = {
     hasAttribute: () => false,
@@ -278,6 +312,24 @@ test('dialog focus excludes controls disabled by an ancestor fieldset', () => {
     matches: (selector: string) => selector === ':disabled',
   }
   assert.equal(isEffectivelyDisabled(inheritedDisabled as unknown as HTMLElement), true)
+})
+
+test('focus follows the same card if a status change moves it to a different column', () => {
+  let restored = ''
+  const button = (cardId: string) => ({
+    isConnected: true, dataset: { cardId }, focus() { restored = cardId },
+    hasAttribute: () => false, getAttribute: () => null,
+  })
+  const invoker = button('moved')
+  const document = {
+    activeElement: invoker, querySelectorAll: () => [button('other'), button('moved')],
+    addEventListener: () => {}, removeEventListener: () => {},
+  }
+  const dialog = { ownerDocument: document, contains: () => false, focus: () => {}, querySelectorAll: () => [] }
+  const cleanup = activateDialogFocus(dialog as unknown as HTMLElement, { onClose: () => {} })
+  invoker.isConnected = false
+  cleanup()
+  assert.equal(restored, 'moved')
 })
 
 test('dialog cleanup restores focus to an enabled stable target when its invoker becomes disabled', () => {
@@ -371,7 +423,7 @@ test('App wires focus cards as an overlay without board URL navigation', () => {
   const source = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8')
   assert.match(source, /onOpen=\{\(name, card\) => \{ if \(!focusBusy && !busy\) setFocusEditor\(\{ board: name, card \}\) \}\}/)
   assert.match(source, /openOnBoardHref=\{`\$\{boardPath\(focusEditor\.board\)\}#card-/)
-  assert.match(source, /useDialogFocus\(onClose, closeDisabled\)/)
+  assert.match(source, /useDialogFocus\(editing && card \? cancelEdit : close, operationBusy\)/)
   assert.doesNotMatch(source, /onOpen=\{async \(name, card\) => \{\s*if \(await selectBoard/)
 })
 
@@ -389,14 +441,15 @@ test('App gives background Focus refreshes a token separate from navigation', ()
 test('Card editor disables every competing mutation control during attachment work', () => {
   const source = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8')
   const editor = source.slice(source.indexOf('function CardEditor'), source.indexOf('function displayName'))
-  assert.match(editor, /const operationBusy = isEditorOperationBusy\(busy, attachmentBusy\)/)
+  assert.match(editor, /const operationBusy = isEditorOperationBusy\(busy \|\| canvasBusy, attachmentBusy\)/)
   assert.match(editor, /fieldset className="editor-fields" disabled=\{readOnly \|\| operationBusy\}/)
   assert.match(editor, /textarea aria-label="Add comment" disabled=\{operationBusy\}/)
   assert.match(editor, /select aria-label="Destination board" disabled=\{operationBusy\}/)
   assert.match(editor, /danger-link" disabled=\{operationBusy\}/)
-  const regularDescription = source.slice(source.indexOf("onSaveDescription={editor === 'new'"), source.indexOf("onComment={editor === 'new'"))
-  assert.match(regularDescription, /setBusy\(true\); setError\(''\)/)
-  assert.match(regularDescription, /finally \{ setBusy\(false\) \}/)
+  const write = source.slice(source.indexOf('async function writeCard'), source.indexOf('async function setCardBlocked'))
+  assert.match(write, /setBusy\(true\); setError\(''\)/)
+  assert.match(write, /finally \{ setBusy\(false\) \}/)
+  assert.match(editor, /if \(await onComment\(comment\)\) setComment\(''\)/)
 })
 
 test('an empty server task group does not prevent Focus from opening', () => {

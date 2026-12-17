@@ -1,0 +1,24 @@
+{
+  "revision":"sample",
+  "space":{"machine":"desk","id":"studio"},
+  "graphs":[
+    {"graph":{"project_id":"alpha","bead":"wg-1"},"title":"Compiler","available":true,"paired":true,"pinned":true,"launch":false,"recent":1,"stale":false},
+    {"graph":{"project_id":"beta","bead":"wg-1"},"title":"Compiler","available":true,"paired":true,"pinned":false,"launch":false,"recent":2,"stale":false},
+    {"graph":{"project_id":"alpha","bead":"wg-3"},"title":"Parser","available":true,"paired":false,"pinned":false,"launch":false,"recent":0,"stale":false}
+  ],
+  "current":{
+    "graph":{"project_id":"alpha","bead":"wg-1"},
+    "bead":{"project_id":"alpha","bead":"wg-2"},
+    "draft":"test a nested expression",
+    "beads":[
+      {"ref":{"project_id":"alpha","bead":"wg-1"},"title":"Compiler"},
+      {"ref":{"project_id":"alpha","bead":"wg-3"},"title":"Parser"},
+      {"ref":{"project_id":"alpha","bead":"wg-2"},"title":"Precedence"}
+    ]
+  },
+  "spaces":[
+    {"space":{"machine":"desk","id":"build"},"online":true},
+    {"space":{"machine":"desk","id":"studio"},"online":true},
+    {"space":{"machine":"lab","id":"studio"},"online":false}
+  ]
+}

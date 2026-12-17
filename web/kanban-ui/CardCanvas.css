@@ -1,0 +1,46 @@
+.card-canvas { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.canvas-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.canvas-tools button:last-child { margin-left: auto; }
+.canvas-form { display: flex; gap: 10px; align-items: end; }
+.card-canvas .canvas-form label { flex: 1; min-width: 0; margin: 0; }
+.canvas-form button { min-height: 37px; }
+.canvas-empty, .canvas-preview {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  background-color: var(--panel-2);
+  background-image: radial-gradient(var(--border-2) .8px, transparent .9px);
+  background-size: 14px 14px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 13px;
+}
+.canvas-empty { gap: 9px; padding: 44px 22px; border-radius: 10px; border: 1px solid var(--border); }
+.canvas-empty svg { color: var(--accent-2); margin-bottom: 9px; }
+.canvas-empty strong { color: var(--text); font-size: 16px; }
+.canvas-empty p { margin: 0; max-width: 35ch; line-height: 1.5; }
+.canvas-drawings { display: grid; gap: 13px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.canvas-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  overflow: hidden;
+  text-decoration: none;
+  color: var(--text);
+  background: var(--panel);
+}
+.canvas-sheet:hover, .canvas-sheet:focus-visible { border-color: var(--accent-2); }
+.canvas-preview { grid-column: 1 / -1; height: 188px; border-bottom: 1px solid var(--border); }
+.canvas-sheet:only-child .canvas-preview { height: clamp(188px, 33vh, 360px); }
+.canvas-preview img { width: 100%; height: 100%; object-fit: contain; min-width: 0; min-height: 0; }
+.canvas-preview:has(img) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: white; }
+.canvas-caption { display: grid; gap: 5px; padding: 12px 14px; font-size: 14px; overflow-wrap: anywhere; }
+.canvas-caption small { font-size: 12px; color: var(--muted); }
+.canvas-open { margin-right: 14px; color: var(--accent-text); font-size: 13px; font-weight: 600; }
+@media (max-width: 540px) {
+  .card-canvas button { min-height: 44px; }
+  .canvas-form { flex-direction: column; align-items: stretch; }
+  .card-canvas .canvas-form :is(input, select) { font-size: 16px; min-height: 44px; }
+}

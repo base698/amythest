@@ -1,0 +1,44 @@
+.strand-canvas { gap: 12px; }
+.strand-canvas p { margin: 0; }
+.strand-canvas .canvas-tools { gap: 6px; }
+.strand-canvas .canvas-tools button { padding-inline: 9px; font-size: 12px; }
+.strand-canvas .canvas-form, .strand-canvas .canvas-form label, .strand-canvas-item,
+.strand-canvas-pins, .strand-canvas-pins > div, .strand-canvas-mentions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+}
+.strand-canvas .canvas-form, .strand-canvas-pins > div {
+  padding: 12px;
+  background: var(--panel-2);
+  border-radius: 10px;
+}
+.strand-canvas-item { min-width: 0; }
+.strand-canvas .canvas-sheet { color: var(--text); }
+.strand-canvas .canvas-preview { height: clamp(128px, 22dvh, 192px); }
+.strand-canvas-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.strand-canvas-actions input { width: 100%; }
+.strand-canvas-actions .quiet { padding: 5px 8px; font-size: 12px; }
+.strand-canvas small { font-size: 12px; color: var(--muted); }
+.strand-canvas-pins code { font-size: 11px; user-select: all; }
+.strand-inspector .strand-canvas [role="alert"] { color: var(--danger-text); }
+@media (max-width: 760px) and (min-height: 551px) {
+  /* Reserve space for the whole drawing and its Open link on a phone.
+     Keep the board visible, and avoid a jump when the drawing reloads. */
+  .strand-inspector:has(#strand-panel-canvas:not([hidden])) {
+    height: min(75%, 560px);
+    max-height: 75%;
+    scroll-padding-top: 48px;
+  }
+}
+@media (max-width: 760px) {
+  .strand-inspector .strand-canvas :is(button, a, input) { min-height: 44px; }
+  .strand-canvas-actions a, .strand-canvas-mentions a { display: flex; align-items: center; }
+}

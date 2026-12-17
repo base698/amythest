@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Workgraph",
+  "overlay": { "kind": "dialog", "width": 0.95, "height": 0.91 },
+  "palette": [
+    { "title": "Workgraph", "command": "mod.open", "args": { "name": "workgraph" }, "words": "sessions DAG artifacts simulations reviews PRs" }
+  ]
+}

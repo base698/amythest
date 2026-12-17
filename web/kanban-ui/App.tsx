@@ -1,7 +1,7 @@
 import { WorkPanel, WorkContext, useWorkEnabled } from './Work'
 import { WorkProjects } from './WorkProject'
 import { BoardWorkspace } from './BoardWorkspace'
-import { FormEvent, useContext, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Activity, FormEvent, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { BoardView, type Attachment, type Card, type Priority, type Status } from './BoardView'
 import { BoardSelector, MAX_FAVORITE_BOARDS } from './BoardSelector.ts'
 import {
@@ -35,7 +35,15 @@ import {
   type TaskGroup,
   type VaultTask,
 } from './focusExperience.ts'
+import { CardFacts, CardIcon, CardProgress } from './CardSignals'
+import { CardCanvas } from './CardCanvas'
+import { cardDraft, cardPatch, checklistPatch, replaceCard, saveCardPatch, type CardPatch } from './cardEdits.ts'
+import { CardSections, type CardSection } from './CardSections'
 import './styles.css'
+import './cards.css'
+import { StrandViews } from './StrandWorkspace'
+import { strandRoute } from './strandViews.ts'
+import { useStrandNavigation } from './useStrandNavigation'
 
 interface Session { user: string; csrf: string }
 export interface BoardSummary {
@@ -90,7 +98,7 @@ async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
     } catch {
       // keep the status-based message
     }
-    throw new Error(message)
+    throw Object.assign(new Error(message), { status: response.status })
   }
   return (response.status === 204 ? null : await response.json()) as T
 }
@@ -135,9 +143,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
   const [boardDirectoryOpen, setBoardDirectoryOpen] = useState(false)
   const [agents, setAgents] = useState<AgentCatalog>(NO_AGENTS)
   const [cardQuery, setCardQuery] = useState('')
-  // A #card-<id> fragment (from the reference link a task move leaves in the
-  // source note) opens that card once its board has loaded.
-  const [pendingCardId, setPendingCardId] = useState('')
+  const strand = useStrandNavigation(!!session, focusEditor?.card.id || (editor && editor !== 'new' ? editor.id : ''))
 
   useEffect(() => {
     api<Session>(`${API_BASE}/session`).then((value) => {
@@ -155,23 +161,22 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       // A transient board-list failure must not read as "logged out":
       // keep the session and surface it in the error banner instead.
       void loadBoards(value).catch((err) => setError(err instanceof Error ? err.message : 'Failed to load boards'))
-      setPendingCardId(cardIdFromHash(window.location.hash))
     }).catch(() => setSession(null))
   }, [])
 
-  // Open the card named by #card-<id> once its board is loaded. Clearing the
-  // id afterwards keeps a later manual close from reopening it.
   useEffect(() => {
-    if (!pendingCardId || !board) return
-    const card = board.cards.find((item) => item.id === pendingCardId)
-    if (card) setEditor(card)
-    else setError(`Card ${pendingCardId} is not on this board — it may have been archived or moved.`)
-    setPendingCardId('')
-  }, [board, pendingCardId])
-
-  useEffect(() => {
-    if (!session || boards.length === 0) return
+    if (!session) return
     const handlePopState = () => {
+      if (strand.pop()) {
+        ++navigationRequest.current
+        if (!strandRoute(window.location) && !board && !focusMode) {
+          void loadBoards().catch(error => setError(message(error)))
+        }
+        return
+      }
+      setEditor(null)
+      setFocusEditor(null)
+      setFocusTask(null)
       const name = boardNameFromPath(window.location.pathname)
       if (name === 'focus') {
         void loadFocusView(undefined, 'none')
@@ -185,16 +190,25 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       const settings = filterSettingsFromSearch(window.location.search)
       setFilterMode(settings.mode)
       setExcludedLabels(settings.excluded)
-      void selectBoard(name, 'none', labelsFromPath(window.location.pathname), settings)
+      void selectBoard(name, 'none', labelsFromPath(window.location.pathname), settings, cardIdFromHash(window.location.hash))
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [session, boards, activeBoard])
+  }, [session, boards, activeBoard, strand.route, board, focusMode])
+
+  function closeCard() {
+    setEditor(null)
+    setError('')
+    if (cardIdFromHash(window.location.hash)) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+    }
+  }
 
   async function loadBoards(currentSession = session) {
     if (!currentSession) return
     const values = await api<BoardSummary[]>(`${API_BASE}/boards`)
     setBoards(values)
+    if (strandRoute(window.location)) return
     const requested = boardNameFromPath(window.location.pathname)
     const activeBoards = organizeBoards(values).active
     if (requested === 'focus') {
@@ -213,6 +227,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       'replace',
       matched ? labelsFromPath(window.location.pathname) : [],
       matched ? filterSettingsFromSearch(window.location.search) : { mode: 'or', excluded: [] },
+      matched || !requested ? cardIdFromHash(window.location.hash) : '',
     )
     else {
       setBoard(null)
@@ -324,6 +339,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     historyMode: HistoryMode = 'push',
     labels: string[] = activeLabels,
     settings: { mode: FilterMode; excluded: string[] } = { mode: filterMode, excluded: excludedLabels },
+    linkedCardId = '',
   ): Promise<boolean> {
     const request = ++navigationRequest.current
     ++focusDataRequest.current
@@ -339,8 +355,15 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       setFilterMode(settings.mode)
       setExcludedLabels(settings.excluded)
       setBoard(value)
-      const path = boardFilterURL(name, labels, settings.mode, settings.excluded)
-      if (historyMode !== 'none' && `${window.location.pathname}${window.location.search}` !== path) {
+      // Resolve shared links against this response, never the previous board
+      // or a stale copy left in memory when navigating back from Focus.
+      if (linkedCardId) {
+        const linked = value.cards.find(item => item.id === linkedCardId)
+        if (linked) setEditor(linked)
+        else setError(`Card ${linkedCardId} is not on this board — it may have been archived or moved.`)
+      }
+      const path = boardFilterURL(name, labels, settings.mode, settings.excluded) + (linkedCardId ? `#card-${linkedCardId}` : '')
+      if (historyMode !== 'none' && `${window.location.pathname}${window.location.search}${window.location.hash}` !== path) {
         window.history[historyMode === 'replace' ? 'replaceState' : 'pushState']({}, '', path)
       }
       return true
@@ -389,8 +412,54 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
   }
   async function loadBoardCounts() { setBoards(await api<BoardSummary[]>(`${API_BASE}/boards`)) }
 
-  // Toggled straight from the card so blocking something is a single click,
-  // without opening the editor.
+  // A card response includes the current fields, comments and attachments.
+  // Keep the open reader and compact card in sync, including in Focus.
+  function applyCard(updated: Card) {
+    if (focusEditor) {
+      const target = focusEditorIdentity(focusEditor)
+      setFocusEditor(current => focusEditorMatches(current, target)
+        ? updated.status === 'done' ? null : { board: target.board, card: updated }
+        : current)
+      setFocusBoards(current => current.map(item => item.name === target.board ? replaceCard(item, updated) : item))
+    } else {
+      if (updated.status === 'done') closeCard()
+      else setEditor(current => current && current !== 'new' && current.id === updated.id ? updated : current)
+      setBoard(current => current?.name === activeBoard ? replaceCard(current, updated) : current)
+    }
+  }
+
+  async function writeCard(input: { patch: CardPatch } | { comment: string }): Promise<boolean> {
+    const card = focusEditor?.card ?? editor
+    if (!card || card === 'new') return false
+    const url = `${API_BASE}/boards/${focusEditor?.board ?? activeBoard}`
+    const path = `${url}/cards/${card.id}`
+    const request = async () => 'comment' in input
+      ? { card: await mutate<Card>(path + '/comments', 'POST', { body: input.comment }), conflict: false }
+      : saveCardPatch(input.patch, patch => mutate<Card>(path, 'PUT', patch),
+        async () => (await api<BoardData>(url, { cache: 'no-store' })).cards.find(item => item.id === card.id))
+    const apply = (result: Awaited<ReturnType<typeof request>>) => {
+      applyCard(result.card)
+      if (result.conflict) setError('The description changed elsewhere. Review the latest version before trying again.')
+      if (result.card.status !== card.status) void loadBoardCounts().catch(error => setError(message(error)))
+    }
+    setBusy(true); setError('')
+    try {
+      if (focusEditor) {
+        const result = await runFocusEditorMutation({
+          target: focusEditorIdentity(focusEditor), request,
+          current: () => focusEditorRef.current, applyIfCurrent: apply,
+        })
+        return !result.conflict
+      }
+      const result = await request()
+      apply(result)
+      return !result.conflict
+    } catch (caught) {
+      setError(message(caught))
+      return false
+    } finally { setBusy(false) }
+  }
+
   async function setCardBlocked(card: Card, blocked: boolean) {
     try {
       await mutate(`${API_BASE}/boards/${activeBoard}/cards/${card.id}`, 'PUT', { blocked })
@@ -452,6 +521,14 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
   const focusCard = board ? selectedFocusCard(board.cards, board.focusCardId) : undefined
 
   return (
+    <>
+    {strand.last && <Activity mode={strand.route ? 'visible' : 'hidden'}>
+      <StrandViews projects={strand.projects} route={strand.last} go={strand.go} csrf={session.csrf}
+        returnLabel={editor || focusEditor ? 'Return to card' : 'Kanban'} onReturn={() => {
+          if (!strand.back() || (!board && !focusMode)) void loadBoards().catch(error => setError(message(error)))
+        }} />
+    </Activity>}
+    <Activity mode={strand.route ? 'hidden' : 'visible'}>
     <div className="app-shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">A</span><span>Amythest Kanban</span></div>
@@ -464,6 +541,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
         />
         <nav className="board-tabs" aria-label="Pinned boards">
           <button className={focusMode ? 'active focus-tab' : 'focus-tab'} onClick={() => void loadFocusView()} type="button"><span aria-hidden="true">◎</span> Focus</button>
+          {strand.start && <button className="strand-tab" type="button" onClick={() => { ++navigationRequest.current; strand.start?.() }}>Strand</button>}
           {[...organizedBoards.pinned, ...(!activeSummary?.pinned && activeSummary && !activeSummary.archived ? [activeSummary] : [])].map((item) => (
             <button className={!focusMode && item.name === activeBoard ? 'active' : ''} key={item.name} onClick={() => selectBoard(item.name, 'push', [], { mode: 'or', excluded: [] })} type="button">
               {item.icon && <span className="board-tab-icon" aria-hidden="true">{item.icon}</span>}
@@ -602,25 +680,19 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
         <CardEditor
           key={`${focusEditor.board}:${focusEditor.card.id}`}
           board={focusEditor.board}
+          boardTitle={focusBoards.find(b => b.name === focusEditor.board)?.displayName}
+          error={error}
           workspace={focusBoards.find(b => b.name === focusEditor.board)?.workspace}
           card={focusEditor.card}
           busy={busy || focusBusy}
           agents={agents}
-          onClose={() => { if (!busy) setFocusEditor(null) }}
+          onClose={() => { if (!busy) { setFocusEditor(null); setError('') } }}
+          onGraph={strand.fromCard}
           openOnBoardHref={`${boardPath(focusEditor.board)}#card-${encodeURIComponent(focusEditor.card.id)}`}
-          onSave={async (input) => {
-            const target = focusEditorIdentity(focusEditor)
-            setBusy(true); setError('')
-            try {
-              await runFocusEditorMutation({
-                target,
-                request: () => mutate(`${API_BASE}/boards/${target.board}/cards/${target.cardId}`, 'PUT', input),
-                current: () => focusEditorRef.current,
-                applyIfCurrent: () => setFocusEditor((current) => focusEditorMatches(current, target) ? null : current),
-                refresh: refreshFocusData,
-              })
-            } catch (caught) { setError(message(caught)) } finally { setBusy(false) }
-          }}
+          onClearError={() => setError('')}
+          onCardChange={applyCard}
+          onSave={patch => writeCard({ patch })}
+          onComment={comment => writeCard({ comment })}
           onDelete={async () => {
             const target = focusEditorIdentity(focusEditor)
             if (!window.confirm(`Permanently delete “${focusEditor.card.title}”? This cannot be undone.`)) return
@@ -632,38 +704,6 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
                 current: () => focusEditorRef.current,
                 applyIfCurrent: () => setFocusEditor((current) => focusEditorMatches(current, target) ? null : current),
                 refresh: refreshFocusData,
-              })
-            } catch (caught) { setError(message(caught)) } finally { setBusy(false) }
-          }}
-          onSaveDescription={async (description) => {
-            const target = focusEditorIdentity(focusEditor)
-            setBusy(true); setError('')
-            try {
-              await runFocusEditorMutation({
-                target,
-                request: async () => {
-                  await mutate(`${API_BASE}/boards/${target.board}/cards/${target.cardId}`, 'PUT', { description })
-                  return description
-                },
-                current: () => focusEditorRef.current,
-                applyIfCurrent: (updatedDescription) => setFocusEditor((current) => focusEditorMatches(current, target)
-                  ? { ...current, card: { ...current.card, description: updatedDescription } }
-                  : current),
-              })
-              setFocusBoards((current) => current.map((focusBoard) => focusBoard.name === target.board
-                ? { ...focusBoard, cards: focusBoard.cards.map((card) => card.id === target.cardId ? { ...card, description } : card) }
-                : focusBoard))
-            } catch (caught) { setError(message(caught)) } finally { setBusy(false) }
-          }}
-          onComment={async (body) => {
-            const target = focusEditorIdentity(focusEditor)
-            setBusy(true); setError('')
-            try {
-              await runFocusEditorMutation({
-                target,
-                request: () => mutate<Card>(`${API_BASE}/boards/${target.board}/cards/${target.cardId}/comments`, 'POST', { body }),
-                current: () => focusEditorRef.current,
-                applyIfCurrent: (updated) => setFocusEditor((current) => focusEditorMatches(current, target) ? { ...current, card: updated } : current),
               })
             } catch (caught) { setError(message(caught)) } finally { setBusy(false) }
           }}
@@ -699,41 +739,36 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       )}
       {editor && (
         <CardEditor
+          key={`${activeBoard}:${editor === 'new' ? 'new' : editor.id}`}
           board={activeBoard}
+          boardTitle={board?.displayName}
+          error={error}
           workspace={board?.workspace}
           card={editor === 'new' ? undefined : editor}
           busy={busy}
           agents={agents}
           readOnly={Boolean(board?.archived)}
-          onClose={() => setEditor(null)}
-          onSave={async (input) => {
+          onGraph={strand.fromCard}
+          onClose={closeCard}
+          onClearError={() => setError('')}
+          onCardChange={applyCard}
+          onSave={async patch => {
+            if (editor !== 'new') return writeCard({ patch })
             setBusy(true); setError('')
             try {
-              if (editor === 'new') await mutate(`${API_BASE}/boards/${activeBoard}/cards`, 'POST', input)
-              else await mutate(`${API_BASE}/boards/${activeBoard}/cards/${editor.id}`, 'PUT', input)
-              setEditor(null); await refresh()
-            } catch (caught) { setError(message(caught)) } finally { setBusy(false) }
+              await mutate(`${API_BASE}/boards/${activeBoard}/cards`, 'POST', patch)
+              closeCard()
+              await refresh()
+              return true
+            } catch (caught) { setError(message(caught)); return false } finally { setBusy(false) }
           }}
+          onComment={editor === 'new' || board?.archived ? undefined : comment => writeCard({ comment })}
           onDelete={editor === 'new' || board?.archived ? undefined : async () => {
             if (!window.confirm(`Permanently delete “${editor.title}”? This cannot be undone.`)) return
             setBusy(true); setError('')
             try {
               await mutate(`${API_BASE}/boards/${activeBoard}/cards/${editor.id}`, 'DELETE')
-              setEditor(null); await refresh()
-            } catch (caught) { setError(message(caught)) } finally { setBusy(false) }
-          }}
-          onSaveDescription={editor === 'new' || board?.archived ? undefined : async (description) => {
-            setBusy(true); setError('')
-            try {
-              await mutate(`${API_BASE}/boards/${activeBoard}/cards/${editor.id}`, 'PUT', { description })
-              await refresh()
-            } catch (caught) { setError(message(caught)) } finally { setBusy(false) }
-          }}
-          onComment={editor === 'new' || board?.archived ? undefined : async (body) => {
-            setBusy(true)
-            try {
-              const updated = await mutate<Card>(`${API_BASE}/boards/${activeBoard}/cards/${editor.id}/comments`, 'POST', { body })
-              setEditor(updated); await refresh()
+              closeCard(); await refresh()
             } catch (caught) { setError(message(caught)) } finally { setBusy(false) }
           }}
           onUpload={editor === 'new' || board?.archived ? undefined : async (file) => {
@@ -753,7 +788,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
             setBusy(true); setError('')
             try {
               await mutate(`${API_BASE}/boards/${activeBoard}/cards/${editor.id}/board`, 'POST', { destinationBoard, confirm: true })
-              setEditor(null)
+              closeCard()
               await refresh()
               setBoards(await api<BoardSummary[]>(`${API_BASE}/boards`))
             } catch (caught) { setError(message(caught)) } finally { setBusy(false) }
@@ -761,6 +796,8 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
         />
       )}
     </div>
+    </Activity>
+    </>
   )
 }
 
@@ -1122,163 +1159,322 @@ function Login({ onLogin }: { onLogin: (session: Session) => Promise<void> }) {
   )
 }
 
-interface EditorInput { title: string; description: string; dueDate: string; milestone: string; priority: Priority; status: Status; assignee: string; agent: string; blocked: boolean; labels: string[] }
-function CardEditor({ card, board, workspace, busy, agents, readOnly = false, openOnBoardHref, onClose, onSave, onDelete, onComment, onUpload, onDeleteAttachment, onSaveDescription, moveBoards, onMoveBoard }: {
-  card?: Card; board: string; workspace?: string; busy: boolean; agents: AgentCatalog; readOnly?: boolean; openOnBoardHref?: string; onClose: () => void; onSave: (input: EditorInput) => Promise<void>; onDelete?: () => Promise<void>; onComment?: (body: string) => Promise<void>; onUpload?: (file: File) => Promise<Attachment>; onDeleteAttachment?: (attachment: Attachment) => Promise<void>; onSaveDescription?: (description: string) => Promise<void>; moveBoards: BoardSummary[]; onMoveBoard?: (destinationBoard: string) => Promise<void>
+export function CardEditor({ card, board, boardTitle, error, workspace, busy, agents, readOnly = false, openOnBoardHref,
+  onGraph, onClose, onClearError, onCardChange, onSave, onDelete, onComment, onUpload, onDeleteAttachment, moveBoards, onMoveBoard }: {
+  card?: Card; board: string; boardTitle?: string; error: string; workspace?: string; busy: boolean; agents: AgentCatalog
+  onGraph?: () => void; readOnly?: boolean; openOnBoardHref?: string; onClose: () => void; onClearError: () => void; onCardChange: (card: Card) => void
+  onSave: (input: CardPatch) => Promise<boolean>; onDelete?: () => Promise<void>; onComment?: (body: string) => Promise<boolean>
+  onUpload?: (file: File) => Promise<Attachment>; onDeleteAttachment?: (attachment: Attachment) => Promise<void>
+  moveBoards: BoardSummary[]; onMoveBoard?: (destinationBoard: string) => Promise<void>
 }) {
   const workEnabled = useWorkEnabled()
-  const [editorTab, setEditorTab] = useState<'details' | 'work'>('details')
-  const [title, setTitle] = useState(card?.title || '')
-  const [description, setDescription] = useState(card?.description || '')
-  // Existing cards open on the rendered view; a new card starts in the editor.
-  const [descriptionView, setDescriptionView] = useState<'preview' | 'write'>(card?.description ? 'preview' : 'write')
-  const [dueDate, setDueDate] = useState(card?.dueDate || '')
-  const [milestone, setMilestone] = useState(card?.milestone || '')
-  const [priority, setPriority] = useState<Priority>(card?.priority || 'p2')
-  const [status, setStatus] = useState<Status>(card?.status || 'triage')
-  const initialAssignee = card?.assignee || 'Hermes'
-  const [assigneeChoice, setAssigneeChoice] = useState<'Owner' | 'Hermes' | 'custom'>(initialAssignee === 'Owner' || initialAssignee === 'Hermes' ? initialAssignee : 'custom')
-  const [customAssignee, setCustomAssignee] = useState(initialAssignee === 'Owner' || initialAssignee === 'Hermes' ? '' : initialAssignee)
-  const [agent, setAgent] = useState(card?.agent || '')
-  const [blocked, setBlocked] = useState(Boolean(card?.blocked))
-  const [labels, setLabels] = useState(card?.labels.join(', ') || '')
+  const [section, setSection] = useState<CardSection>('details')
+  const editorTab = section === 'work' && !workEnabled ? 'details' : section
+  const [editing, setEditing] = useState(!card)
+  const [base, setBase] = useState(() => cardDraft(card))
+  const [draft, setDraft] = useState(base)
+  const { title, description, dueDate, milestone, priority, status, agent, blocked, labels } = draft
+  const [descriptionView, setDescriptionView] = useState<'preview' | 'write'>('write')
+  const [customAssignee, setCustomAssignee] = useState('')
+  const [custom, setCustom] = useState(false)
+  const assigneeChoice = custom ? 'custom' : draft.assignee
+  const patch = cardPatch(base, draft)
+  const editDirty = editing && Object.keys(patch).length > 0
+  const conflict = editing && card && base.description !== card.description
+  const [canvasDirty, setCanvasDirty] = useState(false)
+  const [canvasBusy, setCanvasBusy] = useState(false)
   const [comment, setComment] = useState('')
   const [visibleCommentCount, setVisibleCommentCount] = useState(COMMENT_PAGE_SIZE)
   const newestComments = [...(card?.comments || [])].reverse().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
   useEffect(() => setVisibleCommentCount(COMMENT_PAGE_SIZE), [board, card?.id])
-  const [attachments, setAttachments] = useState<Attachment[]>(card?.attachments || [])
+  const attachments = card?.attachments || []
+  const [attachOpen, setAttachOpen] = useState(false)
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null)
   const [attachmentBusy, setAttachmentBusy] = useState('')
   const [attachmentError, setAttachmentError] = useState('')
   const [destinationBoard, setDestinationBoard] = useState('')
-  const assignee = assigneeChoice === 'custom' ? customAssignee.trim() : assigneeChoice
-  const operationBusy = isEditorOperationBusy(busy, attachmentBusy)
-  const closeDisabled = operationBusy
-  const dialogRef = useDialogFocus(onClose, closeDisabled)
+  const operationBusy = isEditorOperationBusy(busy || canvasBusy, attachmentBusy)
+  const otherDraft = Boolean(comment || attachmentFile || canvasDirty)
+  const dirty = editDirty || otherDraft
+  const canDiscard = () => !operationBusy && (!dirty || window.confirm('Discard unsaved changes on this card?'))
+  const close = () => { if (canDiscard()) onClose() }
+  const dialogRef = useDialogFocus(editing && card ? cancelEdit : close, operationBusy)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const returnToEdit = useRef(false)
+  const resumeFocus = useRef<HTMLElement | null>(null)
+
+  // Activity suspends the dialog while inspecting a linked graph. Restore its
+  // own scroll on resume, but still start at the top on a real tab change.
+  const readerPosition = useRef<{ section: CardSection; editing: boolean; y: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const prev = readerPosition.current
+    const resume = prev && prev.section === editorTab && prev.editing === editing
+    const remember = () => { readerPosition.current = { section: editorTab, editing, y: el?.scrollTop || 0 } }
+    if (resume) {
+      el?.scrollTo(0, prev.y)
+      return remember
+    }
+    el?.scrollTo(0, 0)
+    if (editing) dialogRef.current?.querySelector<HTMLInputElement>('.title-input')?.focus()
+    else if (returnToEdit.current) {
+      returnToEdit.current = false
+      editButton.current?.focus()
+    }
+    return remember
+  }, [editorTab, editing])
+  useLayoutEffect(() => {
+    if (operationBusy || !resumeFocus.current) return
+    // A conflict can reorder the tasks. Don't refocus the old row if the
+    // request failed and that row now refers to a different task.
+    if (error) dialogRef.current?.querySelector<HTMLElement>('.card-save-error')?.focus()
+    else if (document.activeElement === document.body) resumeFocus.current.focus({ preventScroll: true })
+    resumeFocus.current = null
+  }, [operationBusy, error])
+
+  // Browser history can change both the board and the card under an editor.
+  // Keep the original route and the mounted draft if navigation is declined.
+  useEffect(() => {
+    if (!dirty && !operationBusy) return
+    const url = window.location.href
+    const guardHistory = (event: PopStateEvent) => {
+      if ((!operationBusy && strandRoute(window.location)) || canDiscard()) return
+      event.stopImmediatePropagation()
+      window.history.pushState({}, '', url)
+    }
+    const guardUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true }
+    window.addEventListener('beforeunload', guardUnload)
+    window.addEventListener('popstate', guardHistory, true)
+    return () => {
+      window.removeEventListener('beforeunload', guardUnload)
+      window.removeEventListener('popstate', guardHistory, true)
+    }
+  }, [dirty, operationBusy])
+
+  function beginEdit() {
+    const snapshot = cardDraft(card)
+    setBase(snapshot)
+    setDraft(snapshot)
+    const isCustom = !['Hermes', 'Owner'].includes(snapshot.assignee)
+    setCustom(isCustom)
+    setCustomAssignee(isCustom ? snapshot.assignee : '')
+    setDescriptionView('write')
+    setDestinationBoard('')
+    setEditing(true)
+  }
+
+  function finishEdit() {
+    onClearError()
+    returnToEdit.current = true
+    setEditing(false)
+  }
+
+  function cancelEdit() {
+    if (!card) return close()
+    if (!operationBusy && (!editDirty || window.confirm('Discard your card edits?'))) finishEdit()
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (readOnly || operationBusy || conflict) return
+    if (otherDraft && status === 'done' && !window.confirm('Archive this card and discard other unsaved drafts?')) return
+    if (card && !editDirty) return finishEdit()
+    resumeFocus.current = dialogRef.current?.querySelector('.modal-actions .primary') ?? null
+    const saved = await onSave(card ? patch : cardPatch(undefined, draft))
+    if (saved && card && status !== 'done') finishEdit()
+  }
+
+  function toggleChecklist(line: number, checked: boolean) {
+    if (!card || readOnly || operationBusy) return
+    const update = checklistPatch(card.description, line, checked, localDateStamp())
+    if (!update) return
+    resumeFocus.current = document.activeElement as HTMLElement
+    void onSave(update)
+  }
+
+  function resolveConflict(latest: string, useLatest: boolean) {
+    setBase({ ...base, description: latest })
+    if (useLatest) setDraft({ ...draft, description: latest })
+    setDescriptionView('write')
+    onClearError()
+    requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Description"]')?.focus())
+  }
+
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => { if (!closeDisabled && event.target === event.currentTarget) onClose() }}>
-      <section className="modal card-editor" ref={dialogRef} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="card-editor-title">
+    <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close() }}>
+      <section className={`modal card-editor${editing ? ' editing' : ''}`} ref={dialogRef} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="card-editor-title">
         <header>
-          <div>
-            <p className="eyebrow">{displayName(board)} board</p>
-            <h2 id="card-editor-title">{readOnly ? 'View archived-board card' : card ? 'Edit card' : 'New card'}</h2>
-            {card && <p className="card-meta">Created {new Date(card.createdAt).toLocaleDateString()} · Updated {new Date(card.updatedAt).toLocaleString()}</p>}
+          <div className="card-location">
+            <CardIcon name="board" />{boardTitle || displayName(board)}
+            {readOnly && <span>Archived</span>}
+            {card && !editing && <span className="card-state" data-status={card.status}>{statusOptions.find(item => item.value === card.status)?.label}</span>}
+            {card?.blocked && !editing && <span className="blocked-flag">Blocked</span>}
           </div>
           <div className="header-actions">
-            {openOnBoardHref && <a aria-disabled={operationBusy} className="quiet button-link" href={openOnBoardHref} onClick={(event) => { if (operationBusy) event.preventDefault() }} tabIndex={operationBusy ? -1 : undefined}>Open on board</a>}
-            <button
+            {onGraph && <button className="quiet" disabled={operationBusy} type="button" onClick={onGraph}>Graph</button>}
+            {openOnBoardHref && <a aria-disabled={operationBusy} className="quiet button-link" href={openOnBoardHref} onClick={(event) => { if (operationBusy) event.preventDefault() }} tabIndex={operationBusy ? -1 : 0}>Open on board</a>}
+            {editing && <button
               aria-pressed={blocked}
               className={`blocked-chip${blocked ? ' on' : ''}`}
               disabled={readOnly || operationBusy}
-              onClick={() => setBlocked((current) => !current)}
-              title="Blocked cards show a red border; automation skips them. Applies on save."
+              onClick={() => setDraft({ ...draft, blocked: !blocked })}
+              title="Blocked cards have a red border. Automation skips them after you save."
               type="button"
-            ><span aria-hidden="true">⛔</span> Blocked</button>
-            <button className="icon-button" disabled={closeDisabled} onClick={onClose} aria-label="Close" type="button">×</button>
+            ><CardIcon name="block" size={14} /> Blocked</button>}
+            {!readOnly && !editing && <button ref={editButton} className="quiet edit-card" disabled={operationBusy} type="button" onClick={beginEdit}><CardIcon name="edit" size={15} /> Edit card</button>}
+            <button className="icon-button" disabled={operationBusy} onClick={close} aria-label="Close" type="button"><CardIcon name="close" size={19} /></button>
           </div>
         </header>
-        {card && workEnabled && <nav className="work-tabs" aria-label="Card sections"><button type="button" className="quiet" aria-pressed={editorTab === 'details'} onClick={() => setEditorTab('details')}>Details</button><button type="button" className="quiet" aria-pressed={editorTab === 'work'} onClick={() => setEditorTab('work')}>Work</button></nav>}
-        {card && editorTab === 'work' && <WorkPanel card={card.id} workspace={workspace} readOnly={readOnly} />}
-        <div hidden={editorTab !== 'details'}>
-        <form onSubmit={(event) => { event.preventDefault(); if (!readOnly && !operationBusy) void onSave({ title, description, dueDate, milestone, priority, status, assignee, agent, blocked, labels: labels.split(',').map((value) => value.trim()).filter(Boolean) }) }}>
-          <fieldset className="editor-fields" disabled={readOnly || operationBusy}>
-          <label className="title-field">Title<input autoFocus={!card} className="title-input" maxLength={200} placeholder="What needs doing?" required value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-          <div className="description-field">
-            <div className="description-head">
-              <span className="description-label">Description</span>
-              <div className="view-toggle" role="group" aria-label="Description view">
-                <button aria-pressed={descriptionView === 'preview'} onClick={() => setDescriptionView('preview')} type="button">Preview</button>
-                <button aria-pressed={descriptionView === 'write'} onClick={() => setDescriptionView('write')} type="button">Edit</button>
-              </div>
-            </div>
-            {descriptionView === 'write'
-              ? <textarea aria-label="Description" autoFocus={Boolean(card)} maxLength={10000} placeholder="Details, links, acceptance criteria… markdown welcome" rows={6} value={description} onChange={(event) => setDescription(event.target.value)} />
-              : description.trim()
-                ? <div className="description-preview"><Markdown text={description} onToggleTask={(line, done) => {
-                  // Checking a task stamps a ✅ done-date; unchecking clears it.
-                  // On existing cards the change persists immediately, so ticking
-                  // a checklist item doesn't require a separate Save.
-                  const next = toggleTaskLine(description, line, done, localDateStamp())
-                  setDescription(next)
-                  if (onSaveDescription) void onSaveDescription(next)
-                }} /></div>
-                : <p className="description-empty muted">No description yet — switch to Edit to add one. Markdown and <code>- [ ]</code> task lists are supported.</p>}
-          </div>
-          <div className="form-grid">
-            <label>Status<select value={status} onChange={(event) => setStatus(event.target.value as Status)}>{statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-            <label>Priority<select aria-label="Priority" value={priority} onChange={(event) => setPriority(event.target.value as Priority)}><option value="p0">P0 — Critical</option><option value="p1">P1 — High</option><option value="p2">P2 — Normal</option><option value="p3">P3 — Low</option></select></label>
-            <label>Due date<input aria-label="Due date" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></label>
-            <label>Milestone <span className="hint">separate from labels</span><input maxLength={32} placeholder="1.2" value={milestone} onChange={(event) => setMilestone(event.target.value)} /></label>
-            <label>Labels <span className="hint">controlled topic labels, comma separated</span><input placeholder="amythest, operations" value={labels} onChange={(event) => setLabels(event.target.value)} /></label>
-          </div>
-          <fieldset className="assignee-fieldset">
-            <legend>Assignee</legend>
-            <div className="assignee-options">
-              {(['Owner', 'Hermes'] as const).map((name) => <label className="assignee-radio" key={name}><input checked={assigneeChoice === name} name="assignee" onChange={() => setAssigneeChoice(name)} type="radio" />{name}</label>)}
-              <button aria-pressed={assigneeChoice === 'custom'} className="quiet" onClick={() => setAssigneeChoice('custom')} type="button">Someone else…</button>
-            </div>
-            {assigneeChoice === 'custom' && <label className="assignee-custom">Custom assignee<input aria-label="Custom assignee" autoFocus maxLength={80} value={customAssignee} onChange={(event) => setCustomAssignee(event.target.value)} /></label>}
-          </fieldset>
-          {agents.agents.length > 0 && <label>Agent <span className="hint">which backend and model runs this card</span>
-            <select aria-label="Agent" value={agent} onChange={(event) => setAgent(event.target.value)}>
-              <option value="">{defaultAgentLabel(agents, assignee)}</option>
-              {agents.agents.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
-          </label>}
-          </fieldset>
-          <div className="modal-actions">
-            <button className="quiet" disabled={closeDisabled} onClick={onClose} type="button">{readOnly ? 'Close' : 'Cancel'}</button>
-            {!readOnly && <button className="primary" disabled={operationBusy} type="submit">{busy ? 'Saving…' : card ? 'Save card' : 'Create card'}</button>}
-          </div>
-        </form>
-        {card && <section className="attachments" aria-labelledby="attachments-title">
-          <h3 id="attachments-title">Attachments{attachments.length > 0 ? ` (${attachments.length})` : ''}</h3>
-          {attachments.length === 0 ? <p className="muted">No attachments yet.</p> : <ul>{attachments.map((attachment) => <li key={attachment.id}>
-            <div><a aria-label={`Download ${attachment.filename}`} href={`${API_BASE}/boards/${board}/cards/${card.id}/attachments/${attachment.id}`}>{attachment.filename}</a><span>{formatBytes(attachment.size)}</span></div>
-            {onDeleteAttachment && <button aria-label={`Delete ${attachment.filename}`} className="quiet" disabled={operationBusy} onClick={async () => {
-              if (operationBusy) return
-              setAttachmentBusy(attachment.id); setAttachmentError('')
-              try { await onDeleteAttachment(attachment); setAttachments((current) => current.filter((item) => item.id !== attachment.id)) }
-              catch (caught) { setAttachmentError(message(caught)) } finally { setAttachmentBusy('') }
-            }} type="button">Delete</button>}
-          </li>)}</ul>}
-          {attachmentError && <div className="form-error" role="alert">{attachmentError}</div>}
-          {onUpload && <form className="attachment-upload" onSubmit={async (event) => {
-            event.preventDefault()
-            if (operationBusy) return
-            const form = event.currentTarget
-            if (!attachmentFile) return
-            if (attachmentFile.size > 10 * 1024 * 1024) { setAttachmentError('Attachment must be at most 10 MiB.'); return }
-            setAttachmentBusy('upload'); setAttachmentError('')
-            try { const uploaded = await onUpload(attachmentFile); setAttachments((current) => [...current, uploaded]); setAttachmentFile(null); form.reset() }
-            catch (caught) { setAttachmentError(message(caught)) } finally { setAttachmentBusy('') }
-          }}>
-            <label>Choose attachment<input aria-label="Choose attachment" disabled={operationBusy || attachments.length >= 10} onChange={(event) => setAttachmentFile(event.target.files?.[0] || null)} type="file" /></label>
-            <button className="quiet" disabled={operationBusy || !attachmentFile || attachments.length >= 10} type="submit">{attachmentBusy === 'upload' ? 'Uploading…' : 'Upload attachment'}</button>
-            <p className="hint">Up to 10 files per card, 10 MiB each.</p>
-          </form>}
-        </section>}
-        {card && <section className="comments" aria-labelledby="card-comments-title">
-          <h3 id="card-comments-title">Comments{newestComments.length > 0 ? ` (${newestComments.length})` : ''}</h3>
-          {onComment && <form className="comment-form" onSubmit={async (event) => { event.preventDefault(); if (operationBusy || !comment.trim()) return; await onComment(comment); setComment('') }}>
-            <textarea aria-label="Add comment" disabled={operationBusy} maxLength={2000} placeholder="Add a comment…" rows={3} value={comment} onChange={(event) => setComment(event.target.value)} />
-            <button className="quiet" disabled={operationBusy || !comment.trim()} type="submit">Comment</button>
-          </form>}
-          {newestComments.length === 0 ? <p className="muted">No comments yet.</p> : newestComments.slice(0, visibleCommentCount).map((item) => <article key={item.id}>
-            <strong>{item.author}</strong><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time><p>{item.body}</p>
-            {canvasImagesIn(item.body, location.href).map((c) => <a className="md-canvas" href={c.href} key={c.src} rel="noreferrer" target="_blank"><img src={c.src} alt="Canvas" loading="lazy" /></a>)}
-          </article>)}
-          {visibleCommentCount < newestComments.length && <button className="quiet comments-load-more" type="button" onClick={() => setVisibleCommentCount((count) => count + COMMENT_PAGE_SIZE)}>Load more comments ({newestComments.length - visibleCommentCount} remaining)</button>}
-        </section>}
-        {card && (onDelete || (onMoveBoard && moveBoards.length > 0)) && <section className="editor-section card-actions" aria-labelledby="card-actions-title">
-          <h3 id="card-actions-title">Card actions</h3>
-          {onMoveBoard && moveBoards.length > 0 && <div className="move-board-row">
-            <select aria-label="Destination board" disabled={operationBusy} value={destinationBoard} onChange={(event) => setDestinationBoard(event.target.value)}><option value="">Move to another board…</option>{moveBoards.map((item) => <option key={item.name} value={item.name}>{displayName(item.name)}</option>)}</select>
-            <button className="quiet" disabled={operationBusy || !destinationBoard} onClick={() => { if (!operationBusy) void onMoveBoard(destinationBoard) }} type="button">Move card</button>
+        {error && <div className="form-error card-save-error" role="alert" tabIndex={-1}>{error}</div>}
+        <div className="card-scroll" ref={scrollRef}>
+          <h2 id="card-editor-title">{!card ? 'New card' : editing ? 'Edit card' : card.title}</h2>
+          {card && !editing && <CardSections selected={editorTab} workEnabled={workEnabled} disabled={operationBusy} cardId={card.id} onSelect={setSection} />}
+          {card && workEnabled && <div id="card-panel-work" role="tabpanel" aria-labelledby="card-tab-work" hidden={editing || editorTab !== 'work'}>
+            <Activity mode={!editing && editorTab === 'work' ? 'visible' : 'hidden'}>
+              <WorkPanel card={card.id} workspace={workspace} readOnly={readOnly} />
+            </Activity>
           </div>}
-          {onMoveBoard && moveBoards.length > 0 && <p className="hint">Moving preserves the card ID, content, attachments, and history.</p>}
-          {onDelete && <button className="danger-link" disabled={operationBusy} onClick={() => { if (!operationBusy) void onDelete() }} type="button">Delete card…</button>}
-        </section>}
+          {card && <div id="card-panel-canvas" role="tabpanel" aria-labelledby="card-tab-canvas" hidden={editing || editorTab !== 'canvas'}>
+            <Activity mode={!editing && editorTab === 'canvas' ? 'visible' : 'hidden'}>
+              <CardCanvas board={board} workspace={workspace} card={card} readOnly={readOnly} busy={operationBusy} onDirtyChange={setCanvasDirty} onSaving={setCanvasBusy} />
+            </Activity>
+          </div>}
+          {editing && (
+            <form onSubmit={submit}>
+              <fieldset className="editor-fields" disabled={readOnly || operationBusy}>
+                <label className="title-field">Title<input className="title-input" maxLength={200} placeholder="What needs doing?" required value={title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
+                <div className="description-field">
+                  {conflict && <div className="description-conflict">
+                    <label>Latest saved description<textarea readOnly rows={5} value={card.description} /></label>
+                    <p>Your draft is below. Merge any changes you need. Saving your draft will replace the latest description.</p>
+                    <button className="quiet" type="button" onClick={() => resolveConflict(card.description, true)}>Use latest</button>
+                    <button className="quiet" type="button" onClick={() => resolveConflict(card.description, false)}>Keep my draft</button>
+                  </div>}
+                  <div className="description-head">
+                    <span className="description-label">Description</span>
+                    <div className="view-toggle" role="group" aria-label="Description view">
+                      <button aria-pressed={descriptionView === 'preview'} onClick={() => setDescriptionView('preview')} type="button">Preview</button>
+                      <button aria-pressed={descriptionView === 'write'} onClick={() => setDescriptionView('write')} type="button">Edit</button>
+                    </div>
+                  </div>
+                  {descriptionView === 'write'
+                    ? <textarea aria-label="Description" maxLength={10000} placeholder="Details, links, acceptance criteria… markdown welcome" rows={6} value={description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+                    : description.trim()
+                      ? <div className="description-preview"><Markdown text={description} onToggleTask={(line, done) => {
+                        setDraft({ ...draft, description: toggleTaskLine(description, line, done, localDateStamp()) })
+                      }} /></div>
+                      : <p className="description-empty muted">No description yet — switch to Edit to add one. Markdown and <code>- [ ]</code> task lists are supported.</p>}
+                </div>
+                <div className="form-grid">
+                  <label>Status<select value={status} onChange={(event) => setDraft({ ...draft, status: event.target.value as Status })}>{statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+                  <label>Priority<select aria-label="Priority" value={priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as Priority })}><option value="p0">P0 — Critical</option><option value="p1">P1 — High</option><option value="p2">P2 — Normal</option><option value="p3">P3 — Low</option></select></label>
+                  <label>Due date<input aria-label="Due date" type="date" value={dueDate} onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })} /></label>
+                  <label>Milestone <span className="hint">separate from labels</span><input maxLength={32} placeholder="1.2" value={milestone} onChange={(event) => setDraft({ ...draft, milestone: event.target.value })} /></label>
+                  <label>Labels <span className="hint">controlled topic labels, comma separated</span><input placeholder="amythest, operations" value={labels} onChange={(event) => setDraft({ ...draft, labels: event.target.value })} /></label>
+                </div>
+                <fieldset className="assignee-fieldset">
+                  <legend>Assignee</legend>
+                  <div className="assignee-options">
+                    {(['Owner', 'Hermes'] as const).map((name) => <label className="assignee-radio" key={name}><input checked={assigneeChoice === name} name="assignee" onChange={() => { setCustom(false); setDraft({ ...draft, assignee: name }) }} type="radio" />{name}</label>)}
+                    <button aria-pressed={assigneeChoice === 'custom'} className="quiet" onClick={() => { setCustom(true); setDraft({ ...draft, assignee: customAssignee }) }} type="button">Someone else…</button>
+                  </div>
+                  {assigneeChoice === 'custom' && <label className="assignee-custom">Custom assignee<input aria-label="Custom assignee" maxLength={80} value={customAssignee} onChange={(event) => { setCustomAssignee(event.target.value); setDraft({ ...draft, assignee: event.target.value }) }} /></label>}
+                </fieldset>
+                {agents.agents.length > 0 && <label>Agent <span className="hint">which backend and model runs this card</span>
+                  <select aria-label="Agent" value={agent} onChange={(event) => setDraft({ ...draft, agent: event.target.value })}>
+                    <option value="">{defaultAgentLabel(agents, draft.assignee)}</option>
+                    {agents.agents.map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                </label>}
+              </fieldset>
+              <div className="modal-actions">
+                <button className="quiet" disabled={operationBusy} onClick={cancelEdit} type="button">Cancel</button>
+                {!readOnly && <button className="primary" disabled={operationBusy || conflict} type="submit">{busy ? 'Saving…' : card ? 'Save card' : 'Create card'}</button>}
+              </div>
+            </form>
+          )}
+          {card && <div id="card-panel-details" role="tabpanel" aria-labelledby="card-tab-details" className="card-overview" hidden={editing || editorTab !== 'details'}>
+            <CardFacts card={card} fileCount={attachments.length} commentCount={newestComments.length}
+              onJump={section => dialogRef.current?.querySelector<HTMLElement>(`.${section}`)?.focus()}
+              onReview={() => {
+                if (operationBusy) return
+                setSection('work')
+                dialogRef.current?.querySelector<HTMLElement>('#card-tab-work')?.focus()
+              }}
+            />
+            <div className="card-story">
+              <CardProgress card={card} />
+              {card.description.trim() ?
+                <Markdown text={card.description} onToggleTask={readOnly || operationBusy ? undefined : toggleChecklist} />
+              : <p className="muted">No description yet.</p>}
+              <section tabIndex={-1} className="attachments" aria-labelledby="attachments-title">
+                <div className="attachment-heading">
+                  <h3 id="attachments-title">Attachments ({attachments.length})</h3>
+                  {onUpload && <button type="button" className="attach-file" disabled={operationBusy || attachments.length >= 10}
+                    aria-expanded={attachOpen} onClick={() => { setAttachmentFile(null); setAttachmentError(''); setAttachOpen(!attachOpen) }}>
+                    <CardIcon name="file" />{attachOpen ? 'Cancel' : 'Attach file'}
+                  </button>}
+                </div>
+                {attachments.length > 0 && <ul>{attachments.map((attachment) => <li key={attachment.id}>
+                  <div><a aria-label={`Download ${attachment.filename}`} href={`${API_BASE}/boards/${board}/cards/${card.id}/attachments/${attachment.id}`}>{attachment.filename}</a><span>{formatBytes(attachment.size)}</span></div>
+                  {onDeleteAttachment && <button aria-label={`Delete ${attachment.filename}`} className="quiet" disabled={operationBusy} onClick={async () => {
+                    if (operationBusy) return
+                    resumeFocus.current = dialogRef.current?.querySelector('.attach-file') ?? null
+                    setAttachmentBusy(attachment.id); setAttachmentError('')
+                    try { await onDeleteAttachment(attachment); onCardChange({ ...card, attachments: attachments.filter(item => item.id !== attachment.id) }) }
+                    catch (caught) { setAttachmentError(message(caught)) } finally { setAttachmentBusy('') }
+                  }} type="button">Delete</button>}
+                </li>)}</ul>}
+                {attachmentError && <div className="form-error" role="alert">{attachmentError}</div>}
+                {onUpload && attachOpen && <form className="attachment-upload" onSubmit={async (event) => {
+                  event.preventDefault()
+                  if (operationBusy) return
+                  if (!attachmentFile) return
+                  if (attachmentFile.size > 10 * 1024 * 1024) { setAttachmentError('Attachment must be at most 10 MiB.'); return }
+                  resumeFocus.current = dialogRef.current?.querySelector('.attach-file') ?? null
+                  setAttachmentBusy('upload'); setAttachmentError('')
+                  try {
+                    const uploaded = await onUpload(attachmentFile)
+                    onCardChange({ ...card, attachments: [...attachments, uploaded] })
+                    setAttachmentFile(null)
+                    setAttachOpen(false)
+                  }
+                  catch (caught) { setAttachmentError(message(caught)) } finally { setAttachmentBusy('') }
+                }}>
+                  <label>Choose attachment<input aria-label="Choose attachment" disabled={operationBusy || attachments.length >= 10} onChange={(event) => setAttachmentFile(event.target.files?.[0] || null)} type="file" /></label>
+                  <button className="quiet" disabled={operationBusy || !attachmentFile || attachments.length >= 10} type="submit">{attachmentBusy === 'upload' ? 'Uploading…' : 'Upload attachment'}</button>
+                  <p className="hint">Up to 10 files per card, 10 MiB each.</p>
+                </form>}
+              </section>
+              <section tabIndex={-1} className="comments" aria-labelledby="card-comments-title">
+                <h3 id="card-comments-title">Comments{newestComments.length > 0 ? ` (${newestComments.length})` : ''}</h3>
+                {onComment && <form className="comment-form" onSubmit={async (event) => {
+                  event.preventDefault()
+                  if (operationBusy || !comment.trim()) return
+                  resumeFocus.current = event.currentTarget.querySelector('textarea')
+                  if (await onComment(comment)) setComment('')
+                }}>
+                  <textarea aria-label="Add comment" disabled={operationBusy} maxLength={2000} placeholder="Add a comment…" rows={3} value={comment} onChange={(event) => setComment(event.target.value)} />
+                  <button className="quiet" disabled={operationBusy || !comment.trim()} type="submit">Comment</button>
+                </form>}
+                {newestComments.length === 0 ? <p className="muted">No comments yet.</p> : newestComments.slice(0, visibleCommentCount).map((item) => <article key={item.id}>
+                  <strong>{item.author}</strong><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time><p>{item.body}</p>
+                  {typeof location !== 'undefined' && canvasImagesIn(item.body, location.href).map((c) => <a className="md-canvas" href={c.href} key={c.src} rel="noreferrer" target="_blank"><img src={c.src} alt="Canvas" loading="lazy" /></a>)}
+                </article>)}
+                {visibleCommentCount < newestComments.length && <button className="quiet comments-load-more" type="button" onClick={() => setVisibleCommentCount((count) => count + COMMENT_PAGE_SIZE)}>Load more comments ({newestComments.length - visibleCommentCount} remaining)</button>}
+              </section>
+            </div>
+          </div>}
+          {editing && card && (onDelete || (onMoveBoard && moveBoards.length > 0)) && <section className="editor-section card-actions" aria-labelledby="card-actions-title">
+            <h3 id="card-actions-title">Card actions</h3>
+            {onMoveBoard && moveBoards.length > 0 && <div className="move-board-row">
+              <select aria-label="Destination board" disabled={operationBusy} value={destinationBoard} onChange={(event) => setDestinationBoard(event.target.value)}><option value="">Move to another board…</option>{moveBoards.map((item) => <option key={item.name} value={item.name}>{boardLabel(item)}</option>)}</select>
+              <button className="quiet" disabled={operationBusy || !destinationBoard} onClick={() => { if (canDiscard()) void onMoveBoard(destinationBoard) }} type="button">Move card</button>
+            </div>}
+            {onMoveBoard && moveBoards.length > 0 && <p className="hint">Moving preserves the card ID, content, attachments, and history.</p>}
+            {onDelete && <button className="danger-link" disabled={operationBusy} onClick={() => { if (canDiscard()) void onDelete() }} type="button">Delete card…</button>}
+          </section>}
         </div>
       </section>
     </div>
