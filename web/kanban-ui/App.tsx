@@ -17,7 +17,7 @@ import { FocusNotes } from './FocusNotes'
 import { FocusSearch } from './FocusSearch.ts'
 import { Markdown } from './MarkdownView'
 import { canvasImagesIn, toggleTaskLine } from './markdown'
-import { KANBAN_MOUNT, NOTES_BASE, cardIdFromHash } from './mount.ts'
+import { APP_MOUNT, BOARD_MOUNT, KANBAN_MOUNT, NOTES_BASE, PROJECT_PATH, cardIdFromHash } from './mount.ts'
 import { canFavoriteBoard, boardFocusCandidate, boardLabel, organizeBoards, selectedFocusCard } from './boardOrganization.ts'
 import { applyFavoriteMutation, boardSummaryFromData, shouldLeaveAfterSettingsSave } from './boardUpdates.ts'
 import {
@@ -47,7 +47,7 @@ import './styles.css'
 import './cards.css'
 import './CardEditor.css'
 import { StrandViews, type BoardSlot } from './StrandWorkspace'
-import { strandRoute, type StrandRoute } from './strandViews.ts'
+import { strandPath, strandRoute, type StrandRoute } from './strandViews.ts'
 import { useStrandNavigation } from './useStrandNavigation'
 
 interface Session { user: string; csrf: string }
@@ -114,6 +114,7 @@ type HistoryMode = 'push' | 'replace' | 'none'
 export function App({ navigate = (path) => window.location.assign(path) }: { navigate?: Navigate } = {}) {
   const [session, setSession] = useState<Session | null>()
   const [boards, setBoards] = useState<BoardSummary[]>([])
+  const [opening, setOpening] = useState(true)
   const [focusMode, setFocusMode] = useState(() => boardNameFromPath(window.location.pathname) === 'focus')
   const focusModeRef = useRef(focusMode)
   const [focusBoards, setFocusBoards] = useState<BoardData[]>([])
@@ -163,11 +164,17 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       // dispatch UI below is gated on a non-empty catalog and stays hidden;
       // restore this fetch if dispatch ever comes back.
       setAgents(NO_AGENTS)
-      // A transient board-list failure must not read as "logged out":
-      // keep the session and surface it in the error banner instead.
-      void loadBoards(value).catch((err) => setError(err instanceof Error ? err.message : 'Failed to load boards'))
     }).catch(() => setSession(null))
   }, [])
+
+  useEffect(() => {
+    if (!session || !strand.projects) {
+      setOpening(true)
+      return
+    }
+    // A failed board list should surface as an error, never as a sign-out.
+    void loadBoards(true).catch(err => setError(message(err))).finally(() => setOpening(false))
+  }, [session, strand.projects])
 
   useEffect(() => {
     if (!session) return
@@ -216,8 +223,8 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     return () => { ++navigationRequest.current }
   }, [directBoard, session])
 
-  async function loadBoards(currentSession = session) {
-    if (!currentSession) return
+  async function loadBoards(initial = false) {
+    if (!session) return
     const values = await api<BoardSummary[]>(`${API_BASE}/boards`)
     setBoards(values)
     if (strandRoute(window.location)) return
@@ -229,10 +236,20 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       await loadFocusView(values, 'replace')
       return
     }
+    const landing = initial && !requested && !window.location.hash &&
+      [APP_MOUNT, APP_MOUNT + '/', PROJECT_PATH].includes(window.location.pathname)
+    const bound = landing ? activeBoards.find(b => strand.projects?.some(p => strand.bindings.get(p) === b.name)) : undefined
+    if (landing && !bound && strand.projects?.length) {
+      // A project-only installation can have no local boards at all.
+      const project = strand.projects[0]
+      const view = new URLSearchParams(window.location.search).get('view') === 'graph' ? 'graph' : 'board'
+      window.history.replaceState({}, '', strandPath({ project, view, scope: '', bead: '' }))
+      strand.pop()
+      return
+    }
     const matched = Boolean(requested) && values.some((item) => item.name === requested)
-    const name = matched
-      ? (requested as string)
-      : activeBoards.some((item) => item.name === activeBoard) ? activeBoard : activeBoards[0]?.name
+    const fallback = activeBoards.find(b => b.name === activeBoard) || activeBoards[0]
+    const name = matched ? requested! : (bound || fallback)?.name
     // Only honour a label filter that came in on a URL naming a real board.
     if (name) await selectBoard(
       name,
@@ -244,7 +261,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     else {
       setBoard(null)
       setBoardDirectoryOpen(true)
-      window.history.replaceState({}, '', `${KANBAN_MOUNT}/`)
+      window.history.replaceState({}, '', `${APP_MOUNT}/`)
     }
   }
 
@@ -333,7 +350,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       setFocusTask(null)
       setArchiveOpen(false)
       setJobsOpen(false)
-      const path = `${KANBAN_MOUNT}/focus`
+      const path = `${APP_MOUNT}/focus`
       if (historyMode !== 'none' && `${window.location.pathname}${window.location.search}` !== path) {
         window.history[historyMode === 'replace' ? 'replaceState' : 'pushState']({}, '', path)
       }
@@ -514,7 +531,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     try { await mutate(`${API_BASE}/logout`, 'POST') } finally { setSession(null); setBoard(null); setBoards([]) }
   }
 
-  if (session === undefined) return <div className="center-screen"><div className="spinner" aria-label="Loading" /></div>
+  if (session === undefined || (session && opening && !strand.route)) return <div className="center-screen"><div className="spinner" aria-label="Loading" /></div>
   if (session === null) return <Login onLogin={async (value) => {
 	const next = safeNextPath(window.location.search)
 	if (next) {
@@ -522,7 +539,6 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
 	  return
 	}
 	setSession(value)
-	await loadBoards(value)
   }} />
 
   const labelFilteredCards = board
@@ -628,7 +644,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
           favorites: pinned, boardData: board,
           focus: showingFocus ? focusView : undefined,
           onFocus: () => {
-            if (strand.returning) { window.open(KANBAN_MOUNT + '/focus', '_blank', 'noopener'); return }
+            if (strand.returning) { window.open(APP_MOUNT + '/focus', '_blank', 'noopener'); return }
             if (!showingFocus) void loadFocusView().then(ok => { if (ok) strand.pop() })
           },
           board: target && !strand.returning ? (done, selected, inspect) =>
@@ -646,7 +662,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
             </div>
           </>,
         } : undefined}
-        returnLabel={strand.returning ? 'Return to card' : unified ? '' : 'Kanban'} onReturn={() => {
+        returnLabel={strand.returning ? 'Return to card' : unified ? '' : 'Boards'} onReturn={() => {
           if (!strand.back() || (!board && !focusMode)) void loadBoards().catch(error => setError(message(error)))
         }} />
     </Activity>}
@@ -654,7 +670,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     <div className={unified ? 'strand-dialogs' : 'app-shell'}>
       {!unified && <>
       <header className="topbar">
-        <div className="brand"><span className="brand-mark">A</span><span>Amythest Kanban</span></div>
+        <div className="brand"><span className="brand-mark">A</span><span>Strand</span></div>
         <BoardSelector
           activeBoard={focusMode ? '' : activeBoard}
           boards={boards}
@@ -706,7 +722,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
           else {
             setBoard(null)
             setBoardDirectoryOpen(true)
-            window.history.replaceState({}, '', `${KANBAN_MOUNT}/`)
+            window.history.replaceState({}, '', `${APP_MOUNT}/`)
           }
           return true
         }}
@@ -1046,7 +1062,7 @@ function NewBoardDialog({ canPin, onClose, onCreate }: { canPin: boolean; onClos
   const [error, setError] = useState('')
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="modal compact-modal board-form-modal" role="dialog" aria-modal="true" aria-labelledby="new-board-title">
-      <header><div><p className="eyebrow">Note-backed Kanban</p><h2 id="new-board-title">Create new board</h2></div><button className="icon-button" onClick={onClose} aria-label="Close" type="button">×</button></header>
+      <header><div><p className="eyebrow">Strand</p><h2 id="new-board-title">Create new board</h2></div><button className="icon-button" onClick={onClose} aria-label="Close" type="button">×</button></header>
       <form onSubmit={async (event) => {
         event.preventDefault()
         if (name.trim() === 'focus') { setError('“focus” is reserved for the global Focus view.'); return }
@@ -1220,7 +1236,7 @@ function Login({ onLogin }: { onLogin: (session: Session) => Promise<void> }) {
       <form className="login-card" onSubmit={submit}>
         <span className="brand-mark large">A</span>
         <p className="eyebrow">Private workspace</p>
-        <h1>Amythest Kanban</h1>
+        <h1>Strand</h1>
         <p className="muted">Sign in to manage the note-backed boards.</p>
         {error && <div className="form-error" role="alert">{error}</div>}
         <label>Username<input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
@@ -1649,11 +1665,12 @@ function formatBytes(size: number) {
 const BOARD_SUFFIX = /^\/([a-z0-9-]+)(?:\/(.*))?$/
 
 function boardSuffix(pathname: string): RegExpMatchArray | null {
-  if (!pathname.startsWith(`${KANBAN_MOUNT}/`)) return null
-  return pathname.slice(KANBAN_MOUNT.length).match(BOARD_SUFFIX)
+  if (!pathname.startsWith(`${BOARD_MOUNT}/`)) return null
+  return pathname.slice(BOARD_MOUNT.length).match(BOARD_SUFFIX)
 }
 
 export function boardNameFromPath(pathname: string): string | null {
+  if (pathname === APP_MOUNT + '/focus') return 'focus'
   const match = boardSuffix(pathname)
   return match ? match[1] : null
 }
@@ -1675,7 +1692,7 @@ export function labelsFromPath(pathname: string): string[] {
 
 export function boardPath(name: string, labels: string[] = []): string {
   const segments = [encodeURIComponent(name), ...labels.map((label) => encodeURIComponent(label))]
-  return `${KANBAN_MOUNT}/${segments.join('/')}`
+  return `${BOARD_MOUNT}/${segments.join('/')}`
 }
 
 export function safeNextPath(search: string): string | null {

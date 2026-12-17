@@ -128,6 +128,20 @@ func (s *Server) mountKanban() error {
 	// board list (and re-renders when it changes — see Engine.RenderSalt).
 	s.engine.SetBoards(s.boardNames)
 	s.mux.Handle("/kanban/", http.StripPrefix("/kanban", handler))
+	// Strand has its own page shell. Serve only its UI routes here, keeping
+	// the existing authenticated API, assets and old bookmarks on /kanban.
+	// Other paths under strand/ can still identify notes in the vault.
+	strandPage := func(w http.ResponseWriter, r *http.Request) {
+		page := r.Clone(r.Context())
+		page.URL.Path, page.URL.RawPath = "/", ""
+		if page.Header.Get("X-Forwarded-Prefix") == "" {
+			page.Header.Set("X-Forwarded-Prefix", s.base())
+		}
+		handler.ServeHTTP(w, page)
+	}
+	for _, route := range []string{"GET /strand", "GET /strand/{$}", "GET /strand/boards/", "GET /strand/focus"} {
+		s.mux.HandleFunc(route, strandPage)
+	}
 	if strandBoards != "" {
 		slog.Info("kanban enabled", "storage", "strand")
 	} else {

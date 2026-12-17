@@ -1,15 +1,16 @@
 import type { Card, Comment, Priority, Status } from './BoardView'
-import { KANBAN_MOUNT } from './mount.ts'
+import { KANBAN_MOUNT, PROJECT_PATH } from './mount.ts'
 
 export type StrandRoute = { project: string; view: 'board' | 'graph'; scope: string; bead: string; source?: string }
 export const strandAPI = KANBAN_MOUNT + '/api/strand'
-const path = KANBAN_MOUNT + '/_strand'
 
 export function strandRoute(location: Pick<Location, 'pathname' | 'search'>): StrandRoute | null {
-  if (location.pathname !== path) return null
+  if (location.pathname !== PROJECT_PATH && location.pathname + '/' !== PROJECT_PATH) return null
   const params = new URLSearchParams(location.search)
+  const project = params.get('project')
+  if (!project) return null
   return {
-    project: params.get('project') || '', view: params.get('view') === 'graph' ? 'graph' : 'board',
+    project, view: params.get('view') === 'graph' ? 'graph' : 'board',
     ...(params.get('source') ? { source: params.get('source')! } : {}),
     scope: params.get('scope') || '', bead: params.get('bead') || '',
   }
@@ -20,7 +21,7 @@ export function strandPath({ project, view, scope, bead, source }: StrandRoute):
   if (source) params.set('source', source)
   if (scope) params.set('scope', scope)
   if (bead) params.set('bead', bead)
-  return path + '?' + params
+  return PROJECT_PATH + '?' + params
 }
 
 export type Dependency = { type: string; depends_on_id: string }

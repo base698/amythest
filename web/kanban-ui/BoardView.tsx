@@ -91,7 +91,7 @@ export function BoardView({ cards, focusCardId, onMove, onOpen, onBlockedChange,
   }
 
   return (
-    <div className="board" aria-label="Kanban board">
+    <div className="board" aria-label="Strand board">
       {lanes.map(({ status, label }) => {
         const locked = readOnly || status === 'done'
         const matching = cards.filter((card) => card.status === status)

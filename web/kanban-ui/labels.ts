@@ -1,4 +1,4 @@
-import { KANBAN_MOUNT } from './mount.ts'
+import { BOARD_MOUNT } from './mount.ts'
 
 export type FilterMode = 'or' | 'and'
 
@@ -71,7 +71,7 @@ export function boardFilterURL(
   if (mode === 'and') params.set('mode', 'and')
   for (const label of excluded) params.append('exclude', label)
   const query = params.toString()
-  return `${KANBAN_MOUNT}/${segments.join('/')}${query ? `?${query}` : ''}`
+  return `${BOARD_MOUNT}/${segments.join('/')}${query ? `?${query}` : ''}`
 }
 
 function normalizeLabel(value: string): string {

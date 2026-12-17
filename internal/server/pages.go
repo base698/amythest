@@ -61,7 +61,7 @@ type pageData struct {
 	Tree        *treeNode
 	Slug        string
 	Backlinks   []noteLink
-	HasKanban   bool
+	HasStrand   bool
 	HasAccess   bool
 	Themes      []string
 }
@@ -317,7 +317,7 @@ func (s *Server) renderPage(w http.ResponseWriter, data pageData) {
 }
 
 func (s *Server) renderPageStatus(w http.ResponseWriter, status int, data pageData) {
-	data.HasKanban = s.kanban != nil
+	data.HasStrand = s.kanban != nil
 	data.Themes = s.themeNames()
 	var buf bytes.Buffer
 	if err := s.tmpl.ExecuteTemplate(&buf, "base.html", data); err != nil {

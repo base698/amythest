@@ -30,10 +30,11 @@ single binary; the terminal and Strand clients are separate executables.
   tag — which covers kanban `done.md` boards) are excluded by default; the
   modal's "Include archived" checkbox or `GET /api/search?include_archived=1`
   brings them back, each result flagged with its archived provenance.
-- **Kanban built in.** By default, boards are human-readable Markdown files
-  inside the vault, managed by a locked, journaled store with an API and a
-  React UI at `/kanban`. Create and organize boards, archive cards and use
-  `/kanban/focus` to see work across boards. An **opt-in**, separately migrated
+- **Strand boards.** Open **Strand** in Notes at `/strand/` to organize boards,
+  archive cards and use **Focus** at `/strand/focus` to see work across boards.
+  Existing `/kanban/` links and API clients still work. By default, boards are
+  human-readable Markdown files inside the vault, managed by a locked,
+  journaled store. An **opt-in**, separately migrated
   [managed Beads backend](docs/strand-boardstore.md) can serve existing board
   clients from one store; it does not switch on merely by building Amythest.
 - **Strand** ([overview](docs/strand.md), [Board and Graph](docs/strand-views.md)):

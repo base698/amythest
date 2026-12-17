@@ -7,7 +7,7 @@ import { StrandDecisions } from './StrandDecisions'
 import { StrandEdits, type StrandEditsProps } from './StrandEdits.tsx'
 import { Markdown } from './MarkdownView'
 import { StrandHistoryInspector } from './StrandHistoryInspector'
-import { KANBAN_MOUNT, NOTES_BASE } from './mount.ts'
+import { BOARD_MOUNT, NOTES_BASE } from './mount.ts'
 import { StrandNotesInspector } from '../src/strandNotesInspector'
 import { ArtifactArea, ArtifactJump, useStrandArtifacts } from './StrandArtifacts'
 import { beadSources } from './strandArtifactSources.ts'
@@ -140,7 +140,7 @@ export function StrandInspector({ pairing, node, hierarchy, draft, hidden, sourc
       <ArtifactArea catalog={artifacts} />
       {node.card && <section className="strand-card-comments">
         {node.column !== 'done' && <a target="_blank" rel="noopener noreferrer"
-          href={`${KANBAN_MOUNT}/${encodeURIComponent(node.card.board)}#card-${encodeURIComponent(node.card.id)}`}>
+          href={`${BOARD_MOUNT}/${encodeURIComponent(node.card.board)}#card-${encodeURIComponent(node.card.id)}`}>
           Edit card ↗
         </a>}
         <h3>Comments · {card.comments?.length || 0}</h3>

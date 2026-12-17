@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { KANBAN_MOUNT } from './mount.ts'
+import { APP_MOUNT } from './mount.ts'
 import { strandAPI, strandPath, strandRoute, type StrandRoute } from './strandViews.ts'
 
 type Link = { project: string; bead: string }
@@ -34,16 +34,16 @@ export function useStrandNavigation(signedIn: boolean, card: string) {
       return
     }
     const controller = new AbortController()
-    fetch(strandAPI + '?bindings', { signal: controller.signal, cache: 'no-store' })
-      .then(r => r.ok ? r.json() : {})
-      .then(data => {
-        if (!controller.signal.aborted && data && typeof data === 'object' && !Array.isArray(data))
-          setBindings(new Map(Object.entries(data as Record<string, string>).filter(([, id]) => typeof id === 'string')))
-      }).catch(() => {})
-    fetch(strandAPI, { signal: controller.signal, cache: 'no-store' })
-      .then(r => r.ok ? r.json() : [])
-      .then(data => { if (!controller.signal.aborted) setProjects(Array.isArray(data) ? data : []) })
-      .catch(() => { if (!controller.signal.aborted) setProjects([]) })
+    // Choose a landing project only after both lists arrive. Otherwise a
+    // fast project list can open a snapshot ahead of the user's favorites.
+    const read = (url: string) => fetch(url, { signal: controller.signal, cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null).catch(() => null)
+    void Promise.all([read(strandAPI + '?bindings'), read(strandAPI)]).then(([data, names]) => {
+      if (controller.signal.aborted) return
+      const boards = data && typeof data === 'object' && !Array.isArray(data) ? data : {}
+      setBindings(new Map(Object.entries(boards as Record<string, string>).filter(([, id]) => typeof id === 'string')))
+      setProjects(Array.isArray(names) ? names : [])
+    })
     return () => controller.abort()
   }, [signedIn])
 
@@ -74,7 +74,7 @@ export function useStrandNavigation(signedIn: boolean, card: string) {
     window.history.pushState({}, '', path)
   }
   function back() {
-    window.history.pushState({}, '', origin.current || KANBAN_MOUNT + '/')
+    window.history.pushState({}, '', origin.current || APP_MOUNT + '/')
     setReturning(false)
     setRoute(strandRoute(window.location))
     return !!origin.current

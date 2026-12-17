@@ -229,7 +229,7 @@ function VerifiedCanvas({ subject, epoch, title, ids, csrf, dirty }: VerifiedPro
               <Copy value={'amy canvas pane ' + item.id} label="Copy Herdr command" />
             </div>
             {!item.attached && <div className="strand-canvas-actions">
-              <small>From the linked Kanban card</small>
+              <small>From the linked card</small>
               {canEdit && <button className="quiet" type="button" disabled={disabled || dirty}
                 onClick={() => save({ action: 'link', id: item.id, rev: item.rev })}>Attach to bead</button>}
             </div>}

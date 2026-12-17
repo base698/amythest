@@ -1,20 +1,20 @@
-// The kanban SPA can be served at /kanban directly or behind a reverse proxy
-// under a deeper public prefix such as /notes/kanban. Everything URL-shaped —
-// API calls, board paths, history pushes, the Notes link — derives from the
-// mount detected in the page location so links never escape the prefix.
-const MOUNT_PATTERN = /^(.*?\/kanban)(?:\/|$)/
-
-export function kanbanMountFromPathname(pathname: string): string {
-  const match = pathname.match(MOUNT_PATTERN)
-  return match ? match[1] : '/kanban'
+// Browser routes and the API share the Notes prefix. Old bookmarks keep
+// their original history and still use the same session and API.
+export function strandMounts(pathname: string) {
+  const match = pathname.match(/^(.*?\/)(strand|kanban)(?:\/|$)/)
+  const notes = match?.[1] || '/'
+  const api = notes + 'kanban'
+  const clean = match?.[2] === 'strand'
+  const app = clean ? notes + 'strand' : api
+  return { notes, api, app, boards: clean ? app + '/boards' : app, project: clean ? app + '/' : api + '/_strand' }
 }
 
-export const KANBAN_MOUNT =
-  typeof window === 'undefined' ? '/kanban' : kanbanMountFromPathname(window.location.pathname)
+export function kanbanMountFromPathname(pathname: string): string {
+  return strandMounts(pathname).api
+}
 
-// The notes site sits one level above the kanban mount: '/' when the SPA is
-// at /kanban, '/notes/' when it is at /notes/kanban.
-export const NOTES_BASE = KANBAN_MOUNT.slice(0, KANBAN_MOUNT.length - 'kanban'.length)
+export const { notes: NOTES_BASE, api: KANBAN_MOUNT, app: APP_MOUNT, boards: BOARD_MOUNT, project: PROJECT_PATH } =
+  strandMounts(typeof window === 'undefined' ? '/kanban' : window.location.pathname)
 
 // cardIdFromHash reads the "#card-<id>" fragment carried by the reference link
 // a task move writes into the source note, so the board can open that card.

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/base698/amythest/internal/config"
 	"github.com/base698/amythest/internal/tasks"
@@ -177,5 +178,63 @@ func TestBuildTreeGroupsDailyNotesByMonth(t *testing.T) {
 	aug := dailyNode.Children[1]
 	if !aug.IsDir || len(aug.Children) != 10 || aug.Children[0].Name != "2026-08-10" {
 		t.Fatalf("august = %+v first=%v", len(aug.Children), aug.Children[0].Name)
+	}
+}
+
+func TestNotesStrandNavigation(t *testing.T) {
+	for _, name := range []string{"KANBAN_USERNAME", "KANBAN_PASSWORD", "KANBAN_SESSION_SECRET", "AMYTHEST_USERNAME", "AMYTHEST_PASSWORD", "AMYTHEST_SESSION_SECRET", "AMYTHEST_STRAND_VIEWS", "AMYTHEST_STRAND_BOARDS"} {
+		t.Setenv(name, "")
+	}
+	for _, base := range []string{"/", "/notes/"} {
+		t.Run(base, func(t *testing.T) {
+			t.Setenv("AMYTHEST_USERNAME", "owner")
+			t.Setenv("AMYTHEST_PASSWORD", "test password")
+			t.Setenv("AMYTHEST_SESSION_SECRET", "01234567890123456789012345678901")
+			s := hardenedServer(t, func(c *config.Config) {
+				c.BaseURL = base
+				c.AuthMode = "private"
+				c.AuthPublicURL = "https://example.test" + base
+			})
+			token, _, err := s.kanbanAuth.NewSession(time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			get := func(path string) string {
+				t.Helper()
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req.AddCookie(&http.Cookie{Name: kanbanSessionCookie, Value: token})
+				w := httptest.NewRecorder()
+				s.ServeHTTP(w, req)
+				if w.Code != 200 {
+					t.Fatalf("%s: status %d", path, w.Code)
+				}
+				return w.Body.String()
+			}
+			note := get("/Note")
+			want := `<a data-no-spa href="` + base + `strand/">Strand</a>`
+			if strings.Count(note, want) != 1 || strings.Contains(note, ">Kanban</a>") {
+				t.Fatalf("expected a single link to %s", want)
+			}
+			for _, path := range []string{"/strand", "/strand/", "/strand/?project=Demo&view=graph", "/strand/boards/demo/task", "/strand/focus"} {
+				body := get(path)
+				if !strings.Contains(body, "<title>Strand — Amythest</title>") || !strings.Contains(body, `src="`+base+`kanban/main.js"`) {
+					t.Errorf("missing Strand shell or wrong bundle path at %s", path)
+				}
+			}
+			if !strings.Contains(get("/kanban/demo"), "<title>Strand — Amythest</title>") {
+				t.Error("legacy board bookmark lost")
+			}
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/strand/", nil))
+			if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), base+"login?") {
+				t.Errorf("missing private login redirect, got %d", w.Code)
+			}
+		})
+	}
+	s := hardenedServer(t, nil)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/Note", nil))
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), ">Strand</a>") || strings.Contains(w.Body.String(), ">Kanban</a>") {
+		t.Error("wrong navigation while boards are disabled")
 	}
 }

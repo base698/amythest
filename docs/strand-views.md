@@ -1,5 +1,10 @@
 # Strand in Amythest
 
+Open **Strand** in the Notes sidebar. The `/strand/` page opens the first
+active board linked to a project, with favorites first. If only standalone
+projects are configured it opens the first project. Without project views
+it opens the board workspace. Existing `/kanban/` bookmarks still work.
+
 On a configured board, use **Board**, **Graph** or **Focus**. Existing
 board and card links open the same workspace. The star by the project picker
 updates the board's saved favorite. The picker lists starred boards first.
@@ -19,13 +24,13 @@ Choose **Outputs** for the file list. Select a task to inspect its links.
 back through its ancestors to all roots. A filter can hide the selected bead
 without closing its inspector. **Reveal selected bead** removes the filter.
 Copy the address bar to link to a view, for example
-`/notes/kanban/_strand?project=desktop&view=graph&scope=wg-root&bead=wg-one`.
-The mount prefix follows Kanban. The project key and full issue ID are stable
+`/notes/strand/?project=desktop&view=graph&scope=wg-root&bead=wg-one`.
+The mount prefix follows Notes. The project key and full issue ID are stable
 across title and parent changes. Scope is optional. A missing or moved item
 can be located from All roots. Browser history tracks view, scope, and selection.
 Draft text and search terms stay out of the URL.
 
-On a uniquely linked Kanban card, **Graph** opens its bead. **Return to card**
+On a uniquely linked board card, **Graph** opens its bead. **Return to card**
 resumes the same editor, including unsaved text, comments and Canvas input.
 The card keeps its normal permissions. Strand's own Canvas tab shows explicit
 local drawing links in the issue text. An issue ID alone cannot claim a card's
@@ -202,7 +207,7 @@ The board reads active cards and the complete Done archive in one locked read.
 Card order, blocked flags, comments, dates and authors come from the source
 files. The **Done** column includes archived cards. The inspector shows their
 archive date and discussion. **Open original card** opens an active card in
-Kanban for edits. Use **Archive** on the original board for search and restore.
+Board for edits. Use **Archive** on the original board for search and restore.
 The preview does not enroll the board in a Beads project or change its storage.
 
 For optional links in both directions, set `AMYTHEST_STRAND_LINKS` to the
