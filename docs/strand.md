@@ -3,6 +3,9 @@
 Use Strand to inspect a local Beads project or an explicit export. The
 queries below leave issues, sessions and approvals unchanged.
 
+See the [command guide](strand-commands.md) to choose between `amy`,
+`st`, `strand-herdr` and the board client.
+
 ## Boards and their Strands
 
 Open a project in Herdr to enter its linked Strand when there is a single

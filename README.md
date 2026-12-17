@@ -66,7 +66,9 @@ do, at a fraction of the memory.
 For one application login, persistent 90-day browser sessions, and individually
 revocable agent/collector credentials, see [Authentication](docs/authentication.md).
 
-For herdr, Hermes and opt-in Codex lifecycle reporting, see [Amythest Collector](docs/collector.md).
+For Herdr, Hermes and opt-in Codex lifecycle reporting, see [Amythest Collector](docs/collector.md).
+For the board, graph, session and migration commands, see the
+[Strand command guide](docs/strand-commands.md).
 
 ## Quick start
 
@@ -98,13 +100,17 @@ scripts/setup-mac.sh --remote https://host/notes   # use an existing server inst
 scripts/setup-mac.sh --dry-run              # see what it would do
 ```
 
-Builds and installs `~/bin/amythest` and `~/bin/amy`; writes
-`~/.config/amythest/{amythest.yaml,env,cli.yaml}` only if missing (private
-login on loopback with a generated password, Work enabled); runs the server as
-the `dev.amythest.server` launchd agent (log: `~/Library/Logs/amythest.log`);
-installs the Herdr App shortcuts and Claude lifecycle integration; then
-registers the Work collector (browser approval) and installs its service.
-Re-running refreshes binaries and services and keeps config and secrets.
+The default build installs `~/bin/amythest`, `~/bin/amy` and `~/bin/strand`.
+Remote mode skips the local server. The Herdr setup includes the Strand
+mod and adds `~/bin/st` if that name is free.
+
+The script creates missing files in `~/.config/amythest/{amythest.yaml,env,cli.yaml}`.
+The default local server uses a private login on loopback with a generated
+password and Work enabled. The `dev.amythest.server` launchd agent writes
+logs to `~/Library/Logs/amythest.log`. Setup installs Herdr App shortcuts
+and the Claude lifecycle integration, then registers the Work collector
+with browser approval and installs its service. Re-running refreshes
+binaries and services and keeps config and secrets.
 
 ### Running as a managed service
 

@@ -150,11 +150,14 @@ write retries it. Only use these commands for plain local work where the OS
 user already has authority. Keep untrusted clients behind the
 [access and review checks](strand-access.md).
 
-## Amy command boundary
+## Choosing between amy and st
 
-Reserve `amy strand …` as the single future forwarding namespace. Pass its
-arguments, stdio and exit status through unchanged, before loading Amy server
-configuration. Require the same explicit source. Keep `amy tasks`, `amy add`,
-`amy board`, `amy herdr`, the interactive views, authentication and other
-existing commands on their current interfaces. This change leaves `amy`
-untouched. Invoke `st` or `strand` directly today.
+`amy strand` reads the viewer configured in `~/.config/amythest/cli.yaml`.
+With the Amythest viewer it uses the signed-in server account.
+`amy workspace strand` reads the private workspace selection.
+Both are read-only. Neither forwards arbitrary arguments to `st`.
+
+For a local database or export, run `st` or `strand` with an explicit
+source. These commands use a separate [remote configuration](strand-push.md)
+for optional field sync. See the [command guide](strand-commands.md) for the
+Herdr session commands and the two different queues.
