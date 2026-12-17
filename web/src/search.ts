@@ -185,10 +185,7 @@ function renderCommands(l: HTMLElement) {
     const excerpt = document.createElement("div")
     excerpt.className = "result-excerpt"
     excerpt.textContent = c.description
-    const source = document.createElement("div")
-    source.className = "result-excerpt"
-    source.textContent = [r.kind, r.date].filter(Boolean).join(" · ")
-    a.append(title, source, excerpt)
+    a.append(title, excerpt)
     li.append(a)
     li.addEventListener("mouseenter", () => {
       if (selected !== i) {

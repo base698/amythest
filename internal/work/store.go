@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -27,6 +28,7 @@ type Config struct {
 type Store struct {
 	mediaMu sync.Mutex
 	db      *sql.DB
+	ro      *sql.DB
 	cfg     Config
 	now     func() time.Time
 }
@@ -83,7 +85,7 @@ func Open(cfg Config) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	fail := func(err error) (*Store, error) { db.Close(); return nil, err }
-	if _, e = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`); e != nil {
+	if _, e = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-8000;`); e != nil {
 		return fail(e)
 	}
 	var version int
@@ -121,9 +123,53 @@ func Open(cfg Config) (*Store, error) {
 			return fail(e)
 		}
 	}
-	return &Store{db: db, cfg: cfg, now: time.Now}, nil
+	if _, e = db.Exec(perfIndexes); e != nil {
+		return fail(e)
+	}
+	abs, absErr := filepath.Abs(cfg.DB)
+	if absErr != nil {
+		abs = cfg.DB
+	}
+	roURI := (&url.URL{
+		Scheme:   "file",
+		Path:     filepath.ToSlash(abs),
+		RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-8000)",
+	}).String()
+	ro, e := sql.Open("sqlite", roURI)
+	if e != nil {
+		return fail(e)
+	}
+	ro.SetMaxOpenConns(4)
+	ro.SetMaxIdleConns(4)
+	return &Store{db: db, ro: ro, cfg: cfg, now: time.Now}, nil
 }
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	var rerr error
+	if s.ro != nil {
+		rerr = s.ro.Close()
+	}
+	werr := s.db.Close()
+	if werr != nil {
+		return werr
+	}
+	return rerr
+}
+func (s *Store) readDB() *sql.DB {
+	if s.ro != nil {
+		return s.ro
+	}
+	return s.db
+}
+
+const perfIndexes = `
+CREATE INDEX IF NOT EXISTS idx_documents_run ON documents(run_id, kind);
+CREATE INDEX IF NOT EXISTS idx_links_run ON links(run_id);
+CREATE INDEX IF NOT EXISTS idx_links_card ON links(card_id);
+CREATE INDEX IF NOT EXISTS idx_artifacts_media ON artifacts(media_hash);
+CREATE INDEX IF NOT EXISTS idx_artifacts_kind_ref ON artifacts(kind, ref);
+CREATE INDEX IF NOT EXISTS idx_slots_session ON slots(session_id);
+CREATE INDEX IF NOT EXISTS idx_runs_project_started ON runs(project, started);
+`
 
 const schema = `
 CREATE TABLE machines(collector TEXT PRIMARY KEY,name TEXT NOT NULL,last_contact TEXT NOT NULL,syncing INTEGER NOT NULL DEFAULT 1);

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"runtime"
+	"runtime/metrics"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,8 +39,17 @@ type serverMetrics struct {
 	requests         sync.Map // requestKey -> *requestMetric
 }
 
+func normalizeMetricMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	default:
+		return "OTHER"
+	}
+}
+
 func (m *serverMetrics) observeRequest(method string, status int, elapsed time.Duration) {
-	key := requestKey{method: method, status: status}
+	key := requestKey{method: normalizeMetricMethod(method), status: status}
 	value, _ := m.requests.LoadOrStore(key, &requestMetric{})
 	metric := value.(*requestMetric)
 	metric.count.Add(1)
@@ -113,8 +123,13 @@ func (w *metricsResponseWriter) Unwrap() http.ResponseWriter {
 func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 
-	var mem runtime.MemStats
-	runtime.ReadMemStats(&mem)
+	// Read live heap usage via runtime/metrics (no STW pause unlike ReadMemStats).
+	sample := [1]metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(sample[:])
+	var heapAlloc uint64
+	if sample[0].Value.Kind() == metrics.KindUint64 {
+		heapAlloc = sample[0].Value.Uint64()
+	}
 	v := s.vault.Load()
 	notes, assets := 0, 0
 	if v != nil {
@@ -139,7 +154,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(w, "amythest_go_goroutines %d\n", runtime.NumGoroutine())
 	fmt.Fprintln(w, "# HELP amythest_go_heap_alloc_bytes Currently allocated heap bytes.")
 	fmt.Fprintln(w, "# TYPE amythest_go_heap_alloc_bytes gauge")
-	fmt.Fprintf(w, "amythest_go_heap_alloc_bytes %d\n", mem.HeapAlloc)
+	fmt.Fprintf(w, "amythest_go_heap_alloc_bytes %d\n", heapAlloc)
 	fmt.Fprintln(w, "# HELP amythest_rescans_total Total vault rescans.")
 	fmt.Fprintln(w, "# TYPE amythest_rescans_total counter")
 	fmt.Fprintf(w, "amythest_rescans_total %d\n", s.metrics.rescansTotal.Load())

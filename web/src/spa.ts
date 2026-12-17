@@ -39,9 +39,17 @@ export function setupSPA(onNav: () => void) {
   })
 }
 
+let navController: AbortController | null = null
+let navGeneration = 0
+
 async function go(url: URL, push: boolean, onNav: () => void, keepScroll = false) {
+  navController?.abort()
+  const controller = new AbortController()
+  navController = controller
+  const generation = ++navGeneration
   try {
-    const res = await fetch(url.pathname + url.search)
+    const res = await fetch(url.pathname + url.search, { signal: controller.signal })
+    if (generation !== navGeneration) return
     if (res.redirected) {
       location.href = res.url
       return
@@ -51,6 +59,7 @@ async function go(url: URL, push: boolean, onNav: () => void, keepScroll = false
       return
     }
     const html = await res.text()
+    if (generation !== navGeneration) return
     const next = new DOMParser().parseFromString(html, "text/html")
     if (push) history.pushState({}, "", url.href)
     document.title = next.title
@@ -63,6 +72,7 @@ async function go(url: URL, push: boolean, onNav: () => void, keepScroll = false
     // attributes untouched, so dark mode and the active theme survive
     // without hand-carrying them onto the fetched document.
     await morph(document.body, next.body)
+    if (generation !== navGeneration) return
     if (!keepScroll) {
       if (url.hash) {
         // Not querySelector: heading ids can start with a digit ("2026-plan"),
@@ -73,7 +83,9 @@ async function go(url: URL, push: boolean, onNav: () => void, keepScroll = false
       }
     }
     onNav()
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") return
+    if (generation !== navGeneration) return
     location.href = url.href
   }
 }

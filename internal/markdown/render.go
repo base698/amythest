@@ -58,6 +58,12 @@ func (e *Engine) resolve(v *vault.Vault, n *vault.Note, doc ast.Node, source []b
 	// kanban store's lock/journal machinery, not the task toggle endpoint.
 	editable := !strings.HasPrefix(n.Path, "kanban/")
 	e.canvasEmbeds(doc, source)
+	var (
+		boardsLoaded bool
+		boards       []string
+		lineOff      int
+		lineNum      = 1
+	)
 	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -79,7 +85,7 @@ func (e *Engine) resolve(v *vault.Vault, n *vault.Note, doc ast.Node, source []b
 			e.resolveWikilink(v, t, res, depth, visited)
 		case *east.TaskCheckBox:
 			if editable {
-				if line, ok := checkboxLine(t, source); ok {
+				if line, lineText, ok := checkboxLineCursor(t, source, &lineOff, &lineNum); ok {
 					t.SetAttributeString("slug", n.Slug)
 					t.SetAttributeString("line", line)
 					t.SetAttributeString("version", n.Hash)
@@ -87,9 +93,13 @@ func (e *Engine) resolve(v *vault.Vault, n *vault.Note, doc ast.Node, source []b
 					// /tasks rows; transcluded tasks keep just the toggle.
 					if depth == 0 {
 						t.SetAttributeString("task-anchor", fmt.Sprintf("task-line-%d", line))
-						if task, tok := tasks.ParseLine(sourceLine(source, line), n.Slug, n.Path, line, n.Hash); tok {
+						if task, tok := tasks.ParseLine(lineText, n.Slug, n.Path, line, n.Hash); tok {
 							if parent := t.Parent(); parent != nil {
-								actions := ast.NewString([]byte(" " + tasks.RenderInlineActions(task, e.boardNames())))
+								if !boardsLoaded {
+									boards = e.boardNames()
+									boardsLoaded = true
+								}
+								actions := ast.NewString([]byte(" " + tasks.RenderInlineActions(task, boards)))
 								actions.SetCode(true)
 								parent.AppendChild(parent, actions)
 							}
@@ -102,35 +112,30 @@ func (e *Engine) resolve(v *vault.Vault, n *vault.Note, doc ast.Node, source []b
 	})
 }
 
-// sourceLine returns the 1-based line from source, without its newline.
-func sourceLine(source []byte, lineNo int) string {
-	start := 0
-	for current := 1; current < lineNo; current++ {
-		i := bytes.IndexByte(source[start:], '\n')
-		if i < 0 {
-			return ""
-		}
-		start += i + 1
-	}
-	rest := source[start:]
-	if i := bytes.IndexByte(rest, '\n'); i >= 0 {
-		rest = rest[:i]
-	}
-	return string(rest)
-}
-
-// checkboxLine locates a checkbox's 1-based body line via its parent
-// block's first source segment.
-func checkboxLine(cb *east.TaskCheckBox, source []byte) (int, bool) {
+// checkboxLineCursor locates a checkbox's 1-based body line and line text in
+// amortized O(1) time by advancing a monotonic byte/line cursor across source.
+func checkboxLineCursor(cb *east.TaskCheckBox, source []byte, off, lineNo *int) (int, string, bool) {
 	parent := cb.Parent()
 	if parent == nil || parent.Lines().Len() == 0 {
-		return 0, false
+		return 0, "", false
 	}
 	start := parent.Lines().At(0).Start
 	if start > len(source) {
-		return 0, false
+		return 0, "", false
 	}
-	return bytes.Count(source[:start], []byte("\n")) + 1, true
+	if start < *off {
+		*off = 0
+		*lineNo = 1
+	}
+	*lineNo += bytes.Count(source[*off:start], []byte{'\n'})
+	*off = start
+
+	lineStart := bytes.LastIndexByte(source[:start], '\n') + 1
+	rest := source[lineStart:]
+	if i := bytes.IndexByte(rest, '\n'); i >= 0 {
+		rest = rest[:i]
+	}
+	return *lineNo, string(rest), true
 }
 
 func (e *Engine) resolveWikilink(v *vault.Vault, wl *obsidian.Wikilink, res *Result, depth int, visited map[string]bool) {

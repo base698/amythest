@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"html/template"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/base698/amythest/internal/bases"
@@ -60,9 +59,11 @@ func (d *DB) Backlinks(slug string) ([]NoteRef, error) {
 
 // TagNotes returns notes carrying a tag (or any nested tag under it).
 func (d *DB) TagNotes(tag string) ([]NoteRef, error) {
+	// '/' is ASCII 47 and '0' is ASCII 48, so [tag+"/", tag+"0") is an exact
+	// indexable prefix range without LIKE wildcard pitfalls on '_'.
 	return d.refs(`SELECT DISTINCT n.slug, n.title FROM tags t
 		JOIN notes n ON n.slug = t.slug
-		WHERE t.tag = ? OR t.tag LIKE ? ORDER BY n.title`, tag, tag+"/%")
+		WHERE t.tag = ? OR (t.tag >= ? AND t.tag < ?) ORDER BY n.title`, tag, tag+"/", tag+"0")
 }
 
 // Tags returns all tags with their note counts.
@@ -127,6 +128,10 @@ func (d *DB) ContentIndex() (map[string]*ContentEntry, error) {
 		_ = json.Unmarshal([]byte(tagsJSON), &e.Tags)
 		out[slug] = e
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
 	rows.Close()
 
 	lrows, err := d.r.Query(`SELECT from_slug, to_slug FROM links`)
@@ -170,33 +175,6 @@ type SearchResult struct {
 // default result set matches today's behavior.
 func (d *DB) Search(q string, limit int, includeArchived bool) ([]SearchResult, error) {
 	return d.SearchWithOptions(q, SearchOptions{Limit: limit, IncludeArchived: includeArchived})
-}
-
-// buildFTSQuery quotes each term and adds prefix matching to the last one,
-// so typing feels incremental. `#tag` restricts to the tags column.
-func buildFTSQuery(q string) string {
-	fields := strings.Fields(q)
-	if len(fields) == 0 {
-		return ""
-	}
-	var parts []string
-	for i, f := range fields {
-		col := ""
-		if strings.HasPrefix(f, "#") {
-			col = "tags:"
-			f = strings.TrimPrefix(f, "#")
-		}
-		f = strings.ReplaceAll(f, `"`, "")
-		if f == "" {
-			continue
-		}
-		if i == len(fields)-1 {
-			parts = append(parts, col+`"`+f+`"*`)
-		} else {
-			parts = append(parts, col+`"`+f+`"`)
-		}
-	}
-	return strings.Join(parts, " ")
 }
 
 // ---- tasks ----
@@ -419,10 +397,11 @@ func (d *DB) AllRows() ([]*bases.Row, error) {
 		out = append(out, r)
 		index[r.Slug] = r
 	}
-	rows.Close()
 	if err := rows.Err(); err != nil {
+		rows.Close()
 		return nil, err
 	}
+	rows.Close()
 
 	lrows, err := d.r.Query(`SELECT from_slug, to_slug FROM links`)
 	if err != nil {

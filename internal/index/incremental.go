@@ -34,7 +34,12 @@ func (d *DB) IndexNote(v *vault.Vault, e *markdown.Engine, n *vault.Note) error 
 		return err
 	}
 	defer tx.Rollback()
-	if err := upsertNote(tx, v, n, res, noteTasks, fields, items, e.RenderSalt()); err != nil {
+	nw, err := prepareNoteWriter(tx)
+	if err != nil {
+		return err
+	}
+	defer nw.close()
+	if err := nw.upsertNote(v, n, body, res, noteTasks, fields, items, e.RenderSalt()); err != nil {
 		return err
 	}
 	return tx.Commit()

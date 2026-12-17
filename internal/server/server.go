@@ -5,6 +5,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,8 +56,11 @@ type Server struct {
 
 	ready      readiness
 	indexReady atomic.Bool
-	handler    http.Handler    // mux, wrapped by the auth guard when enabled
-	baseCtx    context.Context // lifetime ctx for background workers (JWKS refresh)
+	handler    http.Handler       // mux, wrapped by the auth guard and gzip
+	baseCtx    context.Context    // lifetime ctx for background workers (JWKS refresh, reconciles)
+	baseCancel context.CancelFunc // cancels baseCtx during Close
+	bgWG       sync.WaitGroup     // tracks background reconcile & share plugin goroutines
+	shareSem   chan struct{}       // bounds concurrent share plugin runs
 
 	// Coalescing state for scheduleFullReconcile. reconcileDelay is the quiet
 	// period before a background pass; zero means the default (tests shorten it).
@@ -64,6 +70,11 @@ type Server struct {
 	reconcileDelay   time.Duration
 
 	chromaCSS         []byte
+	chromaETag        string
+	themesCSS         []byte
+	themesETag        string
+	staticETags       sync.Map // rel path -> quoted ETag
+	hasStrandNotes    bool
 	kanban            board.Backend // nil when kanban is not configured
 	strandSyncEnabled bool
 	strandOutputs     func(*http.Request, string, string) []strandArtifactEntry
@@ -121,15 +132,24 @@ func New(cfg config.Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	baseCtx, baseCancel := context.WithCancel(context.Background())
 	s := &Server{
-		cfg:     cfg,
-		baseCtx: context.Background(),
-		tmpl:    tmpl,
-		mux:     http.NewServeMux(),
-		engine:  markdown.New(cfg.BaseURL),
-		db:      db,
-		catalog: catalog,
+		cfg:        cfg,
+		baseCtx:    baseCtx,
+		baseCancel: baseCancel,
+		shareSem:   make(chan struct{}, 4),
+		tmpl:       tmpl,
+		mux:        http.NewServeMux(),
+		engine:     markdown.New(cfg.BaseURL),
+		db:         db,
+		catalog:    catalog,
 	}
+	initOK := false
+	defer func() {
+		if !initOK {
+			_ = s.Close()
+		}
+	}()
 
 	s.share = share.New(cfg.Vault, cfg.SharePlugins)
 	s.presentations, err = presentation.New(filepath.Join(cfg.DataDir, "presentations"), cfg.BaseURL)
@@ -171,16 +191,29 @@ func New(cfg config.Config) (*Server, error) {
 
 	s.chromaCSS = []byte(markdown.ChromaCSS("github", "") +
 		markdown.ChromaCSS("github-dark", `[data-theme="dark"]`))
+	s.chromaETag = weakETag(s.chromaCSS)
+	s.themesCSS = []byte(themesCSS(cfg.Themes))
+	s.themesETag = weakETag(s.themesCSS)
 
 	dist, err := fs.Sub(web.FS, "dist")
 	if err != nil {
 		return nil, err
 	}
-	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(dist)))
+	staticFS := http.FileServerFS(dist)
+	s.mux.Handle("GET /static/", http.StripPrefix("/static/", s.staticAssetHandler(dist, staticFS)))
 	s.mux.HandleFunc("GET /gen/themes.css", s.handleThemesCSS)
-	s.mux.HandleFunc("GET /gen/chroma.css", func(w http.ResponseWriter, _ *http.Request) {
+	s.mux.HandleFunc("GET /gen/chroma.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css")
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		if s.cfg.AuthMode == "private" {
+			w.Header().Set("Cache-Control", "private, max-age=3600")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+		}
+		w.Header().Set("ETag", s.chromaETag)
+		if r.Header.Get("If-None-Match") == s.chromaETag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		_, _ = w.Write(s.chromaCSS)
 	})
 	s.mux.HandleFunc("GET /health", s.handleHealthLegacy)
@@ -262,6 +295,11 @@ func New(cfg config.Config) (*Server, error) {
 		slog.Info("mcp disabled: set AMYTHEST_MCP_TOKEN to enable")
 	}
 
+	if probeReq, err := http.NewRequest(http.MethodGet, "/kanban/api/strand", nil); err == nil {
+		_, route := s.mux.Handler(probeReq)
+		s.hasStrandNotes = route == "/kanban/api/strand"
+	}
+
 	s.handler = s.mux
 	guard, err := s.buildAuthGuard(cfg)
 	if err != nil {
@@ -271,10 +309,55 @@ func New(cfg config.Config) (*Server, error) {
 		s.handler = guard(s.mux)
 		slog.Info("auth enabled", "mode", cfg.AuthMode, "protect", cfg.AuthProtect)
 	}
+	s.handler = gzipMiddleware(s.handler)
+	initOK = true
 	return s, nil
 }
 
+var hashedAssetRe = regexp.MustCompile(`-[A-Z0-9]{8}\.(js|css|woff2|ttf|png|svg)$`)
+
+func weakETag(data []byte) string {
+	sum := sha256.Sum256(data)
+	return `"` + hex.EncodeToString(sum[:8]) + `"`
+}
+
+func (s *Server) staticAssetHandler(dist fs.FS, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name != "" && !strings.HasSuffix(name, "/") {
+			var etag string
+			if v, ok := s.staticETags.Load(name); ok {
+				etag = v.(string)
+			} else if b, err := fs.ReadFile(dist, name); err == nil {
+				etag = weakETag(b)
+				s.staticETags.Store(name, etag)
+			}
+			if etag != "" {
+				w.Header().Set("ETag", etag)
+				scope := "public"
+				if s.cfg.AuthMode == "private" {
+					scope = "private"
+				}
+				if hashedAssetRe.MatchString(name) {
+					w.Header().Set("Cache-Control", scope+", max-age=31536000, immutable")
+				} else {
+					w.Header().Set("Cache-Control", scope+", max-age=0, must-revalidate")
+				}
+				if r.Header.Get("If-None-Match") == etag {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) Close() error {
+	if s.baseCancel != nil {
+		s.baseCancel()
+	}
+	s.bgWG.Wait()
 	if s.work != nil {
 		_ = s.work.Close()
 	}
@@ -284,7 +367,10 @@ func (s *Server) Close() error {
 	if s.catalog != nil {
 		_ = s.catalog.Close()
 	}
-	return s.db.Close()
+	if s.db != nil {
+		return s.db.Close()
+	}
+	return nil
 }
 
 // Rescan rebuilds the vault snapshot and reconciles the index. The shared vault
@@ -333,6 +419,9 @@ func (s *Server) rescanWhileVaultLocked() (err error) {
 const defaultFullReconcileDelay = 3 * time.Second
 
 func (s *Server) scheduleFullReconcile() {
+	if s.baseCtx != nil && s.baseCtx.Err() != nil {
+		return
+	}
 	s.reconcileMu.Lock()
 	defer s.reconcileMu.Unlock()
 	s.reconcilePending = true
@@ -340,20 +429,41 @@ func (s *Server) scheduleFullReconcile() {
 		return // the in-flight pass will cover this write, or loop once more
 	}
 	s.reconcileRunning = true
+	s.bgWG.Add(1)
 	go s.fullReconcileLoop()
 }
 
 func (s *Server) fullReconcileLoop() {
+	defer s.bgWG.Done()
 	delay := s.reconcileDelay
 	if delay <= 0 {
 		delay = defaultFullReconcileDelay
 	}
 	for {
-		time.Sleep(delay)
+		timer := time.NewTimer(delay)
+		var ctxDone <-chan struct{}
+		if s.baseCtx != nil {
+			ctxDone = s.baseCtx.Done()
+		}
+		select {
+		case <-ctxDone:
+			timer.Stop()
+			s.reconcileMu.Lock()
+			s.reconcileRunning = false
+			s.reconcileMu.Unlock()
+			return
+		case <-timer.C:
+		}
 		s.reconcileMu.Lock()
 		s.reconcilePending = false
 		s.reconcileMu.Unlock()
 
+		if s.baseCtx != nil && s.baseCtx.Err() != nil {
+			s.reconcileMu.Lock()
+			s.reconcileRunning = false
+			s.reconcileMu.Unlock()
+			return
+		}
 		if err := s.db.InvalidateRenderCache(); err != nil {
 			slog.Warn("background reconcile invalidate", "err", err)
 		} else if err := s.Rescan(); err != nil {
@@ -405,7 +515,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if header == "" {
 		header = "X-Request-Id"
 	}
-	requestID := r.Header.Get(header)
+	requestID := sanitizeRequestID(r.Header.Get(header))
 	if requestID == "" {
 		requestID = logging.NewRequestID()
 	}
@@ -498,6 +608,20 @@ func (s *Server) handleContentIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Cache-Control", "public, max-age=60")
+	if s.cfg.AuthMode != "private" {
+		w.Header().Set("Cache-Control", "public, max-age=60")
+	}
 	s.writeJSON(w, ci)
+}
+
+func sanitizeRequestID(v string) string {
+	if len(v) == 0 || len(v) > 128 {
+		return ""
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x21 || v[i] > 0x7e {
+			return ""
+		}
+	}
+	return v
 }

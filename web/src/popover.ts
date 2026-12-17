@@ -2,6 +2,25 @@
 // extract its content, float it near the link.
 
 const cache = new Map<string, string>()
+const MAX_CACHE = 50
+
+function cacheGet(key: string): string | undefined {
+  const hit = cache.get(key)
+  if (hit !== undefined) {
+    cache.delete(key)
+    cache.set(key, hit)
+  }
+  return hit
+}
+
+function cacheSet(key: string, val: string) {
+  if (cache.has(key)) cache.delete(key)
+  else if (cache.size >= MAX_CACHE) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  cache.set(key, val)
+}
 let popover: HTMLDivElement | null = null
 let hideTimer: number | undefined
 let showTimer: number | undefined
@@ -40,7 +59,7 @@ async function show(link: HTMLAnchorElement, generation: number) {
   const url = new URL(link.href)
   if (url.origin !== location.origin || url.pathname === location.pathname) return
 
-  let html = cache.get(url.pathname)
+  let html = cacheGet(url.pathname)
   if (html === undefined) {
     try {
       const res = await fetch(url.pathname)
@@ -48,7 +67,7 @@ async function show(link: HTMLAnchorElement, generation: number) {
       const doc = new DOMParser().parseFromString(await res.text(), "text/html")
       const article = doc.querySelector(".center article")
       html = article ? article.innerHTML : ""
-      cache.set(url.pathname, html)
+      cacheSet(url.pathname, html)
     } catch {
       return
     }

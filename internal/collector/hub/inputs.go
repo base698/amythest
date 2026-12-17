@@ -12,27 +12,25 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var inputImageName = regexp.MustCompile(`<image\s+[^>]*path="([^"]+)"`)
 var errInputImage = errors.New("unsupported or invalid input image")
 
-func (q *Queue) codexInput(w CodexWatch, record codexRecord, line []byte) error {
+type stagedCodexInput struct {
+	session   string
+	receipt   string
+	timestamp time.Time
+	text      string
+	images    []Artifact
+}
+
+func (q *Queue) prepareCodexInput(w CodexWatch, record codexRecord, line []byte, seen map[string]bool) (*stagedCodexInput, error) {
 	digest := sha256.Sum256(line)
 	receipt := "input:" + hookKey(w.Session, hex.EncodeToString(digest[:]))
-	state := q.Snapshot()
-	if state.HookEvents[receipt] {
-		return nil
-	}
-	active := false
-	for _, session := range state.Sessions {
-		if session.Pane.Agent == "codex" && session.Pane.Provider == w.Session && session.Run != "" {
-			active = true
-			break
-		}
-	}
-	if !active {
-		return nil
+	if seen[receipt] {
+		return nil, nil
 	}
 	var blocks []struct {
 		Type     string `json:"type"`
@@ -40,7 +38,7 @@ func (q *Queue) codexInput(w CodexWatch, record codexRecord, line []byte) error 
 		ImageURL string `json:"image_url"`
 	}
 	if json.Unmarshal(record.Payload.Content, &blocks) != nil {
-		return nil
+		return nil, nil
 	}
 	var texts []string
 	var images []Artifact
@@ -78,7 +76,7 @@ func (q *Queue) codexInput(w CodexWatch, record codexRecord, line []byte) error 
 				continue
 			}
 			if err != nil {
-				return err
+				return nil, err
 			}
 			key := fmt.Sprintf("%s:image:%d", receipt, len(images))
 			images = append(images, Artifact{Key: key, Kind: "image", Ref: key, Title: imageName, MediaHash: hash, Attribution: "exact"})
@@ -90,42 +88,52 @@ func (q *Queue) codexInput(w CodexWatch, record codexRecord, line []byte) error 
 		text = strings.ToValidUTF8(text[:65500], "") + "\n[Input truncated]"
 	}
 	if text == "" && len(images) == 0 {
-		return nil
+		return nil, nil
 	}
-	return q.Update(func(s *State) error {
-		if s.HookEvents[receipt] {
-			return nil
+	return &stagedCodexInput{
+		session:   w.Session,
+		receipt:   receipt,
+		timestamp: record.Timestamp,
+		text:      text,
+		images:    images,
+	}, nil
+}
+
+func applyCodexInput(s *State, in *stagedCodexInput) {
+	if in == nil {
+		return
+	}
+	if s.HookEvents[in.receipt] {
+		return
+	}
+	var session Session
+	for _, p := range s.Sessions {
+		if p.Pane.Agent == "codex" && p.Pane.Provider == in.session {
+			session = p
+			break
 		}
-		var session Session
-		for _, p := range s.Sessions {
-			if p.Pane.Agent == "codex" && p.Pane.Provider == w.Session {
-				session = p
-				break
-			}
+	}
+	if session.Run == "" {
+		return
+	}
+	if in.text != "" {
+		ev := s.event(session, "chat", in.timestamp)
+		ev.DocumentID, ev.Role, ev.Text = in.receipt, "user", in.text
+		s.append(ev)
+	}
+	for _, a := range in.images {
+		ev := s.event(session, "artifact", in.timestamp)
+		ev.Artifact = &a
+		s.append(ev)
+		if s.MediaPending == nil {
+			s.MediaPending = map[string]bool{}
 		}
-		if session.Run == "" {
-			return nil
-		}
-		if text != "" {
-			ev := s.event(session, "chat", record.Timestamp)
-			ev.DocumentID, ev.Role, ev.Text = receipt, "user", text
-			s.append(ev)
-		}
-		for _, a := range images {
-			ev := s.event(session, "artifact", record.Timestamp)
-			ev.Artifact = &a
-			s.append(ev)
-			if s.MediaPending == nil {
-				s.MediaPending = map[string]bool{}
-			}
-			s.MediaPending[a.MediaHash] = true
-		}
-		if s.HookEvents == nil {
-			s.HookEvents = map[string]bool{}
-		}
-		s.HookEvents[receipt] = true
-		return nil
-	})
+		s.MediaPending[a.MediaHash] = true
+	}
+	if s.HookEvents == nil {
+		s.HookEvents = map[string]bool{}
+	}
+	s.HookEvents[in.receipt] = true
 }
 
 // Only bytes embedded as an attachment are accepted. Never follow a URL or

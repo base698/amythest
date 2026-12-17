@@ -1,6 +1,7 @@
 package obsidian
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
 
@@ -34,7 +35,7 @@ func (p *highlightParser) Parse(parent ast.Node, block text.Reader, pc parser.Co
 	if len(line) < 5 || line[1] != '=' {
 		return nil
 	}
-	end := strings.Index(string(line[2:]), "==")
+	end := bytes.Index(line[2:], []byte("=="))
 	if end <= 0 {
 		return nil
 	}

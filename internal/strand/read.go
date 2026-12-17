@@ -140,16 +140,11 @@ func Read(ctx context.Context, repo string) (Graph, error) {
 	return graph, nil
 }
 
-func scanRows[T any](path string, apply func(T) error) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	dec := json.NewDecoder(f)
+func scanRowsReader[T any](name string, r io.Reader, apply func(T) error) error {
+	dec := json.NewDecoder(r)
 	for i := 1; ; i++ {
 		var row T
-		err = dec.Decode(&row)
+		err := dec.Decode(&row)
 		if err == io.EOF {
 			return nil
 		}
@@ -157,9 +152,32 @@ func scanRows[T any](path string, apply func(T) error) error {
 			err = apply(row)
 		}
 		if err != nil {
-			return fmt.Errorf("%s row %d: %w", path, i, err)
+			return fmt.Errorf("%s row %d: %w", name, i, err)
 		}
 	}
+}
+
+func scanRows[T any](path string, apply func(T) error) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return scanRowsReader(path, f, apply)
+}
+
+// ReadSnapshotReader projects a self-contained JSONL issue stream in memory
+// without touching the filesystem.
+func ReadSnapshotReader(r io.Reader) (Graph, error) {
+	var rows []issue
+	err := scanRowsReader("issues.jsonl", r, func(row issue) error {
+		rows = append(rows, row)
+		return nil
+	})
+	if err != nil {
+		return Graph{}, err
+	}
+	return projectIssues(rows, nil)
 }
 
 type dependencyRow struct {

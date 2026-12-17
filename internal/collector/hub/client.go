@@ -89,6 +89,7 @@ func (c *Client) Do(method, path string, in, out any) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 		return fmt.Errorf("hub %s: HTTP %d; queue retained (check Work access or stream state)", path, res.StatusCode)
 	}
 	if out != nil {
@@ -162,5 +163,6 @@ func (c *Client) Sync(q *Queue) error {
 	mediaError := c.syncMedia(q)
 	// Inactivity is intentionally omitted until the adapter has an actual output
 	// clock. Time since a status transition is not evidence of a stalled agent.
-	return errors.Join(mediaError, c.Do("POST", "/api/work/heartbeat", map[string]any{"name": c.Credential.Credential.Label, "syncing": len(q.Snapshot().Events) > 0 || len(q.Snapshot().MediaPending) > 0 || time.Since(q.Snapshot().InventoryAt) > time.Minute}, nil))
+	snap := q.Snapshot()
+	return errors.Join(mediaError, c.Do("POST", "/api/work/heartbeat", map[string]any{"name": c.Credential.Credential.Label, "syncing": len(snap.Events) > 0 || len(snap.MediaPending) > 0 || time.Since(snap.InventoryAt) > time.Minute}, nil))
 }

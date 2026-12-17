@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	_ "modernc.org/sqlite"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,7 +72,7 @@ func OpenManager(path, username, password string, secret []byte, ttl time.Durati
 	}
 	db.SetMaxOpenConns(1)
 	fail := func(e error) (*Manager, error) { db.Close(); return nil, e }
-	if _, err = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;`); err != nil {
+	if _, err = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-4000;`); err != nil {
 		return fail(err)
 	}
 	var version int
@@ -116,14 +117,37 @@ func OpenManager(path, username, password string, secret []byte, ttl time.Durati
 	if err = os.Chmod(path, 0600); err != nil {
 		return fail(err)
 	}
+	abs, absErr := filepath.Abs(path)
+	if absErr != nil {
+		abs = path
+	}
+	roURI := (&url.URL{
+		Scheme:   "file",
+		Path:     filepath.ToSlash(abs),
+		RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-4000)",
+	}).String()
+	ro, err := sql.Open("sqlite", roURI)
+	if err != nil {
+		return fail(err)
+	}
+	ro.SetMaxOpenConns(4)
+	ro.SetMaxIdleConns(4)
 	m.db = db
+	m.ro = ro
 	return m, nil
 }
 func (m *Manager) Close() error {
-	if m.db != nil {
-		return m.db.Close()
+	var rerr, werr error
+	if m.ro != nil {
+		rerr = m.ro.Close()
 	}
-	return nil
+	if m.db != nil {
+		werr = m.db.Close()
+	}
+	if werr != nil {
+		return werr
+	}
+	return rerr
 }
 func (m *Manager) TTL() time.Duration { return m.ttl }
 func (m *Manager) csrf(token string) string {
@@ -195,7 +219,11 @@ func (m *Manager) Credential(token string, now time.Time) (Credential, error) {
 	if m.db == nil {
 		return c, ErrInvalidSession
 	}
-	err := m.db.QueryRow(`SELECT c.id,c.label,c.kind,c.created,c.expires,c.last_used,COALESCE(cc.client_id,c.id) FROM credentials c LEFT JOIN credential_clients cc ON cc.token_id=c.id WHERE secret_hash=? AND expires>?`, digest(token), now.Unix()).Scan(&c.ID, &c.Label, &c.Kind, &c.Created, &c.Expires, &c.LastUsed, &c.ClientID)
+	q := m.ro
+	if q == nil {
+		q = m.db
+	}
+	err := q.QueryRow(`SELECT c.id,c.label,c.kind,c.created,c.expires,c.last_used,COALESCE(cc.client_id,c.id) FROM credentials c LEFT JOIN credential_clients cc ON cc.token_id=c.id WHERE secret_hash=? AND expires>?`, digest(token), now.Unix()).Scan(&c.ID, &c.Label, &c.Kind, &c.Created, &c.Expires, &c.LastUsed, &c.ClientID)
 	if err != nil {
 		return c, ErrInvalidSession
 	}
@@ -205,7 +233,11 @@ func (m *Manager) Credential(token string, now time.Time) (Credential, error) {
 	return c, err
 }
 func (m *Manager) Credentials() ([]Credential, error) {
-	rows, err := m.db.Query(`SELECT c.id,c.label,c.kind,c.created,c.expires,c.last_used,COALESCE(cc.client_id,c.id) FROM credentials c LEFT JOIN credential_clients cc ON cc.token_id=c.id ORDER BY created DESC`)
+	q := m.ro
+	if q == nil {
+		q = m.db
+	}
+	rows, err := q.Query(`SELECT c.id,c.label,c.kind,c.created,c.expires,c.last_used,COALESCE(cc.client_id,c.id) FROM credentials c LEFT JOIN credential_clients cc ON cc.token_id=c.id ORDER BY created DESC`)
 	if err != nil {
 		return nil, err
 	}

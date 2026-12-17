@@ -24,14 +24,31 @@ interface GNode extends SimulationNodeDatum {
 type GLink = SimulationLinkDatum<GNode>
 
 let indexCache: ContentIndex | null = null
+let adjCache: Map<string, Set<string>> | null = null
 
-async function contentIndex(): Promise<ContentIndex> {
+async function contentIndex(): Promise<{ ci: ContentIndex; adj: Map<string, Set<string>> }> {
   if (!indexCache) {
     const res = await fetch(baseURL() + "api/contentIndex")
     if (!res.ok) throw new Error(`content index: ${res.status}`)
     indexCache = await res.json()
+    const adj = new Map<string, Set<string>>()
+    const touch = (a: string, b: string) => {
+      let s = adj.get(a)
+      if (!s) {
+        s = new Set()
+        adj.set(a, s)
+      }
+      s.add(b)
+    }
+    for (const [from, entry] of Object.entries(indexCache!)) {
+      for (const to of entry.links) {
+        touch(from, to)
+        touch(to, from)
+      }
+    }
+    adjCache = adj
   }
-  return indexCache!
+  return { ci: indexCache!, adj: adjCache! }
 }
 
 const VISITED_KEY = "graph-visited"
@@ -59,6 +76,18 @@ export function setupGraph() {
   }
   if (!globalBound) {
     globalBound = true
+    const closeGlobalModal = (modal: HTMLElement) => {
+      if (modal.hidden) return
+      modal.hidden = true
+      activeSim?.stop()
+      activeSim = null
+      removeThemeListener?.()
+      removeThemeListener = null
+      const local = document.getElementById("graph-canvas") as HTMLCanvasElement | null
+      if (local) {
+        void renderGraph(local, local.dataset.slug ?? "", 1)
+      }
+    }
     // Delegated so the bindings survive SPA morphs (which strip both DOM
     // attributes and can replace the button element).
     document.addEventListener("click", (e) => {
@@ -72,13 +101,13 @@ export function setupGraph() {
           void renderGraph(globalCanvas, local?.dataset.slug ?? "", -1)
         }
       } else if (e.target === modal) {
-        modal.hidden = true
+        closeGlobalModal(modal)
       }
     })
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         const modal = document.getElementById("global-graph-modal")
-        if (modal) modal.hidden = true
+        if (modal) closeGlobalModal(modal)
       }
     })
   }
@@ -96,21 +125,8 @@ async function renderGraph(canvas: HTMLCanvasElement, slug: string, depth: numbe
   removeThemeListener?.()
   removeThemeListener = null
 
-  const ci = await contentIndex()
+  const { ci, adj } = await contentIndex()
   if (generation !== renderGeneration || !canvas.isConnected) return
-
-  // Undirected adjacency.
-  const adj = new Map<string, Set<string>>()
-  const touch = (a: string, b: string) => {
-    if (!adj.has(a)) adj.set(a, new Set())
-    adj.get(a)!.add(b)
-  }
-  for (const [from, entry] of Object.entries(ci)) {
-    for (const to of entry.links) {
-      touch(from, to)
-      touch(to, from)
-    }
-  }
 
   // Select nodes: BFS from slug (depth >= 0) or everything (depth < 0).
   let keep: Set<string>
@@ -182,15 +198,23 @@ async function renderGraph(canvas: HTMLCanvasElement, slug: string, depth: numbe
   const css = (name: string) =>
     getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 
+  let accent = "#8458b3"
+  let muted = "#77717f"
+  let visitedColor = "#b28cd9"
+  let fg = "#2b2b33"
+  const refreshColors = () => {
+    accent = css("--accent") || "#8458b3"
+    muted = css("--fg-faint") || "#77717f"
+    visitedColor = css("--accent-soft") || "#b28cd9"
+    fg = css("--fg") || "#2b2b33"
+  }
+  refreshColors()
+
   function radius(d: GNode): number {
     return 3 + Math.min(6, Math.sqrt(d.degree))
   }
 
   function draw() {
-    const accent = css("--accent") || "#8458b3"
-    const muted = css("--fg-faint") || "#77717f"
-    const visitedColor = css("--accent-soft") || "#b28cd9"
-    const fg = css("--fg") || "#2b2b33"
     ctx.save()
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.scale(dpr, dpr)
@@ -200,14 +224,14 @@ async function renderGraph(canvas: HTMLCanvasElement, slug: string, depth: numbe
     ctx.strokeStyle = muted
     ctx.globalAlpha = 0.4
     ctx.lineWidth = 0.7
+    ctx.beginPath()
     for (const l of links) {
       const s = l.source as GNode
       const t = l.target as GNode
-      ctx.beginPath()
       ctx.moveTo(s.x!, s.y!)
       ctx.lineTo(t.x!, t.y!)
-      ctx.stroke()
     }
+    ctx.stroke()
     ctx.globalAlpha = 1
 
     for (const n of nodes) {
@@ -232,8 +256,12 @@ async function renderGraph(canvas: HTMLCanvasElement, slug: string, depth: numbe
   }
 
   sim.on("tick", draw)
-  document.addEventListener("themechange", draw)
-  removeThemeListener = () => document.removeEventListener("themechange", draw)
+  const onThemeChange = () => {
+    refreshColors()
+    draw()
+  }
+  document.addEventListener("themechange", onThemeChange)
+  removeThemeListener = () => document.removeEventListener("themechange", onThemeChange)
   canvas.dataset.graphNodes = String(nodes.length)
   draw()
 

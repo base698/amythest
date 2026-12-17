@@ -49,115 +49,123 @@ func hookKey(provider, turn string) string {
 	return hex.EncodeToString(h[:16])
 }
 func (q *Queue) Lifecycle(h Lifecycle) error {
+	if e := normalizeLifecycle(&h); e != nil {
+		return e
+	}
+	return q.Update(func(s *State) error {
+		applyLifecycle(s, h)
+		return nil
+	})
+}
+
+func normalizeLifecycle(h *Lifecycle) error {
 	if h.Agent == "" {
 		h.Agent = "hermes"
 	}
+	return h.validate()
+}
+
+func applyLifecycle(s *State, h Lifecycle) {
 	// Preserve existing Hermes receipts, namespace new provider kinds.
 	providerKey := h.Provider
 	if h.Agent != "hermes" {
 		providerKey = h.Agent + ":" + h.Provider
 	}
-
-	if e := h.validate(); e != nil {
-		return e
+	if s.HookEvents == nil {
+		s.HookEvents = map[string]bool{}
 	}
-	return q.Update(func(s *State) error {
-		if s.HookEvents == nil {
-			s.HookEvents = map[string]bool{}
+	if s.HookFinished == nil {
+		s.HookFinished = map[string]bool{}
+	}
+	if s.HookEvents[h.ID] {
+		return
+	}
+	key := h.Agent + ":" + hookKey(h.Provider, "")
+	for k, p := range s.Sessions {
+		if p.Pane.Agent == h.Agent && p.Pane.Provider == h.Provider {
+			key = k
+			break
 		}
-		if s.HookFinished == nil {
-			s.HookFinished = map[string]bool{}
-		}
-		if s.HookEvents[h.ID] {
-			return nil
-		}
-		key := h.Agent + ":" + hookKey(h.Provider, "")
-		for k, p := range s.Sessions {
-			if p.Pane.Agent == h.Agent && p.Pane.Provider == h.Provider {
-				key = k
-				break
-			}
-		}
-		p, ok := s.Sessions[key]
-		if !ok {
-			p = Session{ID: ID(), Pane: Pane{ID: key, Provider: h.Provider, Agent: h.Agent, Project: h.Project, Tab: h.Platform, Dir: h.Dir, Status: "idle"}, Seen: map[string]bool{}}
-			s.append(Event{At: h.At, Kind: "slot.seen", Session: p.ID, Pane: key, Provider: h.Provider, Agent: h.Agent, Project: h.Project, Tab: h.Platform})
-		}
-		p.Hooked = true
-		finished := s.HookFinished[hookKey(providerKey, h.Turn)]
-		switch h.Phase {
-		case "start":
-			if !finished && p.Turn != h.Turn {
-				// If capture began from herdr status, adopt its run instead of creating a
-				// second one. A distinct explicit turn supersedes an unresolved old turn.
-				if p.Run != "" && p.Turn != "" {
-					ev := s.event(p, "run.finish", h.At)
-					ev.Outcome = "unknown"
-					s.append(ev)
-					s.HookFinished[hookKey(providerKey, p.Turn)] = true
-					p.Run = ""
-				}
-				if p.Run == "" {
-					p.Run = ID()
-					p.Started = h.At
-					p.RunBinding = p.Binding
-					s.append(s.event(p, "run.start", h.At))
-				}
-				p.Turn = h.Turn
-				p.Pane.Status = "working"
-				ev := s.event(p, "slot.status", h.At)
-				ev.Status = "working"
-				s.append(ev)
-			}
-		case "finish":
-			if !finished && (p.Turn == h.Turn || p.Turn == "") {
-				if p.Run != "" {
-					ev := s.event(p, "run.finish", h.At)
-					switch h.Outcome {
-					case "success", "failure", "cancelled":
-						ev.Outcome = h.Outcome
-					default:
-						ev.Outcome = "unknown"
-					}
-					s.append(ev)
-					if p.Pane.Dir != "" {
-						s.Jobs = append(s.Jobs, Job{Session: p, Outcome: ev.Outcome, At: h.At})
-					}
-					p.Run = ""
-				}
-				s.HookFinished[hookKey(providerKey, h.Turn)] = true
-				p.Turn = h.Turn
-				p.Pane.Status = "idle"
-				ev := s.event(p, "slot.status", h.At)
-				ev.Status = "idle"
-				s.append(ev)
-			}
-		case "blocked", "working":
-			if !finished && p.Turn == h.Turn && p.Run != "" {
-				p.Pane.Status = h.Phase
-				ev := s.event(p, "slot.status", h.At)
-				ev.Status = h.Phase
-				s.append(ev)
-			}
-		case "close":
-			if p.Run != "" {
+	}
+	p, ok := s.Sessions[key]
+	if !ok {
+		p = Session{ID: ID(), Pane: Pane{ID: key, Provider: h.Provider, Agent: h.Agent, Project: h.Project, Tab: h.Platform, Dir: h.Dir, Status: "idle"}, Seen: map[string]bool{}}
+		s.append(Event{At: h.At, Kind: "slot.seen", Session: p.ID, Pane: key, Provider: h.Provider, Agent: h.Agent, Project: h.Project, Tab: h.Platform})
+	}
+	p.Hooked = true
+	finished := s.HookFinished[hookKey(providerKey, h.Turn)]
+	switch h.Phase {
+	case "start":
+		if !finished && p.Turn != h.Turn {
+			// If capture began from herdr status, adopt its run instead of creating a
+			// second one. A distinct explicit turn supersedes an unresolved old turn.
+			if p.Run != "" && p.Turn != "" {
 				ev := s.event(p, "run.finish", h.At)
 				ev.Outcome = "unknown"
 				s.append(ev)
 				s.HookFinished[hookKey(providerKey, p.Turn)] = true
 				p.Run = ""
 			}
-			p.Pane.Status = "gone"
-			s.append(s.event(p, "slot.gone", h.At))
+			if p.Run == "" {
+				p.Run = ID()
+				p.Started = h.At
+				p.RunBinding = p.Binding
+				s.append(s.event(p, "run.start", h.At))
+			}
+			p.Turn = h.Turn
+			p.Pane.Status = "working"
+			ev := s.event(p, "slot.status", h.At)
+			ev.Status = "working"
+			s.append(ev)
 		}
-		s.Sessions[key] = p
-		s.HookEvents[h.ID] = true
-		return nil
-	})
+	case "finish":
+		if !finished && (p.Turn == h.Turn || p.Turn == "") {
+			if p.Run != "" {
+				ev := s.event(p, "run.finish", h.At)
+				switch h.Outcome {
+				case "success", "failure", "cancelled":
+					ev.Outcome = h.Outcome
+				default:
+					ev.Outcome = "unknown"
+				}
+				s.append(ev)
+				if p.Pane.Dir != "" {
+					s.Jobs = append(s.Jobs, Job{Session: p, Outcome: ev.Outcome, At: h.At})
+				}
+				p.Run = ""
+			}
+			s.HookFinished[hookKey(providerKey, h.Turn)] = true
+			p.Turn = h.Turn
+			p.Pane.Status = "idle"
+			ev := s.event(p, "slot.status", h.At)
+			ev.Status = "idle"
+			s.append(ev)
+		}
+	case "blocked", "working":
+		if !finished && p.Turn == h.Turn && p.Run != "" {
+			p.Pane.Status = h.Phase
+			ev := s.event(p, "slot.status", h.At)
+			ev.Status = h.Phase
+			s.append(ev)
+		}
+	case "close":
+		if p.Run != "" {
+			ev := s.event(p, "run.finish", h.At)
+			ev.Outcome = "unknown"
+			s.append(ev)
+			s.HookFinished[hookKey(providerKey, p.Turn)] = true
+			p.Run = ""
+		}
+		p.Pane.Status = "gone"
+		s.append(s.event(p, "slot.gone", h.At))
+	}
+	s.Sessions[key] = p
+	s.HookEvents[h.ID] = true
 }
 
-// DrainLifecycle deletes a spool entry only after events and its receipt have
-// committed together. A crash between commit and deletion is a harmless replay.
+// DrainLifecycle deletes spool entries only after all events and receipts have
+// committed together in one atomic state save. A crash between commit and
+// deletion is a harmless replay.
 func (q *Queue) DrainLifecycle(dir string) error {
 	files, e := os.ReadDir(dir)
 	if os.IsNotExist(e) {
@@ -166,6 +174,11 @@ func (q *Queue) DrainLifecycle(dir string) error {
 	if e != nil {
 		return e
 	}
+	type spoolItem struct {
+		path string
+		h    Lifecycle
+	}
+	var batch []spoolItem
 	for _, f := range files {
 		if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
 			continue
@@ -186,10 +199,24 @@ func (q *Queue) DrainLifecycle(dir string) error {
 		if e = json.Unmarshal(b, &h); e != nil {
 			return e
 		}
-		if e = q.Lifecycle(h); e != nil {
+		if e = normalizeLifecycle(&h); e != nil {
 			return e
 		}
-		if e = os.Remove(path); e != nil {
+		batch = append(batch, spoolItem{path: path, h: h})
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+	if e = q.Update(func(s *State) error {
+		for _, item := range batch {
+			applyLifecycle(s, item.h)
+		}
+		return nil
+	}); e != nil {
+		return e
+	}
+	for _, item := range batch {
+		if e = os.Remove(item.path); e != nil && !os.IsNotExist(e) {
 			return e
 		}
 	}

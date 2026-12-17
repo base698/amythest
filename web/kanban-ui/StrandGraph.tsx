@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { artifactHref } from './StrandArtifacts'
 import { layoutGraph } from './strandLayout.ts'
 import { waitSummary, type Bead, type Drafts, type Hierarchy } from './strandViews.ts'
@@ -25,14 +25,15 @@ export function StrandGraph({ project, zoom, fitRequest, onZoomChange, scope, be
       viewport.scrollBy((viewport.clientWidth - width) / 2, (viewport.clientHeight - height) / 2)
       width = viewport.clientWidth
       height = viewport.clientHeight
-      resize({ width, height })
+      resize(prev => (prev.width === width && prev.height === height ? prev : { width, height }))
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(viewport)
     return () => observer.disconnect()
   }, [])
-  const graph = layoutGraph(beads, graphColumns(size.width))
+  const cols = graphColumns(size.width)
+  const graph = useMemo(() => layoutGraph(beads, cols), [beads, cols])
   const scale = graphScale(zoom, size, graph)
   const latest = useRef({ zoom, scale, onZoomChange, viewport: size, bounds: graph })
   latest.current = { zoom, scale, onZoomChange, viewport: size, bounds: graph }

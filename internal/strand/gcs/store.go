@@ -119,6 +119,7 @@ func (s *Store) do(r *http.Request, op string) (*http.Response, error) {
 		return nil, &Error{Op: op, Cause: err}
 	}
 	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
 		return nil, &Error{Op: op, Status: resp.StatusCode}
 	}
@@ -253,17 +254,30 @@ func cacheError(err error) error {
 	return err
 }
 
-// Put keeps a verified local copy even if the bucket is unavailable. It returns
-// nil only after hashing the live object. Every step is safe to repeat.
+// Put keeps a verified local copy even if the bucket is unavailable. When the
+// object does not exist yet, create() verifies CRC32C and ifGenerationMatch=0
+// on the server so we avoid downloading newly uploaded blobs back over HTTPS.
+// If the object already exists or create fails (e.g. racing writer / lost reply),
+// probe() verifies the live bytes before returning.
 func (s *Store) Put(ctx context.Context, p artifact.Pointer, src io.Reader) error {
 	crc := crc32.New(crc32.MakeTable(crc32.Castagnoli))
 	if err := s.cache.Put(ctx, p, io.TeeReader(src, crc)); err != nil {
 		return cacheError(err)
 	}
-	if ok, err := s.probe(ctx, p); ok || err != nil {
+	name, err := s.name(ctx, p)
+	if err != nil {
 		return err
 	}
+	if page, err := s.page(ctx, name, ""); err == nil && len(page.Items) > 0 {
+		ok, probeErr := s.probe(ctx, p)
+		if ok || probeErr != nil {
+			return probeErr
+		}
+	}
 	createErr := s.create(ctx, p, crc.Sum32())
+	if createErr == nil {
+		return nil
+	}
 	// A racing writer or a lost reply also fails here. The live bytes decide.
 	ok, err := s.probe(ctx, p)
 	switch {
@@ -271,10 +285,9 @@ func (s *Store) Put(ctx context.Context, p artifact.Pointer, src io.Reader) erro
 		return nil
 	case err != nil:
 		return errors.Join(err, createErr)
-	case createErr != nil:
+	default:
 		return createErr
 	}
-	return fmt.Errorf("%s is missing after its upload", p.OID)
 }
 
 // create never replaces an object: generation 0 matches only an unused name.

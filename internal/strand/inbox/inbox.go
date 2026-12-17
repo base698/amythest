@@ -212,13 +212,24 @@ func (s Service) load(ctx context.Context) (*project, error) {
 	if !s.can(access.Read, access.Review) {
 		return nil, access.ErrForbidden
 	}
-	// Read checks no caller. Reviews does, so it must come first.
+	// Use ReviewedSnapshot when supported (*store.Store) so enrollment, MAC,
+	// reviews, and snapshot come from one lock and one bd pass instead of two.
 	client := s.Open(nil)
-	reviews, err := client.Reviews(ctx)
-	if err != nil {
-		return nil, err
+	var (
+		snap    store.Snapshot
+		reviews store.Reviews
+		err     error
+	)
+	if rs, ok := client.(interface {
+		ReviewedSnapshot(context.Context) (store.Snapshot, store.Reviews, error)
+	}); ok {
+		snap, reviews, err = rs.ReviewedSnapshot(ctx)
+	} else {
+		reviews, err = client.Reviews(ctx)
+		if err == nil {
+			snap, err = client.Read(ctx)
+		}
 	}
-	snap, err := client.Read(ctx)
 	if err != nil {
 		return nil, err
 	}

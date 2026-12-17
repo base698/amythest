@@ -132,23 +132,31 @@ func mediaDigest(digest string) bool {
 	return true
 }
 
+const maxMediaUploadsPerSync = 8
+
 // Media retries are separate from event acknowledgement. A failed upload never
 // prevents lifecycle facts and bindings from reaching the server on the next sync.
 func (c *Client) syncMedia(q *Queue) error {
-	q.mediaMu.Lock()
-	defer q.mediaMu.Unlock()
-	var failures []error
-	count := 0
-	for digest := range q.Snapshot().MediaPending {
-		if count >= 1 {
+	pending := q.Snapshot().MediaPending
+	if len(pending) == 0 {
+		return nil
+	}
+	digests := make([]string, 0, min(len(pending), maxMediaUploadsPerSync))
+	for digest := range pending {
+		digests = append(digests, digest)
+		if len(digests) >= maxMediaUploadsPerSync {
 			break
 		}
-		count++
+	}
+	var failures []error
+	for _, digest := range digests {
 		if !mediaDigest(digest) {
 			failures = append(failures, errors.New("invalid media outbox hash"))
 			continue
 		}
 		path := filepath.Join(filepath.Dir(q.path), "media-outbox", digest)
+		// Perform the up-to-60s HTTP PUT without holding q.mediaMu so job
+		// completions and commit staging are not blocked by network uploads.
 		if e := c.uploadMedia(path, digest); e != nil {
 			failures = append(failures, e)
 			continue
@@ -156,8 +164,11 @@ func (c *Client) syncMedia(q *Queue) error {
 		if e := q.Update(func(s *State) error { delete(s.MediaPending, digest); return nil }); e != nil {
 			return e
 		}
-		if e := os.Remove(path); e != nil && !os.IsNotExist(e) {
-			failures = append(failures, e)
+		q.mediaMu.Lock()
+		remErr := os.Remove(path)
+		q.mediaMu.Unlock()
+		if remErr != nil && !os.IsNotExist(remErr) {
+			failures = append(failures, remErr)
 		}
 	}
 	return errors.Join(failures...)
@@ -182,7 +193,9 @@ func (c *Client) uploadMedia(path, digest string) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 		return fmt.Errorf("media upload: HTTP %d; file retained for retry", res.StatusCode)
 	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 	return nil
 }

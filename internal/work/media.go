@@ -33,8 +33,8 @@ func (s *Store) Upload(collector, digest string, src io.Reader) (Media, error) {
 	if !validHash(digest) {
 		return m, invalid("SHA-256 required")
 	}
-	s.mediaMu.Lock()
-	defer s.mediaMu.Unlock()
+	// Stream, hash, sniff, and sync the upload into a private temp file outside
+	// mediaMu so slow network uploads never stall other collectors or evictions.
 	f, e := os.CreateTemp(s.cfg.MediaDir, ".upload-")
 	if e != nil {
 		return m, e
@@ -45,6 +45,10 @@ func (s *Store) Upload(collector, digest string, src io.Reader) (Media, error) {
 	h := sha256.New()
 	m.Bytes, e = io.Copy(io.MultiWriter(f, h), io.LimitReader(src, s.cfg.MediaMaxFile+1))
 	if e != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(e, &maxErr) {
+			return m, &Fault{Status: 413, Message: "file exceeds media limit"}
+		}
 		return m, e
 	}
 	if m.Bytes > s.cfg.MediaMaxFile {
@@ -70,6 +74,8 @@ func (s *Store) Upload(collector, digest string, src io.Reader) (Media, error) {
 	if e = f.Close(); e != nil {
 		return m, e
 	}
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	tx, e := s.db.Begin()
 	if e != nil {
 		return m, e

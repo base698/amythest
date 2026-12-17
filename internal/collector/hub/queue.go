@@ -170,6 +170,28 @@ func (q *Queue) Update(fn func(*State) error) error {
 	if len(next.Events) > 100000 {
 		return errors.New("hub queue full; delivery must recover before capture continues")
 	}
+	// Cap dedup maps so hub.json does not grow monotonically across months of uptime.
+	const maxHookReceipts = 50000
+	if len(next.HookEvents) > maxHookReceipts {
+		trimmed := make(map[string]bool, maxHookReceipts/2)
+		for k := range next.HookEvents {
+			trimmed[k] = true
+			if len(trimmed) >= maxHookReceipts/2 {
+				break
+			}
+		}
+		next.HookEvents = trimmed
+	}
+	if len(next.HookFinished) > maxHookReceipts {
+		trimmed := make(map[string]bool, maxHookReceipts/2)
+		for k := range next.HookFinished {
+			trimmed[k] = true
+			if len(trimmed) >= maxHookReceipts/2 {
+				break
+			}
+		}
+		next.HookFinished = trimmed
+	}
 	if e := q.save(next); e != nil {
 		return e
 	}

@@ -44,7 +44,18 @@ func (l *authLimiter) allow(r *http.Request) bool {
 	v, exists := l.windows[host]
 	if !exists {
 		if len(l.windows) >= 1024 {
-			return false
+			// Evict the oldest bucket instead of locking out new IPs.
+			var oldestKey string
+			var oldestTime time.Time
+			for k, w := range l.windows {
+				if oldestKey == "" || w.start.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = w.start
+				}
+			}
+			if oldestKey != "" {
+				delete(l.windows, oldestKey)
+			}
 		}
 		v.start = now
 	}
@@ -62,9 +73,12 @@ func (s *Server) privateGuard(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		if s.isProbePath(r.URL.Path) {
-			if r.URL.Path == s.cfg.LivenessPath {
+			switch r.URL.Path {
+			case s.cfg.LivenessPath:
 				s.handleLiveness(w, r)
-			} else {
+			case s.cfg.ReadinessPath:
+				s.handleReadiness(w, r)
+			default:
 				s.handleHealthLegacy(w, r)
 			}
 			return
@@ -139,10 +153,11 @@ func (s *Server) privateGuard(next http.Handler) http.Handler {
 			http.Error(w, "reader token does not grant this operation; use MCP for board reads", 403)
 			return
 		}
+		now := time.Now()
 		cookie, err := r.Cookie(kanbanSessionCookie)
 		var session auth.Session
 		if err == nil {
-			session, err = s.kanbanAuth.Verify(cookie.Value, time.Now())
+			session, err = s.kanbanAuth.Verify(cookie.Value, now)
 		}
 		if err != nil {
 			if r.Method == "GET" && !strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/kanban/api/") && !strings.HasPrefix(r.URL.Path, "/mcp") {
@@ -168,12 +183,17 @@ func (s *Server) privateGuard(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if renewed, e := s.kanbanAuth.Renew(cookie.Value, time.Now()); e != nil {
-			http.Error(w, "session renewal unavailable", 503)
-			return
-		} else if renewed {
-			s.setPrivateCookie(w, cookie.Value, int(s.kanbanAuth.TTL().Seconds()))
+		// Only issue a SQLite UPDATE when the session has actually entered its
+		// daily renewal window (avoiding a DB write on every single request).
+		if session.Exp < now.Add(s.kanbanAuth.TTL()-24*time.Hour).Unix() {
+			if renewed, e := s.kanbanAuth.Renew(cookie.Value, now); e != nil {
+				http.Error(w, "session renewal unavailable", 503)
+				return
+			} else if renewed {
+				s.setPrivateCookie(w, cookie.Value, int(s.kanbanAuth.TTL().Seconds()))
+			}
 		}
+		r = r.WithContext(withVerifiedSession(r.Context(), session))
 		switch r.URL.Path {
 		case "/api/auth/logout", "/kanban/api/logout":
 			if r.Method != "POST" {

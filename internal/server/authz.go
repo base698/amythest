@@ -1,11 +1,19 @@
 package server
 
 import (
+	"context"
+	"crypto/subtle"
 	"net/http"
 	"time"
 
 	"github.com/base698/amythest/internal/kanban/auth"
 )
+
+type verifiedSessionKey struct{}
+
+func withVerifiedSession(ctx context.Context, session auth.Session) context.Context {
+	return context.WithValue(ctx, verifiedSessionKey{}, session)
+}
 
 // requireKanbanSession authorizes a request that mutates the vault. Vault
 // writes fail closed: without configured kanban credentials there are no
@@ -20,6 +28,9 @@ func (s *Server) verifiedKanbanSession(w http.ResponseWriter, r *http.Request, a
 	if s.kanbanAuth == nil {
 		http.Error(w, "editing is disabled: kanban credentials are not configured", http.StatusForbidden)
 		return auth.Session{}, false
+	}
+	if session, ok := r.Context().Value(verifiedSessionKey{}).(auth.Session); ok && session.User != "" {
+		return session, true
 	}
 	cookie, err := r.Cookie(kanbanSessionCookie)
 	if err != nil {
@@ -39,7 +50,8 @@ func (s *Server) requireKanbanSessionCSRF(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return false
 	}
-	if session.CSRF == "" || r.Header.Get("X-CSRF-Token") != session.CSRF {
+	got := r.Header.Get("X-CSRF-Token")
+	if session.CSRF == "" || subtle.ConstantTimeCompare([]byte(got), []byte(session.CSRF)) != 1 {
 		http.Error(w, "invalid CSRF token", http.StatusForbidden)
 		return false
 	}

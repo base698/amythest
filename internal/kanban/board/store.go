@@ -60,6 +60,7 @@ type Store struct {
 	root            string
 	now             func() time.Time
 	mutex           sync.Mutex
+	cleanBoards     sync.Map // board name -> struct{} once verified free of legacy v1/v2/v3 files
 	boardFileExists func(string) (bool, error)
 	writeFile       func(string, []byte) error
 	writeResult     func(string, []byte) (bool, error)
@@ -256,12 +257,20 @@ func (s *Store) Load(name string) (Board, error) {
 		loaded, err = readBoard(s.boardPath(name))
 		return err
 	})
-	if err == nil && s.hasLegacyFiles(name) {
-		// Opening a legacy board migrates it to YAML in place; the data
-		// just served is identical, so a migration failure only logs —
-		// the next open retries.
-		if migrateErr := s.migrateBoardFiles(name); migrateErr != nil {
-			slog.Warn("kanban: board migration to YAML failed", "board", name, "err", migrateErr)
+	if err == nil {
+		if _, clean := s.cleanBoards.Load(name); !clean {
+			if s.hasLegacyFiles(name) {
+				// Opening a legacy board migrates it to YAML in place; the data
+				// just served is identical, so a migration failure only logs —
+				// the next open retries.
+				if migrateErr := s.migrateBoardFiles(name); migrateErr != nil {
+					slog.Warn("kanban: board migration to YAML failed", "board", name, "err", migrateErr)
+				} else {
+					s.cleanBoards.Store(name, struct{}{})
+				}
+			} else {
+				s.cleanBoards.Store(name, struct{}{})
+			}
 		}
 	}
 	return loaded, err

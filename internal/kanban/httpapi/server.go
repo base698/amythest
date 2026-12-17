@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,10 +39,13 @@ type Config struct {
 }
 
 type server struct {
-	config   Config
-	loginMu  sync.Mutex
-	failures map[string]loginFailures
+	config     Config
+	loginMu    sync.Mutex
+	failures   map[string]loginFailures
+	assetETags sync.Map // asset name -> quoted ETag
 }
+
+var hashedKanbanAssetRe = regexp.MustCompile(`-[A-Z0-9]{8}\.(js|css|woff2|ttf|png|svg)$`)
 
 type loginFailures struct {
 	Count int
@@ -499,11 +505,33 @@ func (s *server) spa(w http.ResponseWriter, r *http.Request) {
 	}
 	if name == "index.html" {
 		data = rewriteIndexBase(data, r.Header.Get("X-Forwarded-Prefix"))
+		if contentType := mime.TypeByExtension(path.Ext(name)); contentType != "" {
+			w.Header().Set("Content-Type", contentType)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		if contentType := mime.TypeByExtension(path.Ext(name)); contentType != "" {
+			w.Header().Set("Content-Type", contentType)
+		}
+		var etag string
+		if v, ok := s.assetETags.Load(name); ok {
+			etag = v.(string)
+		} else {
+			sum := sha256.Sum256(data)
+			etag = `"` + hex.EncodeToString(sum[:8]) + `"`
+			s.assetETags.Store(name, etag)
+		}
+		w.Header().Set("ETag", etag)
+		if hashedKanbanAssetRe.MatchString(name) {
+			w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
+		}
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 	}
-	if contentType := mime.TypeByExtension(path.Ext(name)); contentType != "" {
-		w.Header().Set("Content-Type", contentType)
-	}
-	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
 		return

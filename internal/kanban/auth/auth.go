@@ -23,6 +23,7 @@ type Session struct {
 
 type Manager struct {
 	db           *sql.DB
+	ro           *sql.DB
 	username     string
 	passwordHash [32]byte
 	secret       []byte

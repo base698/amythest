@@ -179,17 +179,28 @@ func (p *project) waits(r strand.Readiness) []Wait {
 	return out
 }
 
+type memberKey struct{ owner, id string }
+
 type index struct {
 	nodes    map[string]*strand.Node
 	children map[string][]string
 	graphs   map[string]string // workgraph ID to its epic
 	owner    map[string]string // bead to its workgraph ID
+	members  map[memberKey][]string
 	sources  map[string][]string
 	covered  map[string][]cover // cached, so an index serves one request
 }
 
 func indexGraph(g strand.Graph) index {
-	i := index{map[string]*strand.Node{}, map[string][]string{}, map[string]string{}, map[string]string{}, strand.HandoffSources(g), map[string][]cover{}}
+	i := index{
+		nodes:    map[string]*strand.Node{},
+		children: map[string][]string{},
+		graphs:   map[string]string{},
+		owner:    map[string]string{},
+		members:  map[memberKey][]string{},
+		sources:  strand.HandoffSources(g),
+		covered:  map[string][]cover{},
+	}
 	for _, n := range g.Nodes { // parents come first
 		i.nodes[n.ID] = n
 		i.children[n.Parent] = append(i.children[n.Parent], n.ID)
@@ -197,6 +208,10 @@ func indexGraph(g strand.Graph) index {
 		if n.Type == "epic" && n.Workgraph != nil && n.Workgraph.ID != "" {
 			i.graphs[n.Workgraph.ID] = n.ID
 			i.owner[n.ID] = n.Workgraph.ID
+		}
+		if n.Workgraph != nil && n.Workgraph.Member != nil && n.Workgraph.Member.ID != "" {
+			k := memberKey{i.owner[n.ID], n.Workgraph.Member.ID}
+			i.members[k] = append(i.members[k], n.ID)
 		}
 	}
 	return i
@@ -236,10 +251,8 @@ func (i index) covers(task string) []cover {
 				visit(i.graphs[graph])
 				continue
 			}
-			for source, m := range i.nodes {
-				if i.owner[source] == i.owner[id] && m.Workgraph != nil && m.Workgraph.Member != nil && m.Workgraph.Member.ID == f.From {
-					visit(source)
-				}
+			for _, source := range i.members[memberKey{i.owner[id], f.From}] {
+				visit(source)
 			}
 		}
 	}

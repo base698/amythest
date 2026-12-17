@@ -4,6 +4,7 @@
 package obsidian
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
@@ -79,7 +80,7 @@ func (p *wikilinkParser) Parse(parent ast.Node, block text.Reader, pc parser.Con
 		}
 		offset = 2
 	}
-	end := strings.Index(string(line[offset:]), "]]")
+	end := bytes.Index(line[offset:], []byte("]]"))
 	if end < 0 {
 		return nil
 	}

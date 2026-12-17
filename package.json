@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node web/build.mjs",
+    "typecheck": "tsc --noEmit",
     "test:web": "node --experimental-strip-types --test web/kanban-ui/*.test.ts web/src/*.test.ts web/canvas-ui/*.test.ts",
     "watch": "node web/build.mjs --watch"
   },

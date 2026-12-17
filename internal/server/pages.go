@@ -142,12 +142,7 @@ func (s *Server) handleNote(w http.ResponseWriter, r *http.Request) {
 		backlinks = append(backlinks, noteLink{Title: ref.Title, URL: s.noteURL(ref.Slug)})
 	}
 
-	canLink := false
-	if s.cfg.AuthMode == "private" && s.mux != nil && !strings.HasPrefix(n.Path, "kanban/") {
-		req, _ := http.NewRequest(http.MethodGet, "/kanban/api/strand", nil)
-		_, route := s.mux.Handler(req)
-		canLink = route == "/kanban/api/strand"
-	}
+	canLink := s.cfg.AuthMode == "private" && s.hasStrandNotes && !strings.HasPrefix(n.Path, "kanban/")
 	s.renderPage(w, pageData{
 		SiteName:    s.cfg.SiteName,
 		Base:        s.base(),
@@ -172,7 +167,17 @@ func (s *Server) handleNote(w http.ResponseWriter, r *http.Request) {
 // sync so a deleted note 404s on the next request instead of at the next
 // timer tick.
 func (s *Server) noteOutOfSync(v *vault.Vault, n *vault.Note) bool {
-	src, err := os.ReadFile(filepath.Join(v.Root, filepath.FromSlash(n.Path)))
+	p := filepath.Join(v.Root, filepath.FromSlash(n.Path))
+	info, err := os.Stat(p)
+	if err != nil {
+		return true
+	}
+	// Fast path: unchanged size and mtime avoids reading and hashing every note
+	// on every GET request.
+	if info.Size() == n.Size && info.ModTime().Equal(n.MTime) {
+		return false
+	}
+	src, err := os.ReadFile(p)
 	if err != nil {
 		return true
 	}

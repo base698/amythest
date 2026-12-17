@@ -101,9 +101,22 @@ func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Plugins may take minutes (e.g. transcription); never block the upload.
-	// The reconcile afterwards both picks up whatever the plugins appended and
-	// performs the global re-render the new slug calls for.
+	// Track on bgWG and bound concurrency so uploads cannot spawn unbounded
+	// plugin processes or race with server shutdown.
+	s.bgWG.Add(1)
 	go func() {
+		defer s.bgWG.Done()
+		if s.shareSem != nil {
+			select {
+			case s.shareSem <- struct{}{}:
+				defer func() { <-s.shareSem }()
+			case <-s.baseCtx.Done():
+				return
+			}
+		}
+		if s.baseCtx != nil && s.baseCtx.Err() != nil {
+			return
+		}
 		s.share.RunPlugins(up, mime, title)
 		s.scheduleFullReconcile()
 	}()

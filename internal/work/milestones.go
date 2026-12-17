@@ -285,7 +285,7 @@ func (s *Store) UnlinkMilestone(milestone, kind, ref string) error {
 // MilestoneLinks lists a milestone's links in the order they were added,
 // each pull request with the artifact the collector recorded for it.
 func (s *Store) MilestoneLinks(milestone string) ([]MilestoneLink, error) {
-	rows, e := s.db.Query(`SELECT milestone_id,kind,ref,added_at,added_by FROM milestone_links WHERE milestone_id=? ORDER BY added_at,kind,ref`, milestone)
+	rows, e := s.readDB().Query(`SELECT milestone_id,kind,ref,added_at,added_by FROM milestone_links WHERE milestone_id=? ORDER BY added_at,kind,ref`, milestone)
 	if e != nil {
 		return nil, e
 	}
@@ -302,17 +302,52 @@ func (s *Store) MilestoneLinks(milestone string) ([]MilestoneLink, error) {
 	if e = rows.Err(); e != nil {
 		return nil, e
 	}
-	for i := range out {
-		if out[i].Kind != "pr" {
+	var prArgs []any
+	var placeholders []string
+	seenRef := map[string]bool{}
+	for _, l := range out {
+		if l.Kind != "pr" {
 			continue
 		}
-		var a Artifact
-		e = s.db.QueryRow(`SELECT id,identity_key,kind,ref,title,repo,created FROM artifacts WHERE kind='pr' AND ref IN(?,?) ORDER BY created LIMIT 1`, prURLOf(out[i].Ref), prURLOf(out[i].Ref)+"/").
-			Scan(&a.ID, &a.Key, &a.Kind, &a.Ref, &a.Title, &a.Repo, &a.Created)
-		if e == nil {
-			out[i].Artifact = &a
-		} else if !errors.Is(e, sql.ErrNoRows) {
+		u := prURLOf(l.Ref)
+		for _, cand := range []string{u, u + "/"} {
+			if !seenRef[cand] {
+				seenRef[cand] = true
+				prArgs = append(prArgs, cand)
+				placeholders = append(placeholders, "?")
+			}
+		}
+	}
+	if len(prArgs) > 0 {
+		arows, e := s.readDB().Query(`SELECT id,identity_key,kind,ref,title,repo,created FROM artifacts WHERE kind='pr' AND ref IN(`+strings.Join(placeholders, ",")+`) ORDER BY created`, prArgs...)
+		if e != nil {
 			return nil, e
+		}
+		byURL := map[string]Artifact{}
+		for arows.Next() {
+			var a Artifact
+			if e = arows.Scan(&a.ID, &a.Key, &a.Kind, &a.Ref, &a.Title, &a.Repo, &a.Created); e != nil {
+				arows.Close()
+				return nil, e
+			}
+			norm := strings.TrimRight(a.Ref, "/")
+			if _, exists := byURL[norm]; !exists {
+				byURL[norm] = a
+			}
+		}
+		e = arows.Err()
+		arows.Close()
+		if e != nil {
+			return nil, e
+		}
+		for i := range out {
+			if out[i].Kind != "pr" {
+				continue
+			}
+			if a, ok := byURL[prURLOf(out[i].Ref)]; ok {
+				copyA := a
+				out[i].Artifact = &copyA
+			}
 		}
 	}
 	return out, nil

@@ -55,10 +55,21 @@ func main() {
 		})
 	}
 
+	// Clear write deadlines on streaming MCP endpoints so long-lived SSE
+	// sessions are not cut off by the server-wide WriteTimeout.
+	baseHandler := handler
+	handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/") {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+		}
+		baseHandler.ServeHTTP(w, r)
+	})
+
 	httpSrv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 		// Generous: share uploads up to 100MB pass through this server.
 		WriteTimeout: 5 * time.Minute,
 		IdleTimeout:  120 * time.Second,
@@ -75,13 +86,18 @@ func main() {
 		}
 	}()
 
-	go srv.RunRescanLoop(ctx)
+	rescanDone := make(chan struct{})
+	go func() {
+		defer close(rescanDone)
+		srv.RunRescanLoop(ctx)
+	}()
 
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
-	// In-flight requests are done (or timed out); close the server so the
+	<-rescanDone
+	// In-flight requests and rescans are done; close the server so the
 	// SQLite databases checkpoint cleanly.
 	if err := srv.Close(); err != nil {
 		slog.Error("close", "err", err)

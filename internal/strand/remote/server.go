@@ -180,14 +180,10 @@ func (s Server) read(ctx context.Context, project string, proof access.Proof, fi
 	if err := s.preflight(proof, project); err != nil {
 		return zero, nil, err
 	}
-	// Read is privileged. First verify enrollment, MAC and Read under
-	// the store lock, then join only the same whole-project revision.
+	// ReviewedSnapshot checks enrollment, MAC and Read under one store lock
+	// and one bd pass, returning a consistent snapshot + reviews pair.
 	client := s.Store.ForRequest(s.Authority, proof)
-	reviews, err := client.Reviews(ctx)
-	if err != nil {
-		return zero, nil, err
-	}
-	snap, err := client.Read(ctx)
+	snap, reviews, err := client.ReviewedSnapshot(ctx)
 	if err != nil {
 		return zero, nil, err
 	}

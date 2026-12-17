@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,7 +28,16 @@ func OpenCatalog(dataDir string) (*Catalog, error) {
 		return nil, err
 	}
 	path := filepath.Join(dataDir, "catalog.db")
-	rw, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	rwURI := (&url.URL{
+		Scheme:   "file",
+		Path:     filepath.ToSlash(abs),
+		RawQuery: "_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-4000)",
+	}).String()
+	rw, err := sql.Open("sqlite", rwURI)
 	if err != nil {
 		return nil, err
 	}
@@ -36,12 +46,18 @@ func OpenCatalog(dataDir string) (*Catalog, error) {
 		rw.Close()
 		return nil, err
 	}
-	ro, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+	roURI := (&url.URL{
+		Scheme:   "file",
+		Path:     filepath.ToSlash(abs),
+		RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-4000)",
+	}).String()
+	ro, err := sql.Open("sqlite", roURI)
 	if err != nil {
 		rw.Close()
 		return nil, err
 	}
 	ro.SetMaxOpenConns(4)
+	ro.SetMaxIdleConns(4)
 	return &Catalog{rw: rw, ro: ro}, nil
 }
 

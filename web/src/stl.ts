@@ -303,12 +303,34 @@ function mount(container: HTMLElement, mesh: Mesh) {
   meta.textContent = `${container.dataset.modelName || "model"} · ${mesh.triangles.toLocaleString()} triangles · drag to rotate, scroll to zoom, double-click to reset`
   container.appendChild(meta)
 
-  new ResizeObserver(schedule).observe(container)
+  const observer = new ResizeObserver(schedule)
+  observer.observe(container)
   document.addEventListener("themechange", schedule)
+  const cleanup = () => {
+    if (container.isConnected) return
+    activeCleanups.delete(cleanup)
+    observer.disconnect()
+    document.removeEventListener("themechange", schedule)
+    if (frame) {
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+    gl.getExtension("WEBGL_lose_context")?.loseContext()
+  }
+  activeCleanups.add(cleanup)
   draw()
 }
 
+const activeCleanups = new Set<() => void>()
+
+function cleanupDetachedModels() {
+  for (const cleanup of Array.from(activeCleanups)) {
+    cleanup()
+  }
+}
+
 export async function renderModels() {
+  cleanupDetachedModels()
   const nodes = Array.from(document.querySelectorAll<HTMLElement>(".model-embed[data-model-src]:not([data-model-state])"))
   for (const node of nodes) {
     node.dataset.modelState = "loading"

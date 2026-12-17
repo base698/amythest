@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 )
 
 func Dir() string {
@@ -19,7 +20,8 @@ func Dir() string {
 
 var mu sync.Mutex
 
-// Append writes one JSON record to <state>/<name>.jsonl.
+// Append writes one JSON record to <state>/<name>.jsonl under both an
+// in-process mutex and a cross-process flock.
 func Append(name string, rec any) error {
 	mu.Lock()
 	defer mu.Unlock()
@@ -31,6 +33,10 @@ func Append(name string, rec any) error {
 		return err
 	}
 	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return err
@@ -41,8 +47,17 @@ func Append(name string, rec any) error {
 
 // Seen returns the set of artifact keys already recorded.
 func Seen() map[string]bool {
+	mu.Lock()
+	defer mu.Unlock()
 	seen := map[string]bool{}
-	b, err := os.ReadFile(filepath.Join(Dir(), "artifacts.jsonl"))
+	f, err := os.Open(filepath.Join(Dir(), "artifacts.jsonl"))
+	if err != nil {
+		return seen
+	}
+	defer f.Close()
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_SH)
+	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	b, err := os.ReadFile(f.Name())
 	if err != nil {
 		return seen
 	}

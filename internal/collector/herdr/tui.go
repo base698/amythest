@@ -55,19 +55,24 @@ func (m Machine) dial() (io.ReadWriteCloser, error) {
 }
 
 type sshConn struct {
-	cmd *exec.Cmd
-	w   io.WriteCloser
-	r   io.ReadCloser
+	cmd       *exec.Cmd
+	w         io.WriteCloser
+	r         io.ReadCloser
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func (c *sshConn) Read(p []byte) (int, error)  { return c.r.Read(p) }
 func (c *sshConn) Write(p []byte) (int, error) { return c.w.Write(p) }
 func (c *sshConn) Close() error {
-	c.w.Close()
-	if c.cmd.Process != nil {
-		c.cmd.Process.Kill()
-	}
-	return c.cmd.Wait()
+	c.closeOnce.Do(func() {
+		_ = c.w.Close()
+		if c.cmd.Process != nil {
+			_ = c.cmd.Process.Kill()
+		}
+		c.closeErr = c.cmd.Wait()
+	})
+	return c.closeErr
 }
 
 var reqID atomic.Int64

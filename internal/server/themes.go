@@ -121,8 +121,19 @@ func writeThemeBlock(b *strings.Builder, selector string, tokens map[string]stri
 	b.WriteString("}\n")
 }
 
-func (s *Server) handleThemesCSS(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleThemesCSS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=300")
-	_, _ = w.Write([]byte(themesCSS(s.cfg.Themes)))
+	if s.cfg.AuthMode == "private" {
+		w.Header().Set("Cache-Control", "private, max-age=300")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+	}
+	if s.themesETag != "" {
+		w.Header().Set("ETag", s.themesETag)
+		if r.Header.Get("If-None-Match") == s.themesETag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	_, _ = w.Write(s.themesCSS)
 }

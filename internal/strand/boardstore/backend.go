@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -31,6 +32,7 @@ import (
 type Backend struct {
 	dir    string
 	now    func() time.Time
+	loadMu sync.Mutex
 	cached atomic.Pointer[generation]
 }
 type head struct {
@@ -92,7 +94,25 @@ func OpenBackend(dir string, now func() time.Time) (board.Backend, error) {
 	if err := b.read(func(g *generation) error { return nil }); err != nil {
 		return nil, err
 	}
+	b.cleanOrphanedOps()
 	return b, nil
+}
+
+// cleanOrphanedOps removes leftover .operation-* scratch directories from
+// crashed writers without touching published generations.
+func (b *Backend) cleanOrphanedOps() {
+	_ = b.lock(true, func() error {
+		entries, err := os.ReadDir(b.dir)
+		if err != nil {
+			return nil
+		}
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(e.Name(), ".operation-") {
+				_ = os.RemoveAll(filepath.Join(b.dir, e.Name()))
+			}
+		}
+		return nil
+	})
 }
 
 func (b *Backend) lock(exclusive bool, fn func() error) error {
@@ -199,6 +219,12 @@ func (b *Backend) load(ctx context.Context, refresh bool) (*generation, error) {
 		if v := b.cached.Load(); v != nil && reflect.DeepEqual(h, v.head) {
 			return v, nil
 		}
+		// Serialize cold-cache loads so concurrent readers do not stampede bd.
+		b.loadMu.Lock()
+		defer b.loadMu.Unlock()
+		if v := b.cached.Load(); v != nil && reflect.DeepEqual(h, v.head) {
+			return v, nil
+		}
 	}
 	p, err := migration.OpenProject(ctx, repo)
 	if err != nil {
@@ -270,22 +296,43 @@ func copyPayload(root, dest string, prior *Attachments, name, card string, a boa
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return empty, err
 	}
-	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return empty, err
-	}
 	h := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(out, h), io.LimitReader(in, a.Size+1))
-	if err = errors.Join(copyErr, out.Close()); err != nil {
-		return empty, err
-	}
-	if prior != nil && hex.EncodeToString(h.Sum(nil)) != prior.files[attachmentKey{card, a.ID}].SHA256 {
-		return empty, errInvalid
+	n, copyErr := io.Copy(h, io.LimitReader(in, a.Size+1))
+	if copyErr != nil {
+		return empty, copyErr
 	}
 	if n != a.Size {
 		return empty, errInvalid
 	}
-	return migration.Attachment{Ref: migration.Ref("attachment", card, a.ID), Card: card, ID: a.ID, Size: a.Size, Path: "kanban/" + rel, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+	sum := hex.EncodeToString(h.Sum(nil))
+	if prior != nil && sum != prior.files[attachmentKey{card, a.ID}].SHA256 {
+		return empty, errInvalid
+	}
+	// Hardlink verified immutable files when on the same filesystem to avoid
+	// duplicating attachment bytes on every write; fall back to copying across devices.
+	srcPath := ""
+	if prior != nil {
+		srcPath = filepath.Join(prior.root, strings.TrimPrefix(prior.files[attachmentKey{card, a.ID}].Path, "kanban/"))
+	} else {
+		srcPath = filepath.Join(root, rel)
+	}
+	if linkErr := os.Link(srcPath, path); linkErr != nil {
+		if _, err = in.Seek(0, io.SeekStart); err != nil {
+			return empty, err
+		}
+		out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return empty, err
+		}
+		copied, werr := io.Copy(out, io.LimitReader(in, a.Size+1))
+		if err = errors.Join(werr, out.Close()); err != nil {
+			return empty, err
+		}
+		if copied != a.Size {
+			return empty, errInvalid
+		}
+	}
+	return migration.Attachment{Ref: migration.Ref("attachment", card, a.ID), Card: card, ID: a.ID, Size: a.Size, Path: "kanban/" + rel, SHA256: sum}, nil
 }
 
 func payloads(boards []board.Board, root, dest string, prior *Attachments) ([]migration.Attachment, error) {

@@ -92,6 +92,11 @@ func Evaluate(g Graph, verdicts map[string]Verdict) map[string]Readiness {
 	return out
 }
 
+type localResult struct {
+	column Column
+	holds  []Hold
+}
+
 type evaluator struct {
 	byID     map[string]*Node
 	graphs   map[string]*Node   // workgraph ID to its epic
@@ -101,13 +106,14 @@ type evaluator struct {
 	lost     map[string][]Flow  // epic to handoffs that reached no recipient
 	verdicts map[string]Verdict
 	pending  map[string][]Hold
+	locals   map[string]localResult
 }
 
 func newEvaluator(g Graph, verdicts map[string]Verdict) *evaluator {
 	e := &evaluator{
 		byID: map[string]*Node{}, graphs: map[string]*Node{}, owner: map[string]string{},
 		inside: map[string][]*Node{}, rules: map[string][]*Node{}, lost: map[string][]Flow{},
-		verdicts: verdicts, pending: map[string][]Hold{},
+		verdicts: verdicts, pending: map[string][]Hold{}, locals: map[string]localResult{},
 	}
 	received := map[string]bool{}
 	for _, n := range g.Nodes {
@@ -253,7 +259,13 @@ func (e *evaluator) ancestorHolds(n *Node) []Hold {
 	var holds []Hold
 	chain, missing := e.ancestors(n)
 	for _, a := range chain {
-		column, own := e.local(a)
+		res, ok := e.locals[a.ID]
+		if !ok {
+			col, own := e.local(a)
+			res = localResult{column: col, holds: own}
+			e.locals[a.ID] = res
+		}
+		column, own := res.column, res.holds
 		i := slices.IndexFunc(own, func(h Hold) bool { return h.Kind.blocks() })
 		if i >= 0 {
 			holds = append(holds, Hold{HoldAncestor, a.ID, string(own[i].Kind) + ": " + own[i].Detail})

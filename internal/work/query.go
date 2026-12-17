@@ -33,7 +33,7 @@ func (s *Store) RunSnapshot(run string) (CardData, error) {
 }
 func (s *Store) snapshot(card, project, run string, details bool, after, before string) (CardData, error) {
 	out := CardData{Runs: []Run{}, Artifacts: []Artifact{}, Documents: []Document{}, Slots: []Slot{}, Machines: []Machine{}, Projects: []string{}, Sessions: []SessionProject{}}
-	tx, e := s.db.Begin()
+	tx, e := s.readDB().Begin()
 	if e != nil {
 		return out, e
 	}
@@ -135,7 +135,7 @@ func (s *Store) snapshot(card, project, run string, details bool, after, before 
 	if e != nil {
 		return out, e
 	}
-	if details {
+	if details && len(out.Runs) > 0 {
 		visible := map[string]int{}
 		for _, a := range out.Artifacts {
 			visible[a.RunID]++
@@ -143,13 +143,54 @@ func (s *Store) snapshot(card, project, run string, details bool, after, before 
 		for _, d := range out.Documents {
 			visible[d.Run]++
 		}
-		for i := range out.Runs {
-			var total int
-			e = tx.QueryRow(`SELECT (SELECT count(*) FROM documents WHERE run_id=? AND kind IN('chat','observation'))+(SELECT count(*) FROM links WHERE run_id=?)`, out.Runs[i].ID, out.Runs[i].ID).Scan(&total)
-			if e != nil {
+		totals := map[string]int{}
+		args := make([]any, len(out.Runs))
+		placeholders := make([]string, len(out.Runs))
+		for i, r := range out.Runs {
+			args[i] = r.ID
+			placeholders[i] = "?"
+		}
+		inClause := strings.Join(placeholders, ",")
+		docRows, e := tx.Query(`SELECT run_id, count(*) FROM documents WHERE kind IN('chat','observation') AND run_id IN (`+inClause+`) GROUP BY run_id`, args...)
+		if e != nil {
+			return out, e
+		}
+		for docRows.Next() {
+			var rid string
+			var cnt int
+			if e = docRows.Scan(&rid, &cnt); e != nil {
+				docRows.Close()
 				return out, e
 			}
-			out.Runs[i].Reviewable = visible[out.Runs[i].ID] == total
+			totals[rid] += cnt
+		}
+		if e = docRows.Err(); e != nil {
+			docRows.Close()
+			return out, e
+		}
+		docRows.Close()
+
+		linkRows, e := tx.Query(`SELECT run_id, count(*) FROM links WHERE run_id IN (`+inClause+`) GROUP BY run_id`, args...)
+		if e != nil {
+			return out, e
+		}
+		for linkRows.Next() {
+			var rid string
+			var cnt int
+			if e = linkRows.Scan(&rid, &cnt); e != nil {
+				linkRows.Close()
+				return out, e
+			}
+			totals[rid] += cnt
+		}
+		if e = linkRows.Err(); e != nil {
+			linkRows.Close()
+			return out, e
+		}
+		linkRows.Close()
+
+		for i := range out.Runs {
+			out.Runs[i].Reviewable = visible[out.Runs[i].ID] == totals[out.Runs[i].ID]
 		}
 	}
 
@@ -208,7 +249,7 @@ func (s *Store) Inbox() ([]Attention, error) {
 		}
 	}
 
-	pending, e := s.db.Query(`SELECT r.id,r.collector,r.session_id,r.card_id,r.project,r.finished,r.outcome,r.version,
+	pending, e := s.readDB().Query(`SELECT r.id,r.collector,r.session_id,r.card_id,r.project,r.finished,r.outcome,r.version,
  COALESCE(NULLIF(sl.tab,''),NULLIF(se.provider_ref,''),se.agent || ' session'),se.agent,
  COALESCE((SELECT substr(body,1,480) FROM documents WHERE run_id=r.id AND (kind='observation' OR (kind='chat' AND title='assistant')) ORDER BY created DESC,key DESC LIMIT 1),
  (SELECT a.title FROM links l JOIN artifacts a ON a.id=l.artifact_id WHERE l.run_id=r.id ORDER BY a.created DESC,a.id LIMIT 1),''),
@@ -257,7 +298,7 @@ func (s *Store) Inbox() ([]Attention, error) {
 			out = append(out, Attention{Subject: "slot:" + p.Collector + ":" + p.Pane, Reason: reason, Version: p.Session + ":" + p.LastOutput + ":" + p.Status, Card: card, Collector: p.Collector, Pane: p.Pane, Title: p.Tab, Session: p.Session, Project: p.Project})
 		}
 	}
-	rows, e := s.db.Query(`SELECT subject,version FROM snoozes WHERE until_at>?`, nowText(s.now()))
+	rows, e := s.readDB().Query(`SELECT subject,version FROM snoozes WHERE until_at>?`, nowText(s.now()))
 	if e != nil {
 		return nil, e
 	}

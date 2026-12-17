@@ -4,7 +4,11 @@ import { mutate } from "./csrf"
 // notes-source bases) become editable on double-click; Enter saves via
 // POST /api/notes/property, Escape or blur cancels.
 
+let bound = false
+
 export function setupBaseEditing() {
+  if (bound) return
+  bound = true
   document.addEventListener("dblclick", (e) => {
     const td = (e.target as HTMLElement).closest?.(
       "td.base-editable",

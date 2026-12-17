@@ -283,6 +283,11 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
 	default:
 		digest := r.PathValue("hash")
 		if r.Method == "PUT" {
+			maxBytes := s.cfg.Work.MediaMaxFile
+			if maxBytes <= 0 {
+				maxBytes = 50 << 20
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxBytes+1)
 			result, e = s.work.Upload(collector, digest, r.Body)
 		} else {
 			f, m, err := s.work.OpenMedia(digest)
@@ -335,6 +340,9 @@ func (s *Server) workCardExists(id string) bool {
 		return false
 	}
 	for _, b := range boards {
+		if b.Archived {
+			continue
+		}
 		v, e := s.kanban.Load(b.Name)
 		if e != nil || v.Archived {
 			continue

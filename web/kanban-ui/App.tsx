@@ -1157,11 +1157,16 @@ function ArchivePanel({ board, onClose, onRestore }: { board: string; onClose: (
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
-    let active = true
-    api<Card[]>(`${API_BASE}/boards/${board}/archive?q=${encodeURIComponent(query)}&limit=100`)
-      .then((value) => { if (active) { setCards(value); setError('') } })
-      .catch((caught) => { if (active) setError(message(caught)) })
-    return () => { active = false }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      api<Card[]>(`${API_BASE}/boards/${board}/archive?q=${encodeURIComponent(query)}&limit=100`, { signal: controller.signal })
+        .then((value) => { if (!controller.signal.aborted) { setCards(value); setError('') } })
+        .catch((caught) => { if (!controller.signal.aborted) setError(message(caught)) })
+    }, query ? 180 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
   }, [board, query])
   return <div className="modal-backdrop"><section className="modal archive-panel" role="dialog" aria-modal="true" aria-labelledby="archive-title"><header><div><p className="eyebrow">{displayName(board)} board</p><h2 id="archive-title">Archive</h2></div><button className="icon-button" onClick={onClose} aria-label="Close" type="button">×</button></header><label>Search archived cards<input aria-label="Search archived cards" maxLength={200} role="searchbox" value={query} onChange={(event) => setQuery(event.target.value)} /></label>{error && <div className="form-error" role="alert">{error}</div>}{cards.length === 0 ? <p className="muted">No archived cards match.</p> : cards.map((card) => <article className="job" key={card.id}><div><strong>{card.title}</strong>{card.labels.map((label) => <span className="label" key={label}>{label}</span>)}</div>{card.description && <p>{card.description}</p>}<p>Created {new Date(card.createdAt).toLocaleDateString()} · Updated {new Date(card.updatedAt).toLocaleDateString()} · Archived {card.doneAt ? new Date(card.doneAt).toLocaleDateString() : 'unknown'}</p><button aria-label={`Restore ${card.title}`} className="primary" disabled={busy === card.id} onClick={async () => { setBusy(card.id); setError(''); try { await onRestore(card); setCards((current) => current.filter((item) => item.id !== card.id)) } catch (caught) { setError(message(caught)) } finally { setBusy('') } }} type="button">{busy === card.id ? 'Restoring…' : 'Restore to Triage'}</button></article>)}</section></div>
 }

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NOTES_BASE } from './mount'
 import type { Card } from './BoardView'
 import './work.css'
@@ -16,8 +16,8 @@ export type Artifact = { identity_key: string; id: string; link_id: string; run_
 export type Document = { key: string; run_id: string; kind: string; title: string; body: string; created_at: string }
 export type SessionProject = { session_id: string; collector: string; agent: string; provider_ref: string; title: string; status: string; project: string; source_project: string; assigned: boolean; project_version: number }
 export type Snapshot = { projects: string[]; sessions: SessionProject[]; runs: Run[]; slots: Slot[]; machines: Machine[]; artifacts: Artifact[]; documents: Document[] }
-export async function read<T>(path: string): Promise<T | null> {
- const response = await fetch(`${API}${path}`, { credentials: 'same-origin' })
+export async function read<T>(path: string, signal?: AbortSignal): Promise<T | null> {
+ const response = await fetch(`${API}${path}`, { credentials: 'same-origin', signal })
  if (response.status === 404) return null
  if (!response.ok) throw new Error('Work is temporarily unavailable.')
  return response.json()
@@ -44,8 +44,11 @@ export function useProjectSnapshot(project = '', after = '', before = ''): Works
  useEffect(() => {
   mounted.current = true
   void refresh().catch(() => {})
-  const timer = project ? setInterval(() => { void refresh().catch(() => {}) }, 15000) : undefined
-  return () => { mounted.current = false; ++sequence.current; clearInterval(timer) }
+  const tick = () => { if (!document.hidden) void refresh().catch(() => {}) }
+  const timer = project ? setInterval(tick, 15000) : undefined
+  const onVisible = () => { if (!document.hidden && project) void refresh().catch(() => {}) }
+  document.addEventListener('visibilitychange', onVisible)
+  return () => { mounted.current = false; ++sequence.current; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
  }, [refresh, project])
  return { project, data: loaded?.key === key ? loaded.data : null, error: loaded?.key === key ? loaded.error : '', refresh }
 }
@@ -57,9 +60,57 @@ async function change(path: string, body: unknown) {
 export const WorkContext = createContext<{ data: Snapshot | null; inbox: Attention[]; refresh: () => Promise<void> }>({ data: null, inbox: [], refresh: async () => {} })
 export function WorkProvider({ children }: { children: ReactNode }) {
  const [data, setData] = useState<Snapshot | null>(null), [inbox, setInbox] = useState<Attention[]>([])
- async function refresh() { const [d, i] = await Promise.all([read<Snapshot>('/snapshot?summary=1'), read<Attention[]>('/inbox')]); setData(d); setInbox(i || []) }
- useEffect(() => { let active = true; const poll = async () => { try { const [d, i] = await Promise.all([read<Snapshot>('/snapshot?summary=1'), read<Attention[]>('/inbox')]); if (active) { setData(d); setInbox(i || []) } } catch { /* Keep the last snapshot during a transient disconnect. */ } }; void poll(); const timer = setInterval(poll, 15000); return () => { active = false; clearInterval(timer) } }, [])
- return <WorkContext.Provider value={{ data, inbox, refresh }}>{children}</WorkContext.Provider>
+ const lastKey = useRef('')
+ const disabled = useRef(false)
+ const load = useCallback(async (signal?: AbortSignal) => {
+  const [d, i] = await Promise.all([read<Snapshot>('/snapshot?summary=1', signal), read<Attention[]>('/inbox', signal)])
+  if (d === null) {
+   disabled.current = true
+   if (lastKey.current !== 'null') {
+    lastKey.current = 'null'
+    setData(null)
+    setInbox([])
+   }
+   return false
+  }
+  const nextInbox = i || []
+  const key = JSON.stringify([d, nextInbox])
+  if (key !== lastKey.current) {
+   lastKey.current = key
+   setData(d)
+   setInbox(nextInbox)
+  }
+  return true
+ }, [])
+ const refresh = useCallback(async () => {
+  disabled.current = false
+  await load()
+ }, [load])
+ useEffect(() => {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setInterval> | undefined
+  const poll = async () => {
+   if (controller.signal.aborted || document.hidden || disabled.current) return
+   try {
+    const enabled = await load(controller.signal)
+    if (!enabled && timer !== undefined) {
+     clearInterval(timer)
+     timer = undefined
+    }
+   } catch { /* Keep the last snapshot during a transient disconnect. */ }
+  }
+  void poll()
+  timer = setInterval(poll, 15000)
+  const onVisible = () => { if (!document.hidden && !disabled.current) void poll() }
+  document.addEventListener('visibilitychange', onVisible)
+  return () => {
+   controller.abort()
+   if (timer !== undefined) clearInterval(timer)
+   document.removeEventListener('visibilitychange', onVisible)
+  }
+ }, [load])
+ const value = useMemo(() => ({ data, inbox, refresh }), [data, inbox, refresh])
+ return <WorkContext.Provider value={value}>{children}</WorkContext.Provider>
 }
 export function useWorkEnabled() { return useContext(WorkContext).data !== null }
 export function WorkPill({ card }: { card: string }) {
@@ -74,7 +125,23 @@ export function WorkPanel({ card, workspace = '', readOnly = false }: { card: st
  const { data: overview, refresh } = useContext(WorkContext)
  const [data, setData] = useState<Snapshot | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false)
  async function reload() { setData(await read<Snapshot>(`/snapshot?card_id=${encodeURIComponent(card)}`)) }
- useEffect(() => { let active = true; async function poll() { try { const d = await read<Snapshot>(`/snapshot?card_id=${encodeURIComponent(card)}`); if (active) { setData(d); setError('') } } catch (e) { if (active) setError(String(e)) } }; void poll(); const t = setInterval(poll, 10000); return () => { active = false; clearInterval(t) } }, [card])
+ useEffect(() => {
+  const controller = new AbortController()
+  async function poll() {
+   if (controller.signal.aborted || document.hidden) return
+   try {
+    const d = await read<Snapshot>(`/snapshot?card_id=${encodeURIComponent(card)}`, controller.signal)
+    if (!controller.signal.aborted) { setData(d); setError('') }
+   } catch (e) {
+    if (!controller.signal.aborted) setError(String(e))
+   }
+  }
+  void poll()
+  const t = setInterval(poll, 10000)
+  const onVisible = () => { if (!document.hidden) void poll() }
+  document.addEventListener('visibilitychange', onVisible)
+  return () => { controller.abort(); clearInterval(t); document.removeEventListener('visibilitychange', onVisible) }
+ }, [card])
  async function act(path: string, value: unknown) { setBusy(true); setError(''); try { await change(path, value); await reload(); await refresh() } catch (e) { setError(String(e)) } finally { setBusy(false) } }
  if (!overview) return null
  return <section className="work-panel" aria-label="Card Work">

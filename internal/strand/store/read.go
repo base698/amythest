@@ -9,8 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 
@@ -140,12 +138,7 @@ func (t *transaction) projectRows(rows table) (strand.Graph, error) {
 			return strand.Graph{}, err
 		}
 	}
-	path := filepath.Join(t.home, "issues.jsonl")
-	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
-		return strand.Graph{}, err
-	}
-	defer os.Remove(path)
-	g, err := strand.ReadSnapshot(path)
+	g, err := strand.ReadSnapshotReader(&data)
 	g.ProjectID = t.project.ID
 	return g, err
 }

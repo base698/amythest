@@ -113,6 +113,22 @@ func (q *Queue) pollCodex(w CodexWatch) error {
 	}
 	r.Reset(f)
 	initial := offset
+	snap := q.Snapshot()
+	type codexOp struct {
+		lifecycle *Lifecycle
+		input     *stagedCodexInput
+	}
+	var ops []codexOp
+	// Track whether a run will be active for this Codex session while scanning
+	// this batch so user inputs arriving after task_started in the same poll
+	// batch are staged cleanly, without writing hub.json per JSONL line.
+	runActive := false
+	for _, session := range snap.Sessions {
+		if session.Pane.Agent == "codex" && session.Pane.Provider == w.Session && session.Run != "" {
+			runActive = true
+			break
+		}
+	}
 	for count := 0; count < 1000; count++ {
 		line, e := readCodexLine(r)
 		if e == io.EOF {
@@ -142,14 +158,24 @@ func (q *Queue) pollCodex(w CodexWatch) error {
 					return errors.New("Codex lifecycle missing turn identity")
 				}
 				h := Lifecycle{Agent: "codex", ID: "codex:" + hookKey(w.Session, record.Payload.Turn+":"+record.Payload.Type), At: record.Timestamp, Phase: phase, Provider: w.Session, Turn: record.Payload.Turn, Project: w.Project, Platform: w.Title, Outcome: outcome}
-				if e = q.Lifecycle(h); e != nil {
+				if e = normalizeLifecycle(&h); e != nil {
 					return e
+				}
+				ops = append(ops, codexOp{lifecycle: &h})
+				if phase == "start" {
+					runActive = true
+				} else if phase == "finish" {
+					runActive = false
 				}
 			}
 		}
-		if w.CaptureInputs && record.Type == "response_item" && record.Payload.Role == "user" && !record.Timestamp.IsZero() {
-			if e = q.codexInput(w, record, line); e != nil {
-				return e
+		if w.CaptureInputs && runActive && record.Type == "response_item" && record.Payload.Role == "user" && !record.Timestamp.IsZero() {
+			in, err := q.prepareCodexInput(w, record, line, snap.HookEvents)
+			if err != nil {
+				return err
+			}
+			if in != nil {
+				ops = append(ops, codexOp{input: in})
 			}
 		}
 		offset += int64(len(line))
@@ -157,9 +183,17 @@ func (q *Queue) pollCodex(w CodexWatch) error {
 	if offset == initial {
 		return nil
 	}
-	// Events and their durable receipts precede the checkpoint. A crash before
-	// this save replays safely instead of losing an event.
+	// Commit all parsed events, receipts, and the new offset atomically in one
+	// state save instead of rewriting and fsyncing hub.json per JSONL line.
 	return q.Update(func(s *State) error {
+		for _, op := range ops {
+			if op.lifecycle != nil {
+				applyLifecycle(s, *op.lifecycle)
+			}
+			if op.input != nil {
+				applyCodexInput(s, op.input)
+			}
+		}
 		if s.CodexOffsets == nil {
 			s.CodexOffsets = map[string]int64{}
 		}

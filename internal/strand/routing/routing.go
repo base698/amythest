@@ -302,7 +302,12 @@ func (w World) lineage(ref strand.BeadRef) ([]strand.BeadRef, error) {
 		parents[n.ID] = n.Parent
 	}
 	var path []strand.BeadRef
+	seen := map[string]bool{}
 	for id := ref.Bead; id != ""; id = parents[id] {
+		if seen[id] {
+			return nil, fmt.Errorf("%w: parent cycle at %q", history.ErrUnknown, id)
+		}
+		seen[id] = true
 		at, err := g.Ref(id)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", history.ErrUnknown, err)

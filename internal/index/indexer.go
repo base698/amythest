@@ -74,11 +74,25 @@ func (d *DB) Reconcile(v *vault.Vault, e *markdown.Engine) error {
 		}
 		existing[slug] = dbNote{hash: hash}
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
 	rows.Close()
 
+	// Deduplicate by slug (keeping the last note, matching vault.buildIndexes)
+	// so slug collisions do not oscillate across alternating rescans.
 	current := map[string]*vault.Note{}
+	order := make([]string, 0, len(v.Notes))
 	for _, n := range v.Notes {
+		if _, seen := current[n.Slug]; !seen {
+			order = append(order, n.Slug)
+		}
 		current[n.Slug] = n
+	}
+	uniqueNotes := make([]*vault.Note, 0, len(order))
+	for _, slug := range order {
+		uniqueNotes = append(uniqueNotes, current[slug])
 	}
 
 	var deleted []string
@@ -89,7 +103,7 @@ func (d *DB) Reconcile(v *vault.Vault, e *markdown.Engine) error {
 	}
 	slugSetChanged := len(deleted) > 0
 	var work []*vault.Note
-	for _, n := range v.Notes {
+	for _, n := range uniqueNotes {
 		old, ok := existing[n.Slug]
 		if !ok {
 			slugSetChanged = true
@@ -99,23 +113,73 @@ func (d *DB) Reconcile(v *vault.Vault, e *markdown.Engine) error {
 		}
 	}
 	if slugSetChanged {
-		work = v.Notes // re-render everything: resolution is global
+		work = uniqueNotes // re-render everything: resolution is global
 	}
 	if len(work) == 0 && len(deleted) == 0 {
 		return nil
 	}
 
-	tx, err := d.w.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	for _, slug := range deleted {
-		if err := deleteNote(tx, slug); err != nil {
+	if len(deleted) > 0 {
+		tx, err := d.w.Begin()
+		if err != nil {
+			return err
+		}
+		nw, err := prepareNoteWriter(tx)
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		for _, slug := range deleted {
+			if err := nw.deleteNote(slug); err != nil {
+				nw.close()
+				tx.Rollback()
+				return err
+			}
+		}
+		nw.close()
+		if err := tx.Commit(); err != nil {
 			return err
 		}
 	}
+
+	type preparedNote struct {
+		n         *vault.Note
+		body      []byte
+		res       *markdown.Result
+		noteTasks []tasks.Task
+		fields    []tasks.InlineField
+		items     []tasks.ListItem
+	}
+	const batchSize = 64
+	batch := make([]preparedNote, 0, min(batchSize, len(work)))
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		tx, err := d.w.Begin()
+		if err != nil {
+			return err
+		}
+		nw, err := prepareNoteWriter(tx)
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		for i := range batch {
+			item := &batch[i]
+			if err := nw.upsertNote(v, item.n, item.body, item.res, item.noteTasks, item.fields, item.items, salt); err != nil {
+				nw.close()
+				tx.Rollback()
+				return err
+			}
+		}
+		nw.close()
+		batch = batch[:0]
+		return tx.Commit()
+	}
+
+	// Render and parse notes outside the SQLite write transaction in bounded
+	// batches so reads/writes do not stall during file I/O or Chroma highlighting.
 	for _, n := range work {
 		body, err := v.ReadBody(n)
 		if err != nil {
@@ -128,11 +192,21 @@ func (d *DB) Reconcile(v *vault.Vault, e *markdown.Engine) error {
 			continue
 		}
 		noteTasks, fields, items := parseNoteTasks(n, body)
-		if err := upsertNote(tx, v, n, res, noteTasks, fields, items, salt); err != nil {
-			return err
+		batch = append(batch, preparedNote{
+			n:         n,
+			body:      body,
+			res:       res,
+			noteTasks: noteTasks,
+			fields:    fields,
+			items:     items,
+		})
+		if len(batch) >= batchSize {
+			if err := flush(); err != nil {
+				return err
+			}
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := flush(); err != nil {
 		return err
 	}
 	slog.Info("index reconcile", "rendered", len(work), "deleted", len(deleted),
@@ -140,27 +214,103 @@ func (d *DB) Reconcile(v *vault.Vault, e *markdown.Engine) error {
 	return nil
 }
 
-func deleteNote(tx *sql.Tx, slug string) error {
-	for _, q := range []string{
-		`DELETE FROM notes WHERE slug=?`,
-		`DELETE FROM links WHERE from_slug=?`,
-		`DELETE FROM tags WHERE slug=?`,
-		`DELETE FROM tasks WHERE slug=?`,
-		`DELETE FROM inline_fields WHERE slug=?`,
-		`DELETE FROM list_items WHERE slug=?`,
-		`DELETE FROM render_cache WHERE slug=?`,
-		`DELETE FROM notes_fts WHERE slug=?`,
-		`DELETE FROM retrieval_fts WHERE parent_slug=?`,
+type noteWriter struct {
+	delNotes        *sql.Stmt
+	delLinks        *sql.Stmt
+	delTags         *sql.Stmt
+	delTasks        *sql.Stmt
+	delFields       *sql.Stmt
+	delItems        *sql.Stmt
+	delRender       *sql.Stmt
+	delRetrieval    *sql.Stmt
+	delRetrievalMap *sql.Stmt
+	insNote         *sql.Stmt
+	insLink         *sql.Stmt
+	insTag          *sql.Stmt
+	insRender       *sql.Stmt
+	insRetrieval    *sql.Stmt
+	insRetrievalMap *sql.Stmt
+	insTask         *sql.Stmt
+	insField        *sql.Stmt
+	insItem         *sql.Stmt
+}
+
+func prepareNoteWriter(tx *sql.Tx) (*noteWriter, error) {
+	nw := &noteWriter{}
+	stmts := []struct {
+		dst **sql.Stmt
+		sql string
+	}{
+		{&nw.delNotes, `DELETE FROM notes WHERE slug=?`},
+		{&nw.delLinks, `DELETE FROM links WHERE from_slug=?`},
+		{&nw.delTags, `DELETE FROM tags WHERE slug=?`},
+		{&nw.delTasks, `DELETE FROM tasks WHERE slug=?`},
+		{&nw.delFields, `DELETE FROM inline_fields WHERE slug=?`},
+		{&nw.delItems, `DELETE FROM list_items WHERE slug=?`},
+		{&nw.delRender, `DELETE FROM render_cache WHERE slug=?`},
+		{&nw.delRetrieval, `DELETE FROM retrieval_fts WHERE rowid IN (SELECT fts_rowid FROM retrieval_fts_map WHERE parent_slug=?)`},
+		{&nw.delRetrievalMap, `DELETE FROM retrieval_fts_map WHERE parent_slug=?`},
+		{&nw.insNote, `INSERT INTO notes(slug,path,title,frontmatter,tags,aliases,mtime,ctime,hash,wordcount,archived,archived_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`},
+		{&nw.insLink, `INSERT OR IGNORE INTO links(from_slug,to_slug,kind) VALUES(?,?,?)`},
+		{&nw.insTag, `INSERT OR IGNORE INTO tags(tag,slug) VALUES(?,?)`},
+		{&nw.insRender, `INSERT INTO render_cache(slug,hash,html,toc,rendered_at) VALUES(?,?,?,?,?)`},
+		{&nw.insRetrieval, `INSERT INTO retrieval_fts(parent_slug,slug,title,content,tags,kind,source_date,date_source,url,archived,archived_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?)`},
+		{&nw.insRetrievalMap, `INSERT INTO retrieval_fts_map(parent_slug,fts_rowid) VALUES(?,?)`},
+		{&nw.insTask, `INSERT INTO tasks(slug,line,text,status,due,scheduled,start,recurrence,priority,done_date,tags,version,list,context) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`},
+		{&nw.insField, `INSERT INTO inline_fields(slug,line,key,value) VALUES(?,?,?,?)`},
+		{&nw.insItem, `INSERT INTO list_items(slug,line,text,status) VALUES(?,?,?,?)`},
+	}
+	for _, s := range stmts {
+		st, err := tx.Prepare(s.sql)
+		if err != nil {
+			nw.close()
+			return nil, err
+		}
+		*s.dst = st
+	}
+	return nw, nil
+}
+
+func (nw *noteWriter) close() {
+	for _, st := range []*sql.Stmt{
+		nw.delNotes, nw.delLinks, nw.delTags, nw.delTasks, nw.delFields, nw.delItems,
+		nw.delRender, nw.delRetrieval, nw.delRetrievalMap, nw.insNote, nw.insLink,
+		nw.insTag, nw.insRender, nw.insRetrieval, nw.insRetrievalMap, nw.insTask,
+		nw.insField, nw.insItem,
 	} {
-		if _, err := tx.Exec(q, slug); err != nil {
+		if st != nil {
+			_ = st.Close()
+		}
+	}
+}
+
+func (nw *noteWriter) deleteNote(slug string) error {
+	for _, st := range []*sql.Stmt{
+		nw.delNotes, nw.delLinks, nw.delTags, nw.delTasks,
+		nw.delFields, nw.delItems, nw.delRender, nw.delRetrieval, nw.delRetrievalMap,
+	} {
+		if _, err := st.Exec(slug); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func upsertNote(tx *sql.Tx, v *vault.Vault, n *vault.Note, res *markdown.Result, noteTasks []tasks.Task, fields []tasks.InlineField, items []tasks.ListItem, salt string) error {
-	if err := deleteNote(tx, n.Slug); err != nil {
+func (nw *noteWriter) insertRetrieval(parentSlug, slug, title, content, tags, kind, date, dateSource, link string, archived bool, reason string) error {
+	res, err := nw.insRetrieval.Exec(parentSlug, slug, title, content, tags, kind, date, dateSource, link, archived, reason)
+	if err != nil {
+		return err
+	}
+	rowid, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	_, err = nw.insRetrievalMap.Exec(parentSlug, rowid)
+	return err
+}
+
+func (nw *noteWriter) upsertNote(v *vault.Vault, n *vault.Note, body []byte, res *markdown.Result, noteTasks []tasks.Task, fields []tasks.InlineField, items []tasks.ListItem, salt string) error {
+	if err := nw.deleteNote(n.Slug); err != nil {
 		return err
 	}
 
@@ -171,8 +321,7 @@ func upsertNote(tx *sql.Tx, v *vault.Vault, n *vault.Note, res *markdown.Result,
 	tocJSON, _ := json.Marshal(res.TOC)
 	archived, archivedReason := archivedStatus(n, tags)
 
-	if _, err := tx.Exec(`INSERT INTO notes(slug,path,title,frontmatter,tags,aliases,mtime,ctime,hash,wordcount,archived,archived_reason)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+	if _, err := nw.insNote.Exec(
 		n.Slug, n.Path, n.Title, fmJSON, string(tagsJSON), string(aliasesJSON),
 		n.MTime.Unix(), ctimeUnix(n), versionedHash(v, n, salt), len(strings.Fields(res.Plain)),
 		archived, archivedReason); err != nil {
@@ -186,25 +335,19 @@ func upsertNote(tx *sql.Tx, v *vault.Vault, n *vault.Note, res *markdown.Result,
 			continue
 		}
 		seen[key] = true
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO links(from_slug,to_slug,kind) VALUES(?,?,?)`,
-			n.Slug, l.Slug, l.Kind); err != nil {
+		if _, err := nw.insLink.Exec(n.Slug, l.Slug, l.Kind); err != nil {
 			return err
 		}
 	}
 	for _, t := range tags {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO tags(tag,slug) VALUES(?,?)`, t, n.Slug); err != nil {
+		if _, err := nw.insTag.Exec(t, n.Slug); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO render_cache(slug,hash,html,toc,rendered_at) VALUES(?,?,?,?,?)`,
-		n.Slug, n.Hash, []byte(res.HTML), string(tocJSON), time.Now().Unix()); err != nil {
+	if _, err := nw.insRender.Exec(n.Slug, n.Hash, []byte(res.HTML), string(tocJSON), time.Now().Unix()); err != nil {
 		return err
 	}
-	if err := indexRetrieval(tx, v, n, res.Plain, tags, noteTasks, archived, archivedReason); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`INSERT INTO notes_fts(slug,title,content,tags) VALUES(?,?,?,?)`,
-		n.Slug, n.Title, res.Plain, strings.Join(tags, " ")); err != nil {
+	if err := indexRetrieval(nw, n, body, res.Plain, tags, noteTasks, archived, archivedReason); err != nil {
 		return err
 	}
 	list := isTaskList(n)
@@ -212,22 +355,19 @@ func upsertNote(tx *sql.Tx, v *vault.Vault, n *vault.Note, res *markdown.Result,
 		t.Version = n.Hash
 		tagsJSON, _ := json.Marshal(orEmpty(t.Tags))
 		contextJSON, _ := json.Marshal(orEmpty(t.Context))
-		if _, err := tx.Exec(`INSERT INTO tasks(slug,line,text,status,due,scheduled,start,recurrence,priority,done_date,tags,version,list,context)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		if _, err := nw.insTask.Exec(
 			t.Slug, t.Line, t.Text, t.Status, t.Due, t.Scheduled, t.Start,
 			t.Recurrence, t.Priority, t.DoneDate, string(tagsJSON), t.Version, list, string(contextJSON)); err != nil {
 			return err
 		}
 	}
 	for _, f := range fields {
-		if _, err := tx.Exec(`INSERT INTO inline_fields(slug,line,key,value) VALUES(?,?,?,?)`,
-			n.Slug, f.Line, f.Key, f.Value); err != nil {
+		if _, err := nw.insField.Exec(n.Slug, f.Line, f.Key, f.Value); err != nil {
 			return err
 		}
 	}
 	for _, it := range items {
-		if _, err := tx.Exec(`INSERT INTO list_items(slug,line,text,status) VALUES(?,?,?,?)`,
-			n.Slug, it.Line, it.Text, it.Status); err != nil {
+		if _, err := nw.insItem.Exec(n.Slug, it.Line, it.Text, it.Status); err != nil {
 			return err
 		}
 	}

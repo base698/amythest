@@ -19,8 +19,12 @@ const canvasID = rootEl.dataset.id || ""
 // Fonts are served from our own bundle (see web/build.mjs), never a CDN.
 ;(window as any).EXCALIDRAW_ASSET_PATH = `${location.origin}${base}static/canvas-ui/`
 
-// Excalidraw is large: load it after the asset path is set.
-const ex = await import("@excalidraw/excalidraw")
+// Excalidraw is large: only load it when opening a specific canvas editor,
+// not on the /canvas/ list page.
+let ex!: typeof import("@excalidraw/excalidraw")
+if (canvasID) {
+  ex = await import("@excalidraw/excalidraw")
+}
 
 interface Meta {
   id: string
@@ -485,7 +489,7 @@ function Editor({ id }: { id: string }) {
     let stopped = false
     let busy = false
     const tick = async () => {
-      if (stopped || busy || savingRef.current || !apiRef.current) return
+      if (stopped || busy || document.hidden || savingRef.current || !apiRef.current) return
       busy = true
       try {
         const m = await api<Meta>("GET", `/${id}/meta`)
@@ -511,9 +515,14 @@ function Editor({ id }: { id: string }) {
     }
     void tick()
     const t = window.setInterval(tick, 2000)
+    const onVisible = () => {
+      if (!document.hidden) void tick()
+    }
+    document.addEventListener("visibilitychange", onVisible)
     return () => {
       stopped = true
       window.clearInterval(t)
+      document.removeEventListener("visibilitychange", onVisible)
     }
   }, [id, status === "loading" || status === "error", applyInbox])
 

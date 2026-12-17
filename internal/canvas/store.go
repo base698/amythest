@@ -126,8 +126,9 @@ func (s *Store) SetLinkIf(id string, l Placement, expected *Placement) (Meta, er
 	if err != nil {
 		return Meta{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	mu := s.lockFor(id)
+	mu.Lock()
+	defer mu.Unlock()
 	m, err := readMeta(dir)
 	if err != nil {
 		return Meta{}, err
@@ -162,9 +163,14 @@ type SaveInput struct {
 }
 
 type Store struct {
-	root string
-	mu   sync.Mutex
-	now  func() time.Time
+	root  string
+	locks sync.Map // canvas id -> *sync.Mutex
+	now   func() time.Time
+}
+
+func (s *Store) lockFor(id string) *sync.Mutex {
+	v, _ := s.locks.LoadOrStore(id, &sync.Mutex{})
+	return v.(*sync.Mutex)
 }
 
 func New(root string) (*Store, error) {
@@ -210,10 +216,11 @@ func cleanTitle(t string) string {
 // Create makes an empty canvas. Seed items (for example the Mermaid an agent
 // starts from) go into the inbox so the editor places them on first open.
 func (s *Store) Create(title string, link Placement, seed ...InboxItem) (Meta, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.now().UTC()
 	m := Meta{ID: newID(), Title: cleanTitle(title), Created: now, Updated: now}
+	mu := s.lockFor(m.ID)
+	mu.Lock()
+	defer mu.Unlock()
 	link.apply(&m)
 	dir := filepath.Join(s.root, m.ID)
 	if err := os.MkdirAll(filepath.Join(dir, "inbox"), 0o700); err != nil {
@@ -269,8 +276,9 @@ func (s *Store) Delete(id string) error {
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	mu := s.lockFor(id)
+	mu.Lock()
+	defer mu.Unlock()
 	if _, err := readMeta(dir); err != nil {
 		return err
 	}
@@ -306,6 +314,9 @@ func (s *Store) Scene(id string) (Meta, []byte, error) {
 	if err != nil {
 		return Meta{}, nil, err
 	}
+	mu := s.lockFor(id)
+	mu.Lock()
+	defer mu.Unlock()
 	m, err := readMeta(dir)
 	if err != nil {
 		return Meta{}, nil, err
@@ -324,8 +335,9 @@ func (s *Store) Drawing(id, kind string) ([]byte, Meta, error) {
 	if kind != "svg" && kind != "png" {
 		return nil, Meta{}, ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	mu := s.lockFor(id)
+	mu.Lock()
+	defer mu.Unlock()
 	m, err := readMeta(dir)
 	if err != nil {
 		return nil, Meta{}, err
@@ -376,8 +388,9 @@ func (s *Store) Save(id string, in SaveInput) (Meta, error) {
 	if len(in.PNG) > 0 && !strings.HasPrefix(string(in.PNG[:min(8, len(in.PNG))]), "\x89PNG\r\n\x1a\n") {
 		return Meta{}, fmt.Errorf("%w: rendering is not a PNG", ErrInvalid)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	mu := s.lockFor(id)
+	mu.Lock()
+	defer mu.Unlock()
 	m, err := readMeta(dir)
 	if err != nil {
 		return Meta{}, err
@@ -425,8 +438,9 @@ func (s *Store) Send(id, message string) (Meta, error) {
 	if r := []rune(strings.TrimSpace(message)); len(r) > MaxMessageRunes {
 		message = string(r[:MaxMessageRunes])
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	mu := s.lockFor(id)
+	mu.Lock()
+	defer mu.Unlock()
 	m, err := readMeta(dir)
 	if err != nil {
 		return Meta{}, err
@@ -444,8 +458,9 @@ func (s *Store) Push(id string, item InboxItem) (Meta, InboxItem, error) {
 	if err != nil {
 		return Meta{}, item, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	mu := s.lockFor(id)
+	mu.Lock()
+	defer mu.Unlock()
 	m, err := readMeta(dir)
 	if err != nil {
 		return Meta{}, item, err
@@ -584,8 +599,9 @@ func (s *Store) ApplyOps(id string, ops Ops) (Meta, error) {
 	if len(ops.Upsert)+len(ops.Delete) > maxOpsElements {
 		return Meta{}, fmt.Errorf("%w: too many operations", ErrInvalid)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	mu := s.lockFor(id)
+	mu.Lock()
+	defer mu.Unlock()
 	m, err := readMeta(dir)
 	if err != nil {
 		return Meta{}, err

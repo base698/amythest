@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "web/src/**/*.ts",
+    "web/src/**/*.tsx",
+    "web/src/**/*.d.ts",
+    "web/kanban-ui/**/*.ts",
+    "web/kanban-ui/**/*.tsx",
+    "web/canvas-ui/**/*.ts",
+    "web/canvas-ui/**/*.tsx"
+  ],
+  "exclude": [
+    "web/**/*.test.ts",
+    "web/**/*.test.tsx",
+    "node_modules"
+  ]
+}

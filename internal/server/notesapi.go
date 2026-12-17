@@ -26,7 +26,9 @@ func (s *Server) handleNotesList(w http.ResponseWriter, r *http.Request) {
 		out = append(out, entry{Slug: n.Slug, Title: n.Title, Path: n.Path, MTime: n.MTime.Unix(), Size: n.Size})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	w.Header().Set("Cache-Control", "public, max-age=60")
+	if s.cfg.AuthMode != "private" {
+		w.Header().Set("Cache-Control", "public, max-age=60")
+	}
 	s.writeJSON(w, out)
 }
 

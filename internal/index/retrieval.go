@@ -1,7 +1,6 @@
 package index
 
 import (
-	"database/sql"
 	"fmt"
 	"net/url"
 	"path"
@@ -50,17 +49,12 @@ func relativeNoteURL(slug string) string {
 	}
 	return strings.Join(parts, "/")
 }
-func insertDocument(tx *sql.Tx, n *vault.Note, slug, title, content, tags, kind, date, dateSource, link string, archived bool, reason string) error {
-	_, err := tx.Exec(`INSERT INTO retrieval_fts(parent_slug,slug,title,content,tags,kind,source_date,date_source,url,archived,archived_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, n.Slug, slug, title, content, tags, kind, date, dateSource, link, archived, reason)
-	return err
+func insertDocument(nw *noteWriter, n *vault.Note, slug, title, content, tags, kind, date, dateSource, link string, archived bool, reason string) error {
+	return nw.insertRetrieval(n.Slug, slug, title, content, tags, kind, date, dateSource, link, archived, reason)
 }
-func indexRetrieval(tx *sql.Tx, v *vault.Vault, n *vault.Note, plain string, tags []string, noteTasks []tasks.Task, archived bool, reason string) error {
+func indexRetrieval(nw *noteWriter, n *vault.Note, body []byte, plain string, tags []string, noteTasks []tasks.Task, archived bool, reason string) error {
 	date, dateSource := sourceDate(n)
 	if strings.HasPrefix(n.Path, "kanban/") && (path.Base(n.Path) == "board.md" || path.Base(n.Path) == "done.md") {
-		body, err := v.ReadBody(n)
-		if err != nil {
-			return err
-		}
 		raw := []byte("---\n" + n.FM.Raw + "\n---\n" + string(body))
 		b, err := board.ParseSnapshot(raw, n.Path)
 		if err != nil {
@@ -86,7 +80,7 @@ func indexRetrieval(tx *sql.Tx, v *vault.Vault, n *vault.Note, plain string, tag
 			if done {
 				link = relativeNoteURL(n.Slug) + "#" + url.PathEscape(c.ID)
 			}
-			if err := insertDocument(tx, n, n.Slug, c.Title, content, strings.Join(c.Labels, " "), "card", cd, ds, link, done, why); err != nil {
+			if err := insertDocument(nw, n, n.Slug, c.Title, content, strings.Join(c.Labels, " "), "card", cd, ds, link, done, why); err != nil {
 				return err
 			}
 		}
@@ -97,11 +91,11 @@ func indexRetrieval(tx *sql.Tx, v *vault.Vault, n *vault.Note, plain string, tag
 		kind = "job"
 	}
 	content := plain + "\n" + strings.Join(n.FM.MetaStrings("aliases"), " ")
-	if err := insertDocument(tx, n, n.Slug, n.Title, content, strings.Join(tags, " "), kind, date, dateSource, relativeNoteURL(n.Slug), archived, reason); err != nil {
+	if err := insertDocument(nw, n, n.Slug, n.Title, content, strings.Join(tags, " "), kind, date, dateSource, relativeNoteURL(n.Slug), archived, reason); err != nil {
 		return err
 	}
 	for _, t := range noteTasks {
-		if err := insertDocument(tx, n, n.Slug, t.Text, t.Text, strings.Join(t.Tags, " "), "task", date, dateSource, relativeNoteURL(n.Slug), archived || t.Status == tasks.StatusDone, reason); err != nil {
+		if err := insertDocument(nw, n, n.Slug, t.Text, t.Text, strings.Join(t.Tags, " "), "task", date, dateSource, relativeNoteURL(n.Slug), archived || t.Status == tasks.StatusDone, reason); err != nil {
 			return err
 		}
 	}

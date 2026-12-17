@@ -7,6 +7,7 @@ package index
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -28,7 +29,6 @@ CREATE TABLE IF NOT EXISTS notes(
   archived        INTEGER NOT NULL DEFAULT 0,  -- 1 when frontmatter or tags mark the note archived
   archived_reason TEXT NOT NULL DEFAULT ''     -- provenance, e.g. "frontmatter:status" or "tag:archive"
 );
-CREATE INDEX IF NOT EXISTS notes_archived ON notes(archived);
 CREATE TABLE IF NOT EXISTS links(
   from_slug TEXT NOT NULL,
   to_slug   TEXT NOT NULL,
@@ -59,7 +59,6 @@ CREATE TABLE IF NOT EXISTS tasks(
   context    TEXT NOT NULL DEFAULT '[]',
   list       INTEGER NOT NULL DEFAULT 0   -- 1 when the note is a list (frontmatter tasks: list)
 );
-CREATE INDEX IF NOT EXISTS tasks_due ON tasks(status, due);
 CREATE INDEX IF NOT EXISTS tasks_slug ON tasks(slug);
 CREATE TABLE IF NOT EXISTS inline_fields(
   slug  TEXT NOT NULL,
@@ -67,15 +66,14 @@ CREATE TABLE IF NOT EXISTS inline_fields(
   key   TEXT NOT NULL,
   value TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS inline_fields_key ON inline_fields(key);
-CREATE INDEX IF NOT EXISTS inline_fields_slug ON inline_fields(slug);
+CREATE INDEX IF NOT EXISTS inline_fields_slug_line ON inline_fields(slug, line);
 CREATE TABLE IF NOT EXISTS list_items(
   slug   TEXT NOT NULL,
   line   INTEGER NOT NULL,
   text   TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT ''  -- '' plain bullet, else checkbox status
 );
-CREATE INDEX IF NOT EXISTS list_items_slug ON list_items(slug);
+CREATE INDEX IF NOT EXISTS list_items_slug_line ON list_items(slug, line);
 CREATE TABLE IF NOT EXISTS render_cache(
   slug        TEXT PRIMARY KEY,
   hash        TEXT NOT NULL,   -- note hash + dependency fingerprint
@@ -83,22 +81,34 @@ CREATE TABLE IF NOT EXISTS render_cache(
   toc         TEXT NOT NULL DEFAULT '[]',
   rendered_at INTEGER NOT NULL
 );
-CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
-  slug UNINDEXED, title, content, tags,
-  tokenize='porter unicode61 remove_diacritics 2'
-);
 CREATE VIRTUAL TABLE IF NOT EXISTS retrieval_fts USING fts5(
   parent_slug UNINDEXED, slug UNINDEXED, title, content, tags,
   kind UNINDEXED, source_date UNINDEXED, date_source UNINDEXED,
   url UNINDEXED, archived UNINDEXED, archived_reason UNINDEXED,
   tokenize='porter unicode61 remove_diacritics 2'
 );
+CREATE TABLE IF NOT EXISTS retrieval_fts_map(
+  parent_slug TEXT NOT NULL,
+  fts_rowid   INTEGER PRIMARY KEY
+);
+CREATE INDEX IF NOT EXISTS retrieval_fts_map_slug ON retrieval_fts_map(parent_slug);
 `
 
 // schemaVersion invalidates the whole database when the DDL changes.
-const schemaVersion = 8
+const schemaVersion = 9
 
-const dsnOpts = "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=mmap_size(268435456)"
+const (
+	writerPragmas = "_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=mmap_size(268435456)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-8000)"
+	readerPragmas = "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)&_pragma=mmap_size(268435456)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-8000)"
+)
+
+func sqliteURI(path, rawQuery string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs), RawQuery: rawQuery}).String()
+}
 
 // Open opens (creating if needed) the index database in dataDir. Writes go
 // through a dedicated single connection; reads use a small pool so page
@@ -110,7 +120,7 @@ func Open(dataDir string) (*DB, error) {
 	}
 	path := filepath.Join(dataDir, "index.db")
 
-	w, err := sql.Open("sqlite", path+dsnOpts)
+	w, err := sql.Open("sqlite", sqliteURI(path, writerPragmas))
 	if err != nil {
 		return nil, err
 	}
@@ -119,9 +129,12 @@ func Open(dataDir string) (*DB, error) {
 	// Everything here is derived data, so migrations are just "start over":
 	// on any schema change, drop and reindex.
 	var version int
-	_ = w.QueryRow(`PRAGMA user_version`).Scan(&version)
+	if err := w.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("read schema version: %w", err)
+	}
 	if version != schemaVersion {
-		for _, t := range []string{"notes", "links", "tags", "tasks", "inline_fields", "list_items", "render_cache", "notes_fts", "retrieval_fts"} {
+		for _, t := range []string{"notes", "links", "tags", "tasks", "inline_fields", "list_items", "render_cache", "notes_fts", "retrieval_fts", "retrieval_fts_map"} {
 			if _, err := w.Exec(`DROP TABLE IF EXISTS ` + t); err != nil {
 				w.Close()
 				return nil, err
@@ -137,12 +150,13 @@ func Open(dataDir string) (*DB, error) {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 
-	r, err := sql.Open("sqlite", path+dsnOpts)
+	r, err := sql.Open("sqlite", sqliteURI(path, readerPragmas))
 	if err != nil {
 		w.Close()
 		return nil, err
 	}
 	r.SetMaxOpenConns(4)
+	r.SetMaxIdleConns(4)
 	return &DB{r: r, w: w}, nil
 }
 

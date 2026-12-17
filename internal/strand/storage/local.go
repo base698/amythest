@@ -177,17 +177,27 @@ func (l *Local) Put(ctx context.Context, p artifact.Pointer, src io.Reader) erro
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	// Read one excess byte to distinguish a valid prefix from a valid file.
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	// Read one excess byte to distinguish a valid prefix from a valid file,
+	// and hash in flight to avoid reading the temp file back from disk.
 	if p.Size < math.MaxInt64 {
 		src = io.LimitReader(src, p.Size+1)
 	}
-	_, copyErr := io.Copy(f, contextReader{ctx, src})
+	h := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(f, h), contextReader{ctx, src})
+	var syncErr error
+	if copyErr == nil {
+		syncErr = f.Sync()
+	}
 	closeErr := f.Close()
-	if err := errors.Join(copyErr, closeErr); err != nil {
+	if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
 		return err
 	}
-	return l.publish(ctx, p, f.Name(), key)
+	if n != p.Size || fmt.Sprintf("sha256:%x", h.Sum(nil)) != p.OID {
+		return fmt.Errorf("%w: content does not match %s", ErrIntegrity, p.OID)
+	}
+	return l.publishVerified(ctx, p, tmp, key)
 }
 
 func checkTemp(ctx context.Context, p artifact.Pointer, tmp string) error {
@@ -204,12 +214,28 @@ func (l *Local) publish(ctx context.Context, p artifact.Pointer, tmp, key string
 	if err := checkTemp(ctx, p, tmp); err != nil {
 		return err
 	}
-	ok, err := l.Has(ctx, p)
-	if ok || (err != nil && !errors.Is(err, ErrIntegrity)) {
-		return err
+	return l.publishVerified(ctx, p, tmp, key)
+}
+
+func (l *Local) publishVerified(ctx context.Context, p artifact.Pointer, tmp, key string) error {
+	dest := filepath.Join(l.dir, key)
+	if _, statErr := os.Lstat(dest); statErr == nil {
+		ok, err := l.Has(ctx, p)
+		if ok || (err != nil && !errors.Is(err, ErrIntegrity)) {
+			return err
+		}
+	} else if !errors.Is(statErr, fs.ErrNotExist) {
+		return statErr
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(l.dir, key))
+	if err := os.Rename(tmp, dest); err != nil {
+		return err
+	}
+	if d, err := os.Open(l.dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
 }

@@ -57,10 +57,11 @@ function useSnapshot(project: string, boardData?: unknown) {
   useEffect(() => {
     const controller = new AbortController()
     let active = false
-    async function load(forceHistory = false) {
+    async function load(forceHistory = false, showBusy = false) {
       if (active || document.hidden) return
       active = true
-      setBusy(true)
+      const hadSnapshot = Boolean(current.current)
+      if (showBusy || !hadSnapshot) setBusy(true)
       const started = generation.current
       try {
         const response = await fetchStrandProject(project, controller.signal)
@@ -86,12 +87,12 @@ function useSnapshot(project: string, boardData?: unknown) {
         if (!controller.signal.aborted && started === generation.current) setError('Could not refresh this snapshot. Try again.')
       } finally {
         active = false
-        if (!controller.signal.aborted) setBusy(false)
+        if (!controller.signal.aborted && (showBusy || !hadSnapshot)) setBusy(false)
       }
     }
-    void load(true)
-    const timer = window.setInterval(load, 15000)
-    const visible = () => void load(true)
+    void load(true, true)
+    const timer = window.setInterval(() => void load(false, false), 15000)
+    const visible = () => { if (!document.hidden) void load(true, false) }
     document.addEventListener('visibilitychange', visible)
     return () => {
       controller.abort()

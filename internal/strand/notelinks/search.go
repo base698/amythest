@@ -94,6 +94,13 @@ func (c *Catalog) Search(g Grants, q string, o index.SearchOptions) ([]Hit, erro
 	o.Limit = 50
 	// A non-nil caller scope is an additional Notes-only restriction.
 	scope := o.Slugs
+	var scopeSet map[string]bool
+	if scope != nil {
+		scopeSet = make(map[string]bool, len(scope))
+		for _, slug := range scope {
+			scopeSet[slug] = true
+		}
+	}
 	o.Slugs = []string{}
 	query := strings.ToLower(strings.ReplaceAll(q, `"`, ""))
 	terms := strings.Fields(query)
@@ -103,7 +110,7 @@ func (c *Catalog) Search(g Grants, q string, o index.SearchOptions) ([]Hit, erro
 			continue
 		}
 		if r.Kind == "note" {
-			if scope == nil || slices.Contains(scope, r.Slug) {
+			if scopeSet == nil || scopeSet[r.Slug] {
 				o.Slugs = append(o.Slugs, r.Slug)
 			}
 			continue

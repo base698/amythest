@@ -11,15 +11,24 @@ import (
 	"github.com/base698/amythest/internal/strand/review"
 )
 
+type memberKey struct{ owner, id string }
+
 type index struct {
 	nodes    map[string]*strand.Node
 	children map[string][]string
 	graphs   map[string]string
 	owner    map[string]string
+	members  map[memberKey][]string
 }
 
 func indexGraph(g strand.Graph) index {
-	i := index{map[string]*strand.Node{}, map[string][]string{}, map[string]string{}, map[string]string{}}
+	i := index{
+		nodes:    map[string]*strand.Node{},
+		children: map[string][]string{},
+		graphs:   map[string]string{},
+		owner:    map[string]string{},
+		members:  map[memberKey][]string{},
+	}
 	for _, n := range g.Nodes {
 		i.nodes[n.ID] = n
 		i.children[n.Parent] = append(i.children[n.Parent], n.ID)
@@ -27,6 +36,10 @@ func indexGraph(g strand.Graph) index {
 		if n.Type == "epic" && n.Workgraph != nil && n.Workgraph.ID != "" {
 			i.graphs[n.Workgraph.ID] = n.ID
 			i.owner[n.ID] = n.Workgraph.ID
+		}
+		if n.Workgraph != nil && n.Workgraph.Member != nil && n.Workgraph.Member.ID != "" {
+			k := memberKey{i.owner[n.ID], n.Workgraph.Member.ID}
+			i.members[k] = append(i.members[k], n.ID)
 		}
 	}
 	return i
@@ -119,10 +132,8 @@ func (e *Engine) versions(i index, metadata map[string]json.RawMessage) (map[str
 				if graph, cross := strings.CutPrefix(f.From, "workgraph:"); cross {
 					visit(i.graphs[graph])
 				} else {
-					for source, m := range i.nodes {
-						if i.owner[source] == i.owner[id] && m.Workgraph != nil && m.Workgraph.Member != nil && m.Workgraph.Member.ID == f.From {
-							visit(source)
-						}
+					for _, source := range i.members[memberKey{i.owner[id], f.From}] {
+						visit(source)
 					}
 				}
 			}

@@ -110,32 +110,48 @@ func jsonSafeFloat(value float64, finite any) any {
 
 var fmDelim = []byte("---")
 
-// ParseFrontmatter splits an optional leading `---` YAML block from src and
-// parses it. It never panics and never returns a parse failure as a hard
-// error: the body is always usable. If a frontmatter block is present but
-// malformed it is still stripped from the body.
-func ParseFrontmatter(src []byte) (fm Frontmatter, body []byte) {
-	body = src
+// splitFrontmatter separates an optional leading `---` YAML block from body
+// without parsing the YAML.
+func splitFrontmatter(src []byte) (block, body []byte, ok bool) {
 	rest, ok := bytes.CutPrefix(src, fmDelim)
 	if !ok {
-		return fm, body
+		return nil, src, false
 	}
 	// Delimiter line must be exactly "---" (allow trailing \r).
 	rest, ok = bytes.CutPrefix(bytes.TrimPrefix(rest, []byte("\r")), []byte("\n"))
 	if !ok {
-		return fm, body
+		return nil, src, false
 	}
 	end := findClosingDelim(rest)
 	if end < 0 {
-		return fm, body
+		return nil, src, false
 	}
-	block := rest[:end]
+	block = rest[:end]
 	after := rest[end:]
 	// Skip the closing delimiter line.
 	if i := bytes.IndexByte(after, '\n'); i >= 0 {
 		after = after[i+1:]
 	} else {
 		after = nil
+	}
+	return block, after, true
+}
+
+// StripFrontmatter removes an optional leading `---` frontmatter block without
+// parsing YAML.
+func StripFrontmatter(src []byte) []byte {
+	_, body, _ := splitFrontmatter(src)
+	return body
+}
+
+// ParseFrontmatter splits an optional leading `---` YAML block from src and
+// parses it. It never panics and never returns a parse failure as a hard
+// error: the body is always usable. If a frontmatter block is present but
+// malformed it is still stripped from the body.
+func ParseFrontmatter(src []byte) (fm Frontmatter, body []byte) {
+	block, after, ok := splitFrontmatter(src)
+	if !ok {
+		return fm, src
 	}
 
 	fm.Raw = string(block)

@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/base698/amythest/internal/strand"
+	"github.com/base698/amythest/internal/strand/access"
 	"github.com/base698/amythest/internal/strand/artifact"
 	"github.com/base698/amythest/internal/strand/gates"
 	"github.com/base698/amythest/internal/strand/history"
@@ -128,13 +129,47 @@ type view struct {
 
 // view can finish an interrupted write first. Only the store knows how.
 func (r *Runner) view(ctx context.Context, repair bool) (*view, error) {
+	rs, hasCombined := r.Store.(interface {
+		ReviewedSnapshot(context.Context) (store.Snapshot, store.Reviews, error)
+	})
 	for range attempts {
-		snap, err := r.Store.Read(ctx)
-		if repair && errors.Is(err, store.ErrPending) {
-			if _, err = r.Store.Recover(ctx); err != nil {
-				return nil, err
+		var (
+			snap        store.Snapshot
+			reviews     store.Reviews
+			err         error
+			noAuthority bool
+		)
+		if hasCombined {
+			snap, reviews, err = rs.ReviewedSnapshot(ctx)
+			if repair && errors.Is(err, store.ErrPending) {
+				if _, err = r.Store.Recover(ctx); err != nil {
+					return nil, err
+				}
+				continue
 			}
-			continue
+			if errors.Is(err, gates.ErrAuthority) {
+				noAuthority = true
+				snap, err = r.Store.Read(ctx)
+				if repair && errors.Is(err, store.ErrPending) {
+					if _, err = r.Store.Recover(ctx); err != nil {
+						return nil, err
+					}
+					continue
+				}
+			} else if errors.Is(err, access.ErrUnknown) {
+				snap, err = r.Store.Read(ctx)
+				if err == nil && len(snap.Nodes) > 0 {
+					return nil, access.ErrUnknown
+				}
+			}
+		} else {
+			snap, err = r.Store.Read(ctx)
+			if repair && errors.Is(err, store.ErrPending) {
+				if _, err = r.Store.Recover(ctx); err != nil {
+					return nil, err
+				}
+				continue
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -150,15 +185,21 @@ func (r *Runner) view(ctx context.Context, repair bool) (*view, error) {
 		if len(snap.Nodes) == 0 {
 			return v, nil
 		}
-		reviews, err := r.Store.Reviews(ctx)
-		if errors.Is(err, gates.ErrAuthority) {
+		if !hasCombined {
+			reviews, err = r.Store.Reviews(ctx)
+			if errors.Is(err, gates.ErrAuthority) {
+				noAuthority = true
+				err = nil
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		if noAuthority {
 			// Either no reviews are enforced or this handle can't check them.
 			// Claim and launch both refuse the second case.
 			v.ready = strand.Evaluate(snap.Graph, nil)
 			return v, nil
-		}
-		if err != nil {
-			return nil, err
 		}
 		if reviews.Revision != snap.Revision {
 			continue

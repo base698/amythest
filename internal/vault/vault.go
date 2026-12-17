@@ -285,14 +285,13 @@ func (v *Vault) HasAsset(rel string) bool {
 	return ok && got == clean
 }
 
-// ReadBody reads a note's markdown body (frontmatter stripped).
+// ReadBody reads a note's markdown body (frontmatter stripped without YAML parsing).
 func (v *Vault) ReadBody(n *Note) ([]byte, error) {
 	src, err := os.ReadFile(filepath.Join(v.Root, filepath.FromSlash(n.Path)))
 	if err != nil {
 		return nil, err
 	}
-	_, body := ParseFrontmatter(src)
-	return body, nil
+	return StripFrontmatter(src), nil
 }
 
 func shortest(ns []*Note) *Note {

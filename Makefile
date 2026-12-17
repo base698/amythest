@@ -1,10 +1,13 @@
-.PHONY: all assets build build-amy build-collector build-strand install-amy run test compat compat-beads clean
+.PHONY: all assets typecheck build build-amy build-collector build-strand install-amy run test compat compat-beads clean
 
 all: build build-amy build-collector build-strand
 
 node_modules: package.json
 	npm install
 	@touch node_modules
+
+typecheck: node_modules
+	npm run typecheck
 
 assets: node_modules
 	node web/build.mjs
