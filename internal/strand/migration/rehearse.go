@@ -65,15 +65,23 @@ func (t *Target) Import(boards []content) (int, error) {
 	return created, nil
 }
 
-// Export rebuilds the board files under root. It writes the v3 format and lets
-// the real server code turn that into the v4 notes the vault holds today.
-func (t Target) Export(root string) error {
+// Keep direct board reads and rollback exports in the same column order.
+func placementOrder() func(a, b placed) int {
 	rank := map[board.Status]int{board.Done: len(board.ActiveStatuses)}
 	for i, status := range board.ActiveStatuses {
 		rank[status] = i
 	}
-	records := slices.SortedFunc(maps.Values(t.Cards), func(a, b Record) int {
+	return func(a, b placed) int {
 		return cmp.Or(cmp.Compare(rank[a.Card.Status], rank[b.Card.Status]), cmp.Compare(a.Position, b.Position), cmp.Compare(a.Card.ID, b.Card.ID))
+	}
+}
+
+// Export rebuilds the board files under root. It writes the v3 format and lets
+// the real server code turn that into the v4 notes the vault holds today.
+func (t Target) Export(root string) error {
+	compare := placementOrder()
+	records := slices.SortedFunc(maps.Values(t.Cards), func(a, b Record) int {
+		return compare(a.placed, b.placed)
 	})
 	// A zero clock leaves missing timestamps missing instead of inventing them.
 	store := board.NewStore(root, func() time.Time { return time.Time{} })

@@ -53,6 +53,9 @@ func CreateProject(ctx context.Context, dir, prefix string) (*Project, error) {
 // OpenProject relies on the store to reject redirects, servers, other bd
 // versions and anything else that isn't this directory's own database.
 func OpenProject(ctx context.Context, dir string) (*Project, error) {
+	if dir == "" {
+		return nil, store.ErrProject
+	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -64,7 +67,7 @@ func OpenProject(ctx context.Context, dir string) (*Project, error) {
 	if p.Store, err = store.Open(ctx, dir); err != nil {
 		return nil, err
 	}
-	out, err := p.bd(ctx, nil, nil, "config", "get", "issue_prefix")
+	out, err := p.bd(ctx, nil, nil, "--readonly", "config", "get", "issue_prefix")
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +145,8 @@ func (p *Project) locked(ctx context.Context, fn func(*os.File) error) error {
 	}
 	if _, err := os.Lstat(filepath.Join(p.dir, ".beads", "strand-pending.lock")); err == nil {
 		return store.ErrPending
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return fn(f)
 }
@@ -160,6 +165,7 @@ type bead struct {
 	CreatedAt    *time.Time                 `json:"created_at,omitempty"`
 	UpdatedAt    *time.Time                 `json:"updated_at,omitempty"`
 	ClosedAt     *time.Time                 `json:"closed_at,omitempty"`
+	DueAt        *time.Time                 `json:"due_at,omitempty"`
 	Dependencies []beadLink                 `json:"dependencies,omitempty"`
 	Comments     []beadComment              `json:"comments,omitempty"`
 	Metadata     map[string]json.RawMessage `json:"metadata,omitempty"`
@@ -262,6 +268,15 @@ func (p *Project) encode(boards []content) ([]bead, error) {
 			if c.Status == board.Done && c.DoneAt != nil {
 				row.ClosedAt = stamp(*c.DoneAt)
 			}
+			// New imports keep the date only in bd, so clearing it there
+			// cannot resurrect the original value from metadata.
+			if c.DueDate != "" {
+				due, err := time.Parse(time.DateOnly, c.DueDate)
+				if err != nil {
+					return nil, fmt.Errorf("card %s: %w", c.ID, err)
+				}
+				row.DueAt, r.Card.DueDate = &due, ""
+			}
 			r.Card.Title, r.Card.Description, r.Card.Assignee = "", "", ""
 			r.Card.Comments = slices.Clone(c.Comments)
 			for i, m := range c.Comments {
@@ -293,8 +308,18 @@ func (p *Project) decode(rows []bead) ([]content, error) {
 			continue
 		}
 		var s board.Board
-		if err := json.Unmarshal(r.Metadata[metadataKey], &s); err != nil || s.Name != name {
+		if err := json.Unmarshal(r.Metadata[metadataKey], &s); err != nil || s.Name != name ||
+			!boardName.MatchString(name) || r.Type != "epic" || len(s.Cards) != 0 {
 			return nil, fmt.Errorf("bead %s has no settings for board %s", r.ID, name)
+		}
+		if raw := r.Metadata["workgraph"]; raw != nil {
+			var w struct{ Archived *bool }
+			if err := json.Unmarshal(raw, &w); err != nil {
+				return nil, fmt.Errorf("board %s archive: %w", name, err)
+			}
+			if w.Archived != nil {
+				s.Archived = *w.Archived
+			}
 		}
 		s.DisplayName, s.Description = r.Title, r.Description
 		boards[r.ID] = len(out)
@@ -308,20 +333,29 @@ func (p *Project) decode(rows []bead) ([]content, error) {
 		}
 	}
 	for _, r := range rows {
-		home, onBoard := -1, false
+		home, parents := -1, 0
 		for _, d := range r.Dependencies {
-			if i, ok := boards[d.To]; ok && d.Type == "parent-child" {
-				home, onBoard = i, true
+			if d.Type != "parent-child" {
+				continue
+			}
+			parents++
+			if i, ok := boards[d.To]; ok {
+				home = i
 			}
 		}
 		id, isCard := strings.CutPrefix(r.ExternalRef, Ref("card", ""))
+		_, isBoard := boards[r.ID]
 		switch {
-		case isCard && !onBoard:
+		case isCard && parents > 1:
+			problems = append(problems, fmt.Sprintf("card %s has multiple parents", id))
+		case isCard && home < 0:
 			problems = append(problems, fmt.Sprintf("bead %s (card %s) is not on a board", r.ID, id))
-		case !isCard && onBoard:
+		case !isCard && home >= 0:
 			problems = append(problems, fmt.Sprintf("bead %s is on board %s but has no card ID", r.ID, out[home].settings.Name))
+		case !isCard && !isBoard && r.Metadata[metadataKey] != nil:
+			problems = append(problems, fmt.Sprintf("bead %s has board metadata but no board or card reference", r.ID))
 		case isCard:
-			c, err := decodeCard(id, r)
+			c, err := decodeCard(id, r, out[home].settings.Archived)
 			if err != nil {
 				return nil, err
 			}
@@ -332,20 +366,26 @@ func (p *Project) decode(rows []bead) ([]content, error) {
 	return out, list("the project can't be read as boards", problems)
 }
 
-func decodeCard(id string, r bead) (placed, error) {
+func decodeCard(id string, r bead, archived bool) (placed, error) {
 	var out placed
-	if err := json.Unmarshal(r.Metadata[metadataKey], &out); err != nil || out.Card.ID != id || r.CreatedAt == nil || r.UpdatedAt == nil {
+	if err := json.Unmarshal(r.Metadata[metadataKey], &out); err != nil || out.Card.ID != id ||
+		!objectID.MatchString(id) || r.CreatedAt == nil || r.UpdatedAt == nil || out.Position < 0 ||
+		!board.ValidStatus(out.Card.Status) || out.File != activeFile && out.File != doneFile ||
+		(out.Card.Status == board.Done) != (out.File == doneFile) {
 		return out, fmt.Errorf("bead %s has no original for card %s", r.ID, id)
 	}
 	c := &out.Card
 	c.Title, c.Description, c.Assignee = r.Title, r.Description, r.Assignee
+	if r.DueAt != nil { // older imports have only the date in metadata
+		c.DueDate = r.DueAt.UTC().Format(time.DateOnly)
+	}
 	c.Priority = board.Priority(fmt.Sprintf("p%d", min(r.Priority, 3))) // boards have no P4
-	if r.Status != nativeStatus(*c, false) && r.Status != nativeStatus(*c, true) {
+	if r.Status != nativeStatus(*c, archived) {
 		c.Status, c.Blocked = columnFor(r.Status)
-		c.DoneAt = r.ClosedAt
+		c.DoneAt = nil
 		out.File, out.Position = activeFile, math.MaxInt32 // after the cards that were already there
 		if c.Status == board.Done {
-			out.File = doneFile
+			out.File, c.DoneAt = doneFile, r.ClosedAt
 		}
 	} else if c.DoneAt != nil && r.ClosedAt != nil && !r.ClosedAt.Equal(*stamp(*c.DoneAt)) {
 		c.DoneAt = r.ClosedAt
@@ -363,10 +403,18 @@ func decodeCard(id string, r bead) (placed, error) {
 	}
 	native := map[string]beadComment{}
 	for _, m := range r.Comments {
+		if m.ID == "" || m.Bead != r.ID || native[m.ID].ID != "" {
+			return out, fmt.Errorf("card %s has an invalid native comment", id)
+		}
 		native[m.ID] = m
 	}
 	var comments []board.Comment
+	seen := map[string]bool{}
 	for _, m := range c.Comments {
+		if m.ID == "" || seen[m.ID] {
+			return out, fmt.Errorf("card %s has an invalid original comment ID", id)
+		}
+		seen[m.ID] = true
 		n, ok := native[commentID(id, m.ID)]
 		if !ok {
 			continue // deleted since
@@ -380,8 +428,18 @@ func decodeCard(id string, r bead) (placed, error) {
 	}
 	for _, m := range r.Comments {
 		if _, added := native[m.ID]; added {
+			if seen[m.ID] {
+				return out, fmt.Errorf("card %s has an ambiguous comment ID", id)
+			}
 			comments = append(comments, board.Comment{ID: m.ID, Author: m.Author, Body: m.Text, CreatedAt: m.CreatedAt})
 		}
+	}
+	seen = map[string]bool{}
+	for _, a := range c.Attachments {
+		if a.ID == "" || seen[a.ID] {
+			return out, fmt.Errorf("card %s has an invalid attachment ID", id)
+		}
+		seen[a.ID] = true
 	}
 	c.Comments = comments
 	*c = canonical(*c)
@@ -399,6 +457,27 @@ func (p *Project) Boards(ctx context.Context) ([]content, error) {
 		return err
 	})
 	return out, err
+}
+
+// BoardModel projects the current native export directly into the Kanban
+// model. Done cards follow active cards, as in board.Store.ReadWithArchive.
+func (p *Project) BoardModel(ctx context.Context) ([]board.Board, error) {
+	contents, err := p.Boards(ctx)
+	if err != nil {
+		return nil, err
+	}
+	compare := placementOrder()
+	boards := make([]board.Board, 0, len(contents))
+	for _, b := range contents {
+		slices.SortFunc(b.cards, compare)
+		value := b.settings
+		value.Cards = make([]board.Card, 0, len(b.cards))
+		for _, r := range b.cards {
+			value.Cards = append(value.Cards, r.Card)
+		}
+		boards = append(boards, value)
+	}
+	return boards, nil
 }
 
 func (p *Project) rows(ctx context.Context, lock *os.File) ([]bead, error) {
