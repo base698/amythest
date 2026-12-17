@@ -6,6 +6,9 @@ import { useContext, useMemo } from 'react'
 import { cardSummary } from './cardSummary'
 
 const paths = {
+  list: 'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',
+  check: 'M4 4h16v16H4zM8 12l3 3 6-7',
+  link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
   comment: 'M4 4h16v12H9l-5 4z',
   file: 'M8 12l6-6a3 3 0 0 1 4 4L9 19a5 5 0 0 1-7-7L13 1m-5 11-1 1a1.5 1.5 0 0 0 2 2l7-7',
   focus: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',

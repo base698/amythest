@@ -1,7 +1,7 @@
 import { WorkPanel, WorkContext, useWorkEnabled } from './Work'
 import { WorkProjects } from './WorkProject'
 import { BoardWorkspace } from './BoardWorkspace'
-import { Activity, FormEvent, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Activity, FormEvent, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { BoardView, type Attachment, type Card, type Priority, type Status } from './BoardView'
 import { BoardSelector, MAX_FAVORITE_BOARDS } from './BoardSelector.ts'
 import {
@@ -42,6 +42,7 @@ import { cardDraft, cardPatch, checklistPatch, replaceCard, saveCardPatch, type 
 import { CardSections, type CardSection } from './CardSections'
 import './styles.css'
 import './cards.css'
+import './CardEditor.css'
 import { StrandViews, type BoardSlot } from './StrandWorkspace'
 import { strandRoute, type StrandRoute } from './strandViews.ts'
 import { useStrandNavigation } from './useStrandNavigation'
@@ -1240,6 +1241,22 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
   const [base, setBase] = useState(() => cardDraft(card))
   const [draft, setDraft] = useState(base)
   const { title, description, dueDate, milestone, priority, status, agent, blocked, labels } = draft
+  const formId = useId()
+  const descriptionInput = useRef<HTMLTextAreaElement>(null)
+  function formatText(before: string, after = '') {
+    const input = descriptionInput.current
+    if (!input) return
+    const { selectionStart: start, selectionEnd: end } = input
+    const selected = description.slice(start, end)
+    const prefix = before.startsWith('- ') && start && description[start - 1] !== '\n' ? '\n' + before : before
+    const formatted = prefix + selected + after
+    if (description.length + formatted.length - selected.length > input.maxLength) return
+    setDraft({ ...draft, description: description.slice(0, start) + formatted + description.slice(end) })
+    requestAnimationFrame(() => {
+      input.focus()
+      input.setSelectionRange(start + prefix.length, end + prefix.length)
+    })
+  }
   const [descriptionView, setDescriptionView] = useState<'preview' | 'write'>('write')
   const [customAssignee, setCustomAssignee] = useState('')
   const [custom, setCustom] = useState(false)
@@ -1283,7 +1300,7 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
       return remember
     }
     el?.scrollTo(0, 0)
-    if (editing) dialogRef.current?.querySelector<HTMLInputElement>('.title-input')?.focus()
+    if (editing) dialogRef.current?.querySelector<HTMLTextAreaElement>('.title-input')?.focus()
     else if (returnToEdit.current) {
       returnToEdit.current = false
       editButton.current?.focus()
@@ -1322,7 +1339,7 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
     const snapshot = cardDraft(card)
     setBase(snapshot)
     setDraft(snapshot)
-    const isCustom = !['Hermes', 'Owner'].includes(snapshot.assignee)
+    const isCustom = !!snapshot.assignee && !['Hermes', 'Owner'].includes(snapshot.assignee)
     setCustom(isCustom)
     setCustomAssignee(isCustom ? snapshot.assignee : '')
     setDescriptionView('write')
@@ -1373,6 +1390,7 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
         <header>
           <div className="card-location">
             <CardIcon name="board" />{boardTitle || displayName(board)}
+            {editing && <h2 id="card-editor-title">{card ? 'Edit card' : 'New card'}</h2>}
             {readOnly && <span>Archived</span>}
             {card && !editing && <span className="card-state" data-status={card.status}>{statusOptions.find(item => item.value === card.status)?.label}</span>}
             {card?.blocked && !editing && <span className="blocked-flag">Blocked</span>}
@@ -1380,21 +1398,13 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
           <div className="header-actions">
             {onGraph && <button className="quiet" disabled={operationBusy} type="button" onClick={onGraph}>Graph</button>}
             {openOnBoardHref && <a aria-disabled={operationBusy} className="quiet button-link" href={openOnBoardHref} onClick={(event) => { if (operationBusy) event.preventDefault() }} tabIndex={operationBusy ? -1 : 0}>Open on board</a>}
-            {editing && <button
-              aria-pressed={blocked}
-              className={`blocked-chip${blocked ? ' on' : ''}`}
-              disabled={readOnly || operationBusy}
-              onClick={() => setDraft({ ...draft, blocked: !blocked })}
-              title="Blocked cards have a red border. Automation skips them after you save."
-              type="button"
-            ><CardIcon name="block" size={14} /> Blocked</button>}
             {!readOnly && !editing && <button ref={editButton} className="quiet edit-card" disabled={operationBusy} type="button" onClick={beginEdit}><CardIcon name="edit" size={15} /> Edit card</button>}
             <button className="icon-button" disabled={operationBusy} onClick={close} aria-label="Close" type="button"><CardIcon name="close" size={19} /></button>
           </div>
         </header>
         {error && <div className="form-error card-save-error" role="alert" tabIndex={-1}>{error}</div>}
         <div className="card-scroll" ref={scrollRef}>
-          <h2 id="card-editor-title">{!card ? 'New card' : editing ? 'Edit card' : card.title}</h2>
+          {!editing && card && <h2 id="card-editor-title">{card.title}</h2>}
           {card && !editing && <CardSections selected={editorTab} workEnabled={workEnabled} disabled={operationBusy} cardId={card.id} onSelect={setSection} />}
           {card && workEnabled && <div id="card-panel-work" role="tabpanel" aria-labelledby="card-tab-work" hidden={editing || editorTab !== 'work'}>
             <Activity mode={!editing && editorTab === 'work' ? 'visible' : 'hidden'}>
@@ -1407,57 +1417,108 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
             </Activity>
           </div>}
           {editing && (
-            <form onSubmit={submit}>
+            <form id={formId} onSubmit={submit} onKeyDown={event => {
+              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                event.currentTarget.requestSubmit()
+              }
+            }}>
               <fieldset className="editor-fields" disabled={readOnly || operationBusy}>
-                <label className="title-field">Title<input className="title-input" maxLength={200} placeholder="What needs doing?" required value={title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
-                <div className="description-field">
-                  {conflict && <div className="description-conflict">
-                    <label>Latest saved description<textarea readOnly rows={5} value={card.description} /></label>
-                    <p>Your draft is below. Merge any changes you need. Saving your draft will replace the latest description.</p>
-                    <button className="quiet" type="button" onClick={() => resolveConflict(card.description, true)}>Use latest</button>
-                    <button className="quiet" type="button" onClick={() => resolveConflict(card.description, false)}>Keep my draft</button>
-                  </div>}
-                  <div className="description-head">
-                    <span className="description-label">Description</span>
-                    <div className="view-toggle" role="group" aria-label="Description view">
-                      <button aria-pressed={descriptionView === 'preview'} onClick={() => setDescriptionView('preview')} type="button">Preview</button>
-                      <button aria-pressed={descriptionView === 'write'} onClick={() => setDescriptionView('write')} type="button">Edit</button>
+                <div className="card-writing">
+                  <label className="title-field">
+                    <span className="visually-hidden">Title</span>
+                    <textarea aria-label="Title" rows={1} className="title-input" maxLength={200}
+                      placeholder="What needs doing?" required value={title}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.nativeEvent.isComposing) {
+                          event.preventDefault()
+                          descriptionInput.current?.focus()
+                        }
+                      }}
+                      onChange={event => setDraft({ ...draft, title: event.target.value.replace(/[\r\n]+/g, ' ') })} />
+                  </label>
+                  <div className="description-field">
+                    {conflict && <div className="description-conflict">
+                      <label>Latest saved description<textarea readOnly rows={5} value={card.description} /></label>
+                      <p>Your draft is below. Merge any changes you need. Saving your draft will replace the latest description.</p>
+                      <button className="quiet" type="button" onClick={() => resolveConflict(card.description, true)}>Use latest</button>
+                      <button className="quiet" type="button" onClick={() => resolveConflict(card.description, false)}>Keep my draft</button>
+                    </div>}
+                    <div className="description-head">
+                      <span className="description-label">Description</span>
+                      <div className="view-toggle" role="group" aria-label="Description view">
+                        <button aria-pressed={descriptionView === 'write'} onClick={() => setDescriptionView('write')} type="button">Edit</button>
+                        <button aria-pressed={descriptionView === 'preview'} onClick={() => setDescriptionView('preview')} type="button">Preview</button>
+                      </div>
                     </div>
+                    <div className="card-compose">
+                    {descriptionView === 'write' && <div className="card-format" role="group" aria-label="Markdown formatting">
+                      <button type="button" aria-label="Bold" title="Bold" onClick={() => formatText('**', '**')}><b>B</b></button>
+                      <button type="button" aria-label="Italic" title="Italic" onClick={() => formatText('*', '*')}><i>I</i></button>
+                      <span className="format-break" />
+                      <button type="button" aria-label="Bulleted list" title="Bulleted list" onClick={() => formatText('- ')}><CardIcon name="list" /></button>
+                      <button type="button" aria-label="Checklist" title="Checklist" onClick={() => formatText('- [ ] ')}><CardIcon name="check" /></button>
+                      <button type="button" aria-label="Insert link" title="Insert link" onClick={() => formatText('[', '](https://)')}><CardIcon name="link" /></button>
+                      <small>Markdown</small>
+                    </div>}
+                    {descriptionView === 'write'
+                      ? <textarea ref={descriptionInput} aria-label="Description" maxLength={10000} placeholder="Add details, links or a checklist…" rows={6} value={description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+                      : description.trim()
+                        ? <div className="description-preview"><Markdown text={description} onToggleTask={(line, done) => {
+                          setDraft({ ...draft, description: toggleTaskLine(description, line, done, localDateStamp()) })
+                        }} /></div>
+                        : <p className="description-empty muted">No description yet — switch to Edit to add one. Markdown and <code>- [ ]</code> task lists are supported.</p>}
                   </div>
-                  {descriptionView === 'write'
-                    ? <textarea aria-label="Description" maxLength={10000} placeholder="Details, links, acceptance criteria… markdown welcome" rows={6} value={description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
-                    : description.trim()
-                      ? <div className="description-preview"><Markdown text={description} onToggleTask={(line, done) => {
-                        setDraft({ ...draft, description: toggleTaskLine(description, line, done, localDateStamp()) })
-                      }} /></div>
-                      : <p className="description-empty muted">No description yet — switch to Edit to add one. Markdown and <code>- [ ]</code> task lists are supported.</p>}
-                </div>
-                <div className="form-grid">
-                  <label>Status<select value={status} onChange={(event) => setDraft({ ...draft, status: event.target.value as Status })}>{statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-                  <label>Priority<select aria-label="Priority" value={priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as Priority })}><option value="p0">P0 — Critical</option><option value="p1">P1 — High</option><option value="p2">P2 — Normal</option><option value="p3">P3 — Low</option></select></label>
-                  <label>Due date<input aria-label="Due date" type="date" value={dueDate} onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })} /></label>
-                  <label>Milestone <span className="hint">separate from labels</span><input maxLength={32} placeholder="1.2" value={milestone} onChange={(event) => setDraft({ ...draft, milestone: event.target.value })} /></label>
-                  <label>Labels <span className="hint">controlled topic labels, comma separated</span><input placeholder="amythest, operations" value={labels} onChange={(event) => setDraft({ ...draft, labels: event.target.value })} /></label>
-                </div>
-                <fieldset className="assignee-fieldset">
-                  <legend>Assignee</legend>
-                  <div className="assignee-options">
-                    {(['Owner', 'Hermes'] as const).map((name) => <label className="assignee-radio" key={name}><input checked={assigneeChoice === name} name="assignee" onChange={() => { setCustom(false); setDraft({ ...draft, assignee: name }) }} type="radio" />{name}</label>)}
-                    <button aria-pressed={assigneeChoice === 'custom'} className="quiet" onClick={() => { setCustom(true); setDraft({ ...draft, assignee: customAssignee }) }} type="button">Someone else…</button>
                   </div>
-                  {assigneeChoice === 'custom' && <label className="assignee-custom">Custom assignee<input aria-label="Custom assignee" maxLength={80} value={customAssignee} onChange={(event) => { setCustomAssignee(event.target.value); setDraft({ ...draft, assignee: event.target.value }) }} /></label>}
-                </fieldset>
+                </div>
+                <aside className="card-properties" aria-label="Card properties">
+                  <div className="properties-head"><h3>Properties</h3>
+                    <button
+                      aria-pressed={blocked}
+                      className={`blocked-chip${blocked ? ' on' : ''}`}
+                      disabled={readOnly || operationBusy}
+                      onClick={() => setDraft({ ...draft, blocked: !blocked })}
+                      title="Blocked cards have a red border. Automation skips them after you save."
+                      type="button"
+                    ><CardIcon name="block" size={14} /> Blocked</button>
+                  </div>
+                  <div className="property-pair">
+                    <label>Status<select value={status} onChange={event => setDraft({ ...draft, status: event.target.value as Status })}>
+                      {statusOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select></label>
+                    <label>Priority<select aria-label="Priority" value={priority} onChange={event => setDraft({ ...draft, priority: event.target.value as Priority })}>
+                      <option value="p0">P0 · Critical</option><option value="p1">P1 · High</option>
+                      <option value="p2">P2 · Normal</option><option value="p3">P3 · Low</option>
+                    </select></label>
+                  </div>
+                  <label>Assignee<select value={assigneeChoice} onChange={event => {
+                    const value = event.target.value
+                    setCustom(value === 'custom')
+                    setDraft({ ...draft, assignee: value === 'custom' ? customAssignee : value })
+                  }}>
+                    <option value="">Unassigned</option><option value="Owner">Owner</option>
+                    <option value="Hermes">Hermes</option><option value="custom">Someone else…</option>
+                  </select></label>
+                  {assigneeChoice === 'custom' && <label className="assignee-custom">Custom assignee<input aria-label="Custom assignee" maxLength={80} value={customAssignee} onChange={event => { setCustomAssignee(event.target.value); setDraft({ ...draft, assignee: event.target.value }) }} /></label>}
+                  <div className="property-pair">
+                    <label>Due date<input aria-label="Due date" type="date" value={dueDate} onChange={event => setDraft({ ...draft, dueDate: event.target.value })} /></label>
+                    <label>Milestone<input maxLength={32} placeholder="Optional" value={milestone} onChange={event => setDraft({ ...draft, milestone: event.target.value })} /></label>
+                  </div>
+                  <label>Labels<input placeholder="Separate with commas" value={labels} onChange={event => setDraft({ ...draft, labels: event.target.value })} /></label>
+                  {labels.trim() && <div className="edit-labels">{labels.split(',').map((label, index) => label.trim() && (
+                    <button type="button" className="label" key={index} aria-label={'Remove label ' + label.trim()}
+                      onClick={() => setDraft({ ...draft, labels: labels.split(',').filter((_, i) => i !== index).map(v => v.trim()).join(', ') })}>
+                      {label.trim()} <CardIcon name="close" size={12} />
+                    </button>
+                  ))}</div>}
                 {agents.agents.length > 0 && <label>Agent <span className="hint">which backend and model runs this card</span>
                   <select aria-label="Agent" value={agent} onChange={(event) => setDraft({ ...draft, agent: event.target.value })}>
                     <option value="">{defaultAgentLabel(agents, draft.assignee)}</option>
                     {agents.agents.map((name) => <option key={name} value={name}>{name}</option>)}
                   </select>
                 </label>}
+                </aside>
               </fieldset>
-              <div className="modal-actions">
-                <button className="quiet" disabled={operationBusy} onClick={cancelEdit} type="button">Cancel</button>
-                {!readOnly && <button className="primary" disabled={operationBusy || conflict} type="submit">{busy ? 'Saving…' : card ? 'Save card' : 'Create card'}</button>}
-              </div>
             </form>
           )}
           {card && <div id="card-panel-details" role="tabpanel" aria-labelledby="card-tab-details" className="card-overview" hidden={editing || editorTab !== 'details'}>
@@ -1532,16 +1593,21 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
               </section>
             </div>
           </div>}
-          {editing && card && (onDelete || (onMoveBoard && moveBoards.length > 0)) && <section className="editor-section card-actions" aria-labelledby="card-actions-title">
-            <h3 id="card-actions-title">Card actions</h3>
+          {editing && card && (onDelete || (onMoveBoard && moveBoards.length > 0)) && <details className="card-actions edit-extra">
+            <summary>{onMoveBoard && moveBoards.length ? onDelete ? 'Move or delete card' : 'Move to another board' : 'Delete card'}</summary>
             {onMoveBoard && moveBoards.length > 0 && <div className="move-board-row">
               <select aria-label="Destination board" disabled={operationBusy} value={destinationBoard} onChange={(event) => setDestinationBoard(event.target.value)}><option value="">Move to another board…</option>{moveBoards.map((item) => <option key={item.name} value={item.name}>{boardLabel(item)}</option>)}</select>
               <button className="quiet" disabled={operationBusy || !destinationBoard} onClick={() => { if (canDiscard()) void onMoveBoard(destinationBoard) }} type="button">Move card</button>
             </div>}
             {onMoveBoard && moveBoards.length > 0 && <p className="hint">Moving preserves the card ID, content, attachments, and history.</p>}
             {onDelete && <button className="danger-link" disabled={operationBusy} onClick={() => { if (canDiscard()) void onDelete() }} type="button">Delete card…</button>}
-          </section>}
+          </details>}
         </div>
+        {editing && <div className="modal-actions edit-footer">
+          <span aria-live="polite">{editDirty ? 'Unsaved changes' : ''}</span>
+          <button className="quiet" disabled={operationBusy} onClick={cancelEdit} type="button">Cancel</button>
+          {!readOnly && <button className="primary" disabled={operationBusy || conflict} type="submit" form={formId}>{busy ? 'Saving…' : card ? 'Save card' : 'Create card'}</button>}
+        </div>}
       </section>
     </div>
   )

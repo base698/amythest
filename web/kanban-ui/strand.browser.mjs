@@ -34,10 +34,21 @@ try {
   page.setDefaultTimeout(3500)
   page.on('pageerror', e => errors.push(e.message))
   page.on('dialog', d => d.accept())
-  let enabled = true, expired = false
+  const cardWrites = []
+  let enabled = true, expired = false, unified = false
   await page.route('**/*', route => {
     const request = route.request(), url = new URL(request.url())
     const endpoint = url.pathname.replace(/^\/notes\/kanban\//, '')
+    if (unified && request.method() === 'PUT' && endpoint === 'api/boards/demo/cards/k_fixture' && url.origin === new URL(home).origin) {
+      assert.equal(request.headers()['x-csrf-token'], 'fixture')
+      cardWrites.push(request.postDataJSON())
+      return route.fulfill({ json: { ...card, ...cardWrites.at(-1) } })
+    }
+    if (unified && request.method() === 'PATCH' && endpoint === 'api/boards/demo/settings' && url.origin === new URL(home).origin) {
+      assert.equal(request.headers()['x-csrf-token'], 'fixture')
+      board.pinned = request.postDataJSON().pinned
+      return route.fulfill({ json: board })
+    }
     if (request.method() !== 'GET' || url.origin !== new URL(home).origin) {
       errors.push(request.method() + ' ' + request.url())
       return route.abort()
@@ -53,7 +64,14 @@ try {
       const match = !expired && url.searchParams.get('project') === project && url.searchParams.get('bead') === 'wg-mac'
       return match ? route.fulfill({ json: [artifact] }) : route.fulfill({ status: 404 })
     }
+    if (unified && endpoint === '/notes/api/notes') return route.fulfill({json:[{slug:'Daily-Notes/2026-04-14'}]})
+    if (unified && endpoint === '/notes/api/note') {
+      const slug = url.searchParams.get('slug')
+      return route.fulfill({json:{slug, markdown:slug === 'Tasks/Open-Loops' ? '## Doing\n- Read draft\n## Closed recently\n- Past' : 'Today’s notes'}})
+    }
+    if (unified && endpoint === '/notes/api/tasks') return route.fulfill({json:[{tasks:[{status:'open',text:'Read the outline',slug:'Demo',line:4,tags:[]}]}]})
     if (endpoint === 'api/strand' && enabled) {
+      if (unified && url.searchParams.has('bindings')) return route.fulfill({json:{[project]:'demo'}})
       const key = url.searchParams.get('project')
       if (expired && key) return route.fulfill({ status: 401 })
       if (url.searchParams.has('card')) return route.fulfill({ json: { project, bead: 'wg-root' } })
@@ -231,6 +249,45 @@ try {
     await button('Edit card').waitFor()
     assert.equal(await button('Graph').count(), 0)
     assert.equal(await button('Strand').count(), 0)
+    unified = enabled = true
+    expired = false
+    await page.goto(home + 'demo')
+    await button('Favorite Demo').click()
+    await button('Unfavorite Demo').waitFor()
+    assert.equal(board.pinned, true)
+    await page.reload()
+    await button('Unfavorite Demo').click()
+    await button('Favorite Demo').waitFor()
+    assert.equal(board.pinned, false)
+    await button('Open Plan the launch').click()
+    await field('Add comment').fill('Preserve unsent text')
+    await page.locator('.card-editor').getByRole('button', {name:'Graph'}).click()
+    await button('← Return to card').click()
+    assert.equal(await field('Add comment').inputValue(),'Preserve unsent text')
+    await page.goto(home + 'demo')
+    await button('◎ Focus').click()
+    await page.getByText('Read draft').waitFor()
+    await page.getByText('Read the outline').waitFor()
+    await page.locator('.focus-days a').click()
+    await page.getByText('Today’s notes').waitFor()
+    assert.equal(page.url(), home + 'focus')
+    await button('Board').click()
+    await button('Open Plan the launch').waitFor()
+    assert.equal(await button('← Kanban').count(),0)
+    await button('Open Plan the launch').click()
+    await button('Edit card').click()
+    await field('Title').fill('Draft release')
+    await field('Title').press('Enter')
+    assert.ok(await field('Description').evaluate(el => document.activeElement === el))
+    await field('Description').fill('Run checks')
+    await field('Description').evaluate(el => el.setSelectionRange(4, 10))
+    await button('Bold').click()
+    await button('Preview').click()
+    await page.locator('.description-preview strong').filter({hasText:'checks'}).waitFor()
+    await field('Priority').selectOption('p2')
+    await button('Save card').click()
+    await button('Edit card').waitFor()
+    assert.deepEqual(cardWrites, [{title:'Draft release', description:'Run **checks**', expectedDescription:card.description, priority:'p2'}])
     assert.deepEqual(errors, [])
     console.log('Passed offline Strand browser checks')
   } catch (error) {

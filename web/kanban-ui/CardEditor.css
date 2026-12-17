@@ -1,0 +1,88 @@
+.modal.card-editor.editing {
+  --edit-pad:clamp(18px, 2.3vw, 30px);
+  width:min(1050px,100%); background:var(--panel);
+}
+.card-editor.editing > header { padding:12px var(--edit-pad); }
+.card-editor.editing .card-location h2 {
+  color:var(--muted); font-size:13px; font-weight:500; letter-spacing:0; margin:0;
+}
+.card-location h2::before { content:"/"; color:var(--border-strong); margin-right:9px; }
+.card-editor.editing .card-scroll { padding:0; scroll-padding:20px; }
+.card-editor.editing .editor-fields {
+  display:grid; grid-template-columns:minmax(0,1fr) clamp(322px,32vw,354px); gap:0; align-items:stretch;
+}
+.card-writing { min-width:0; padding:var(--edit-pad); display:flex; flex-direction:column; gap:22px; }
+.card-editor .card-writing .title-field { margin:0; }
+.card-editor .card-writing .title-input {
+  field-sizing:content; resize:none; min-height:36px; max-height:164px; border:0;
+  margin:0; padding:2px 0 5px; border-bottom:1px solid transparent; border-radius:0;
+  background:none; font-size:clamp(21px,2vw,27px); line-height:1.25; font-weight:680; letter-spacing:-.03em;
+}
+@supports not (field-sizing: content) {
+  .card-editor .card-writing .title-input { height:3em; }
+}
+.card-editor .card-writing .title-input:focus { outline:none; border-color:var(--accent-2); }
+.card-editor .card-writing .description-field { margin:0; flex:1; display:flex; flex-direction:column; }
+.card-editor .card-writing .description-head { margin-bottom:10px; }
+.card-editor .description-label, .card-editor .properties-head h3 { font-size:14px; margin:0; font-weight:640; color:var(--text); }
+.card-writing .view-toggle button { padding:6px 12px; font-size:12px; }
+.card-compose { border:1px solid var(--border-2); border-radius:10px; background:var(--input-bg); flex:1; overflow:hidden; display:flex; flex-direction:column; }
+.card-compose:focus-within { border-color:var(--accent-2); }
+.card-format { display:flex; align-items:center; padding:5px 9px; gap:3px; border-bottom:1px solid var(--border); background:var(--panel-2); }
+.card-format button {
+  display:grid; place-items:center; cursor:pointer; color:var(--text-soft); border:none; background:none;
+  width:30px; height:28px; border-radius:5px; font-size:14px;
+}
+.card-format button:hover { background:var(--chip); color:var(--accent-text); }
+.card-format i { font-family:Georgia,serif; font-weight:bold; font-size:17px; }
+.format-break { width:1px; height:15px; background:var(--border-strong); margin:0 5px; }
+.card-format small { margin-left:auto; color:var(--muted); font-size:11px; padding-right:4px; }
+.card-editor .card-compose > textarea, .card-editor .card-compose > .description-preview {
+  border:0; margin:0; background:none; min-height:clamp(210px,32vh,425px); padding:16px 18px; line-height:1.62;
+  flex:1 0 auto; font-size:15px; font-weight:400; color:var(--text-soft); border-radius:0;
+}
+.card-editor .card-compose textarea:focus { outline:none; }
+.card-compose .description-empty { margin:16px; }
+.card-properties {
+  min-width:0; background:color-mix(in srgb,var(--panel-2) 72%,var(--panel)); border-left:1px solid var(--border);
+  padding:var(--edit-pad) 22px; display:flex; flex-direction:column; gap:17px;
+}
+.properties-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:1px; }
+.card-properties .blocked-chip { cursor:pointer; }
+.property-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.card-editor .card-properties label { font-size:12px; font-weight:570; color:var(--muted); margin:0; min-width:0; }
+.card-editor .card-properties :is(input, select) {
+  color:var(--text); font-size:13px; font-weight:500; min-height:38px; padding:8px 9px; min-width:0;
+}
+.card-editor .card-properties input[type=date] { color-scheme:dark; max-width:100%; }
+.card-editor .card-properties .assignee-custom { margin:0 !important; }
+.edit-labels { display:flex; flex-wrap:wrap; gap:5px; margin-top:-8px; }
+.edit-labels button { display:inline-flex; align-items:center; gap:5px; font-size:12px; padding:4px 7px; cursor:pointer; overflow-wrap:anywhere; max-width:100%; }
+.edit-labels button:hover { border-color:var(--accent-2); }
+.card-editor.editing .edit-footer {
+  position:static; flex:none; background:var(--panel); padding:14px var(--edit-pad); margin:0;
+  border-top:1px solid var(--border); align-items:center;
+}
+.edit-footer > span { font-size:12px; color:var(--muted); margin-right:auto; }
+.edit-footer button { padding:10px 19px; }
+@media (max-width:830px) {
+  .card-editor.editing .editor-fields { grid-template-columns:minmax(0,1fr); }
+  .card-writing { gap:14px; }
+  .card-properties { border-left:none; border-top:1px solid var(--border); gap:13px; padding:14px var(--edit-pad) 22px; }
+  .card-editor .card-properties :is(input,select) { font-size:16px; }
+  .card-editor .card-compose > textarea, .card-editor .card-compose > .description-preview { min-height:24dvh; padding:12px; font-size:16px; }
+  .card-editor.editing .edit-footer { padding:10px var(--edit-pad) max(10px,env(safe-area-inset-bottom)); }
+  .edit-footer > span { display:none; }
+  .card-editor.editing > header { padding-block:8px; }
+  .card-editor.editing .view-toggle button { padding-inline:11px; min-height:34px; }
+  .card-format button { width:36px; min-height:36px; }
+}
+@media (max-width:359px) {
+  .property-pair { grid-template-columns:minmax(0,1fr); }
+  .card-format small { display:none; }
+}
+.card-editor.editing .edit-extra { padding:0 var(--edit-pad); border-top:1px solid var(--border); margin:0; }
+.edit-extra summary { padding:14px 0; color:var(--muted); font-size:13px; cursor:pointer; }
+.edit-extra summary:hover { color:var(--text-soft); }
+.card-editor.editing .edit-extra[open] { padding-bottom:10px; }
+.card-editor .card-writing .title-input:focus { box-shadow:none; }
