@@ -108,12 +108,12 @@ function card(n, view, c, ui, hit) {
   const test = isTest(n);
   const color = a ? c[a.kind] : test && n.beadStatus === "closed" ? c.mint : n.provider === "Claude" ? c.orange : c.blue;
   const label = a ? a.title : n.title;
-  const [kind] = beadActivity(n);
-  const state = ({ done: "Done", review: "Needs review", working: "Working", waiting: "Waiting",
+  const kind = n.remoteKind || beadActivity(n)[0];
+  const state = n.remoteState || ({ done: "Done", review: "Needs review", working: "Working", waiting: "Waiting",
     queued: n.waiting ? "Waiting · " + n.waiting : "Queued" })[kind] ||
     (test ? "Open" : n.address ? "Live" : n.unavailable ? "Unavailable" : n.helper ? "Helper" : "Saved");
   const status = kind === "review" ? c.orange : kind === "done" ? c.mint : kind === "working" ? c.blue : c.soft;
-  const action = a ? "Open " + a.target : ui.linking ? "Choose session" : n.queued ? "Edit dependencies" : test ? "Show test procedure" : "Review, open session or see artifacts";
+  const action = a ? "Open " + a.target : n.remoteState ? (n.child ? "Open Strand" : "View in Amythest") : ui.linking ? "Choose session" : n.queued ? "Edit dependencies" : test ? "Show test procedure" : "Review, open session or see artifacts";
   let box = v_flex().id("node-" + n.id).absolute().left(x + n.x * z).top(y + n.y * z)
     .w(W * z).h(H * z).px(12 * z).py(8 * z).rounded(9 * z).overflow_hidden()
     .border(hit ? 2 : 1).border_color(hit ? color : a ? color + "88" : kind === "review" || kind === "working" ? status + "b0" : c.outline)
@@ -121,7 +121,7 @@ function card(n, view, c, ui, hit) {
     .hover(s => s.border_color(color)).tooltip(label + "  ·  " + action)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => a ? ui.openFile(a, cx) : ui.choose(n, cx))
-    .when(!a, el => el.on_drop((e, cx) => ui.attach(n, e.paths, cx))
+    .when(!a && !n.remoteState, el => el.on_drop((e, cx) => ui.attach(n, e.paths, cx))
       .on_mouse_down("right", (_, cx) => ui.inspect(n, cx)));
   if (z < 0.46) return box.justify_center().child(div().h(5).rounded(2).bg(color))
     .when(z > 0.26, d => d.child(div().truncate().text_size(9).child(label)));
@@ -145,7 +145,7 @@ function card(n, view, c, ui, hit) {
       .tooltip("Collapse or expand dependencies").on_click((_, cx) => {
         cx.stop_propagation(); ui.toggleFold(n); cx.notify();
       }).child((ui.folded.has(n.id) ? "▸ " : "▾ ") + n.parents.length + " upstream")))
-    .when(!a && !n.parents?.length, el => el.child(div().child(when(n.time))))
+    .when(!a && !n.remoteState && !n.parents?.length, el => el.child(div().child(when(n.time))))
     .when(!!a && n.items.length > 1, el => el.child(div().id("more-" + n.id)
       .text_color(color).font_semibold().cursor_pointer().tooltip("Show these artifacts")
       .on_click((_, cx) => { cx.stop_propagation(); ui.showGroup(n, cx); }).child("+" + (n.items.length - 1) + " more")));

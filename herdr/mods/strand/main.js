@@ -5,6 +5,7 @@ import { agents, appHome, checking, closeOverlay, exec, focused, hc, nextCommand
 import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands, liveSessions, sessionPanes, locateSession, member, openAction, PR, project,
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
 import { palette } from "./draw.js";
+import { serverScene, serverActivity } from "./server.js";
 import { render } from "./panels.js";
 
 const empty = () => ({ sessions: [], artifacts: [], warnings: [] });
@@ -69,7 +70,7 @@ export default class Strand extends View {
     this.resetView();
     this.handle.focus();
     if (checking()) return;
-    this.load(cx);
+    this.readServer(cx);
     const watch = cx => {
       if (!this.saving && !this.loading && !this.reading && !this.plan && !this.organize && !this.linking &&
           this.page !== "edit" && (this.page === "board" || this.page === "home")) {
@@ -81,7 +82,16 @@ export default class Strand extends View {
     cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();
-        if (command === "parent" && this.page === "board" && this.parents?.length) {
+        if (command === "local" && this.page === "server") this.local(cx);
+        else if (command === "server" && this.page === "home" && this.serverEnabled) this.readServer(cx);
+        else if (command.startsWith("project-") && this.page === "server") {
+          const project = this.remote?.projects?.[Number(command.slice(8))];
+          if (project) this.readServer(cx, project);
+        } else if (command.startsWith("child-") && this.page === "server") {
+          const n = this.serverView?.nodes.find(n => n.id === command.slice(6));
+          if (n?.child) this.choose(n, cx);
+        } else if (command === "parent" && this.page === "server") this.serverBack(cx);
+        else if (command === "parent" && this.page === "board" && this.parents?.length) {
           this.back(cx);
         } else if (command === "organize" && this.page === "board") {
           this.manage(cx);
@@ -90,10 +100,10 @@ export default class Strand extends View {
         } else if (command.startsWith("handoff-") && this.page === "board") {
           const f = this.graph.flows?.[Number(command.slice(8))];
           if (f) this.editFlow(f, cx);
-        } else if (command.startsWith("activity-") && this.page === "board") {
+        } else if (command.startsWith("activity-") && (this.page === "board" || this.serverView)) {
           const kind = command.slice(9);
           if (Array.isArray(this.activity?.buckets[kind])) this.showActivity(kind, cx);
-        } else if (command.startsWith("result-") && this.page === "board") {
+        } else if (command.startsWith("result-") && (this.page === "board" || this.serverView)) {
           const item = this.activity?.buckets[this.activityKind]?.find(i => i.key === command.slice(7));
           if (item) this.openResult(item, cx);
         } else if (command.startsWith("inspect-") && this.page === "board") {
@@ -108,7 +118,7 @@ export default class Strand extends View {
         } else if ((command === "new" || command === "here") && this.page === "home") {
           this.edit(null, cx, command === "here");
         } else if (command.startsWith("open-") && !this.saving && this.page !== "edit") {
-          this.load(cx, command.slice(5));
+          this.local(cx, command.slice(5));
         }
       }
     });
@@ -146,12 +156,94 @@ export default class Strand extends View {
     });
   }
 
+  local(cx, id) {
+    this.remote = this.serverView = null;
+    this.error = "";
+    this.pageTo("home", cx);
+    this.load(cx, id);
+  }
+
+  readServer(cx, project = "", scope = "", kind = null) {
+    if (project !== this.remote?.project) this.showDone = false;
+    const id = ++this.loadId;
+    this.revision++;
+    this.graph = this.remote = this.serverView = this.activity = null;
+    this.summaries = new Map();
+    this.reading = true;
+    this.error = "";
+    this.pageTo("server", cx);
+    cx.spawn(async cx => {
+      try {
+        const data = await this.call({ op: "viewer", project });
+        if (id !== this.loadId) return;
+        this.serverEnabled = data.viewer === "amythest";
+        if (data.viewer === "local") return this.local(cx);
+        if (!this.serverEnabled || (data.project || "") !== project) throw new Error();
+        this.remote = data;
+        if (project) {
+          this.serverScope(scope, cx);
+          if (this.activity.buckets[kind]?.length) this.activityKind = kind;
+        } else {
+          // Populate the picker progressively. Opening a project cancels the
+          // remaining reads and always fetches that project's current data.
+          cx.notify();
+          for (const name of data.projects || []) {
+            try {
+              const d = await this.call({ op: "viewer", project: name });
+              if (id !== this.loadId) return;
+              if (d.base !== data.base || d.project !== name) throw new Error();
+              this.summaries.set(name, serverActivity(d));
+            } catch {
+              if (id !== this.loadId) return;
+              this.summaries.set(name, null);
+            }
+            cx.notify();
+          }
+        }
+      } catch {
+        if (id !== this.loadId) return;
+        this.remote = this.serverView = null;
+        this.error = "Cannot read Amythest. Check amy strand or choose Local Beads.";
+      }
+      this.reading = false;
+      cx.notify();
+    });
+  }
+
+  serverScope(scope, cx) {
+    this.activityKind = null;
+    this.scope = scope;
+    this.serverView = serverScene(this.remote, scope, this.size, this.showDone);
+    this.activity = this.serverView.activity;
+    this.scene = this.serverView.scene;
+    this.showOutputs = true;
+    this.drag = this.owner = null;
+    this.fit(true);
+    cx.notify();
+  }
+
+  serverBack(cx) {
+    if (this.serverView && this.scope) this.serverScope(this.serverView.previous, cx);
+    else if (this.serverView) this.readServer(cx);
+    else closeOverlay(props().overlay);
+  }
+
+  openServerURL(url, cx) {
+    if (this.page !== "server" || !this.remote || !url?.startsWith(this.remote.base + "/")) return;
+    cx.spawn(async cx => {
+      try {
+        const r = await exec("/usr/bin/open", [url]);
+        if (r.code) throw new Error();
+      } catch { this.error = "Cannot open this link in the browser."; cx.notify(); }
+    });
+  }
+
   poll(cx) {
     const rev = this.revision;
     cx.spawn(async cx => {
       try {
         const { graphs } = await this.call({ op: "list" });
-        if (this.saving || this.plan || this.organize || this.linking || rev !== this.revision || this.page === "edit") return;
+        if (this.page === "server" || this.saving || this.plan || this.organize || this.linking || rev !== this.revision || this.page === "edit") return;
         this.graphs = graphs;
         const next = graphs.find(g => g.id === this.graph?.id);
         if (next) {
@@ -457,7 +549,13 @@ export default class Strand extends View {
     this.folded = new Set(JSON.parse(localStorage.getItem(this.foldKey()) || "[]"));
   }
 
-  showActivity(kind, cx, graph = this.graph) {
+  showActivity(kind, cx, graph = this.serverView || this.graph) {
+    if (this.page === "server") {
+      if (!this.serverView) return this.readServer(cx, graph.id, "", kind);
+      this.activityKind = this.activityKind === kind ? null : kind;
+      cx.notify();
+      return;
+    }
     if (this.saving || !graph) return;
     if (this.graph?.id !== graph.id) this.open(graph, cx);
     const next = this.activityKind === kind ? null : kind;
@@ -469,6 +567,14 @@ export default class Strand extends View {
   }
 
   openResult(item, cx) {
+    if (this.serverView) {
+      // Open an exact task in its own branch, even from a rolled-up chip.
+      if (item.kind === "done") this.showDone = true;
+      this.serverScope(item.scope, cx);
+      const node = this.serverView.nodes.find(n => n.id === item.id);
+      if (node) this.openServerURL(node.href, cx);
+      return;
+    }
     const graph = this.graphs.find(g => g.id === item.graph);
     if (this.saving || !graph) return;
     if (item.approval) {
@@ -509,6 +615,7 @@ export default class Strand extends View {
   }
 
   choose(n, cx) {
+    if (this.page === "server") return n.child ? this.serverScope(n.id, cx) : this.openServerURL(n.href, cx);
     if (n.workgraph && !this.linking) return this.open(n.workgraph, cx);
     if (this.linking) {
       if (!this.source) { this.source = n.id; cx.notify(); return; }
@@ -764,6 +871,7 @@ export default class Strand extends View {
   }
 
   openFile(a, cx) {
+    if (this.page === "server") return this.openServerURL(a.href, cx);
     const link = strandArtifactLink(a.target);
     if (link) { cx.open_url(link.preview); return; }
     if (PR.test(a.target) || (a.kind === "review" && /^https:\/\/[a-z0-9.-]+\//i.test(a.target))) { cx.open_url(a.target); return; }
@@ -781,6 +889,7 @@ export default class Strand extends View {
   }
 
   showGroup(n, cx) {
+    if (this.page === "server") return this.openServerURL(this.serverView.nodes.find(m => n.sources.includes(m.id))?.href, cx);
     this.resetView();
     this.targets = new Set(n.items.map(a => a.target));
     this.railHidden = false;

@@ -50,11 +50,12 @@ function counts(ui, c, state, graph) {
   if (state.buckets.queued.length) kinds.push("queued");
   kinds.push("outstanding", "done");
   return row().gap(6).children(kinds.map(kind => {
-    const items = state.buckets[kind], active = ui.graph?.id === graph.id && ui.activityKind === kind;
+    const items = state.buckets[kind], active = (ui.serverView || ui.graph)?.id === graph.id && ui.activityKind === kind;
     const value = kind === "done" ? items.length + "/" + state.total : String(items.length);
     const color = items.length ? activityInk(c, kind) : c.muted;
     const name = compact && kind === "review" ? "Review" : compact && kind === "outstanding" ? "Left" : activityNames[kind];
-    const tip = kind === "outstanding" ? "All unfinished tasks in this Strand and its children, including active and waiting tasks" :
+    const tip = ui.page === "server" && kind === "working" ? "Beads marked in progress in Amythest. Live sessions appear in Local Beads." :
+      kind === "outstanding" ? "All unfinished tasks in this Strand and its children, including active and waiting tasks" :
       items.length ? "Show " + activityNames[kind].toLowerCase() + " · " + items.slice(0, 3).map(i => i.title).join(" · ") :
       "No tasks in this group";
     return row().id("status-" + graph.id + "-" + kind).h(30).px(compact ? 6 : 10).gap(5).rounded(7)
@@ -74,7 +75,7 @@ function activityBar(ui, c) {
   const lead = state.buckets.review[0] || state.buckets.working[0];
   const color = state.blocked ? c.orange : c.blue;
   return row().id("branch-activity").h(45).px(15).gap(12).border_b_1().border_color(c.border)
-    .overflow_x_scroll().child(counts(ui, c, state, ui.graph))
+    .overflow_x_scroll().child(counts(ui, c, state, ui.serverView || ui.graph))
     .when(!!lead && ui.width >= 760, el => el.child(row().id("first-result").flex_1().min_w(0)
       .gap(7).h(30).px(8).rounded(6).cursor_pointer().hover(d => d.bg(c.hover))
       .tooltip(lead.path.join("  ›  ") + " · " + lead.reason)
@@ -98,7 +99,7 @@ function activityRail(ui, c) {
     .child(v_flex().id("activity-list-" + kind).flex_1().min_h(0).overflow_y_scrollbar().px(9).py(8).gap(5)
       .when(!items.length, d => d.child(text("No tasks in this group").p(14).text_color(c.muted)))
       .children(items.map(item => {
-        const path = item.path.slice(1).join("  ›  ") || ui.graph.name;
+        const path = item.path.slice(1).join("  ›  ") || ui.serverView?.title || ui.graph.name;
         const all = kind === "outstanding", ink = all ? activityInk(c, item.kind) : color;
         const pending = all ? item.pending : [];
         const provider = item.provider && item.provider !== "Test" ? item.provider : "";
@@ -133,6 +134,8 @@ function header(ui, c) {
         .tooltip("Rename or change membership")))
     .when(!!ui.plan || !!ui.organize, d => d.child(text(ui.graph.name).text_color(c.muted)))
     .when(!board, d => d.child(filler()))
+    .when(home && !!ui.serverEnabled, d => d.child(button(c, "server", "Amythest", cx => ui.readServer(cx)))
+      .child(button(c, "local", "Local Beads", () => {}, true)))
     .when(home, d => d.child(button(c, "reload-list", "", cx => ui.load(cx), false, "refresh").tooltip("Reload Strands")))
     .when(home && ui.before !== undefined && !!focused()?.terminal, d => d.child(button(c, "from-current", "From this session", cx => ui.edit(null, cx, true), false, "terminal")))
     .when(home && ui.before !== undefined, d => d.child(button(c, "create", "New Strand", cx => ui.edit(null, cx), true, "plus")))
@@ -577,13 +580,68 @@ function board(ui, c) {
       .child(text((ui.graph.spaceName || "") + "   /   " + totals).text_color(c.muted).text_size(12)));
 }
 
+// Server data has a dedicated surface with no session, drag/drop, sharing,
+// approval, or local mutation controls. Navigation never rebinds a workspace.
+function serverPanel(ui, c) {
+  const data = ui.remote, scene = ui.serverView;
+  const top = row().h(58).px(18).gap(10).border_b_1().border_color(c.border)
+    .child(icon("graph", c.blue, 22)).child(text("Strand").text_size(17).font_semibold())
+    .child(button(c, "server", "Amythest", cx => ui.readServer(cx), true))
+    .child(button(c, "local", "Local Beads", cx => ui.local(cx)))
+    .child(text(data?.base?.split("/")[2] || "").text_color(c.muted).flex_1())
+    .child(text("Read-only").text_color(c.graphInk).tooltip("Counts use Amythest bead status. Choose Local Beads for live session activity."))
+    .child(button(c, "server-reload", "", cx => ui.readServer(cx, data?.project, ui.scope, ui.activityKind), false, "refresh").tooltip("Refresh from Amythest"))
+    .child(button(c, "dismiss", "", () => closeOverlay(props().overlay), false, "x"));
+  const panel = v_flex().flex_1().min_h(0).child(top);
+  if (!data) return panel.child(text(ui.error || "Opening Strand…").m(22).text_color(ui.error ? c.orange : c.muted));
+  if (!scene) {
+    const projects = data.projects || [];
+    return panel.child(v_flex().id("server-projects").flex_1().min_h(0).overflow_y_scrollbar().p(24).gap(10)
+      .child(text(number(projects.length, "project")).text_color(c.muted))
+      .children(projects.map((name, i) => row().id("project-" + i).h(ui.width < 690 ? 88 : 62).px(18).gap(14).rounded(9)
+        .bg(c.raised).border_1().border_color(c.border).hover(d => d.border_color(c.blue)).cursor_pointer()
+        .on_click((_, cx) => ui.readServer(cx, name))
+        .child(icon("graph", c.blue, 20))
+        .child((ui.width < 690 ? v_flex() : h_flex().items_center()).flex_1().min_w(0).gap(8)
+          .child(text(name).when(ui.width >= 690, d => d.flex_1()).font_semibold().text_size(15))
+          .child(ui.summaries.get(name) ? counts(ui, c, ui.summaries.get(name), {id:name}) :
+            text(ui.summaries.has(name) ? "Counts unavailable" : "Loading…").text_color(c.muted)))
+        .child(icon("chevron-right", c.muted)))));
+  }
+  const files = scene.results;
+  return panel.child(activityBar(ui, c)).child(row().h(48).px(16).gap(10).border_b_1().border_color(c.border)
+    .child(button(c, "server-back", "← " + (ui.scope ? "Parent" : "Projects"), cx => ui.serverBack(cx)))
+    .child(text(scene.title).font_semibold().flex_1().text_size(15))
+    .when(!!scene.linked, d => d.child(button(c, "linked", "Open " + scene.linked, cx => ui.readServer(cx, scene.linked), false, "graph")))
+    .when(!!scene.archived, d => d.child(button(c, "server-done", (ui.showDone ? "Hide " : "Show ") + scene.archived + " done",
+      cx => { ui.showDone = !ui.showDone; ui.serverScope(ui.scope, cx); }, !!ui.showDone)))
+    .child(button(c, "server-web", "Open in Amythest ↗", cx => ui.openServerURL(scene.graphURL, cx))))
+    .child(h_flex().flex_1().min_h(0).items_stretch()
+      .when(!ui.activityKind || ui.width > 580, d => d.child(scene.nodes.length ? canvas(ui, c) :
+        text(scene.archived ? "All cards are done." : "No beads in this Strand.").m(20).flex_1()))
+      .when(!!ui.activityKind, d => d.child(activityRail(ui, c)))
+      .when(!ui.activityKind && !!files.length && ui.width > 850, d => d.child(v_flex().id("server-files").w(280).min_h(0).overflow_y_scrollbar().gap(10).p(14)
+        .child(text("Outputs · " + files.length).font_semibold().text_size(15))
+        .children(files.map((file, i) => row().id("file-" + i).h(38).gap(8).cursor_pointer().tooltip(file.target)
+          .on_click((_, cx) => ui.openFile(file, cx)).child(icon(file.kind, c.blue, 17)).child(text(file.title).flex_1()).child(text("↗")))))))
+    .child(row().h(44).px(16).gap(8).border_t_1().border_color(c.border)
+      .child(button(c, "out", "", () => ui.zoom(0.82), false, "minus"))
+      .child(button(c, "fit", "Fit", () => ui.fit(true)))
+      .child(button(c, "in", "", () => ui.zoom(1.22), false, "plus"))
+      .child(text(ui.error || "Working reflects bead status in Amythest. Choose Local Beads for live sessions.").text_color(c.muted)));
+}
+
 export function render(ui, c) {
   const warning = ui.error || (ui.saving ? "Saving to Beads…" : ui.history.warnings.join(" "));
-  return v_flex().id("strand").size_full().min_h(0).relative().overflow_hidden()
+  const shell = v_flex().id("strand").size_full().min_h(0).relative().overflow_hidden()
     .bg(c.surface).text_color(c.foreground).text_size(13)
     .on_size_change((s, cx) => { ui.width = s.width / ui.scale; cx.notify(); })
     .track_focus(ui.handle).on_key_down((e, cx) => {
-      if (e.keystroke === "cmd-f" && ui.page !== "home") ui.input.focus();
+      if (ui.page === "server") {
+        if (e.key !== "escape") return;
+        if (ui.activityKind) ui.activityKind = null;
+        else ui.serverBack(cx);
+      } else if (e.keystroke === "cmd-f" && ui.page !== "home") ui.input.focus();
       else if (e.key === "escape") {
         if (ui.activityKind && !ui.plan && !ui.organize) ui.activityKind = null;
         else if (ui.linking || ui.plan || ui.organize) { ui.organize = false; ui.plan = null; ui.linking = false; ui.source = null; }
@@ -595,8 +653,9 @@ export function render(ui, c) {
       } else return;
       cx.stop_propagation();
       cx.notify();
-    })
-    .child(header(ui, c))
+    });
+  if (ui.page === "server") return shell.child(serverPanel(ui, c));
+  return shell.child(header(ui, c))
     .when(!!warning, d => d.child(text(warning).px(18).py(6).text_color(c.orange)))
     .child(ui.page === "board" ? board(ui, c) : ui.page === "edit" ? edit(ui, c) : library(ui, c));
 }

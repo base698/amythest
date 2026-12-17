@@ -1,16 +1,33 @@
 ---
 name: kanban
-description: Read and update the Amythest Kanban boards backing the notes vault (kanban/<board>/board.md). Use whenever a task involves kanban cards, board columns, triage/backlog/ready/in-progress/verify/done status, card comments or attachments, or requests like "what's on my board", "add a card", "move this to verify", "what did I finish".
+description: Read and update Amythest board cards through the supported Kanban API. Use Strand to find the exact project and bead, check dependencies, and identify the source board before editing.
 ---
 
-# Amythest Kanban
+# Amythest Strand and board cards
 
-Boards are Markdown notes in the vault (`kanban/<board>/board.md` + `done.md`) served by
-the Amythest server at `<base-url>/kanban`. **Always go through the API, never edit
-`board.md` by hand** — writes need the per-board lock, atomic rename, and archive journal
-that the server owns.
+## Find the Strand first
 
-Use the CLI wrapper; it handles login, session caching, and CSRF:
+With the Amythest CLI installed, set `strand.viewer` to `amythest` in the private `cli.yaml` to read a configured server. The local viewer reads no remote data. Use the existing server configuration for card commands.
+
+```sh
+amy strand
+amy strand -project "$project"
+amy strand -project "$project" -bead "$bead"
+```
+
+Use the exact project name and full bead ID. The project listing includes active and done cards, hierarchy, dependency links and outputs. An epic can be the container. Resolve blockers from `waiting`, and follow cross-project `related` links explicitly. Use the individual read for the description and comments. A snapshot may lag behind Herdr.
+
+For changes use only the live card identified by `bead.card.board` and `bead.card.id`. Match the Kanban mount to the client's returned `base` before writing. Refresh after each change to verify the result. Check the archive and current state before retrying an ambiguous response. Graph-only snapshots have no card writer. Do not edit exports, board Markdown or Canvas files directly. Keep the board API's locking and archive journal intact.
+
+When a board links to another project, search the entire linked project for an output. An independent session can own a file even if no board card points directly to that session.
+
+```sh
+amy strand -project "$linked_project" | jq -r --arg name "$filename" '
+  .nodes[] as $n | $n.outputs[]? |
+  select((.path | split("/") | last) == $name) | [$n.id, .path] | @tsv'
+```
+
+## Card client
 
 ```bash
 python3 .claude/skills/kanban/scripts/kanban.py <command> [args]

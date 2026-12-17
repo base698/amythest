@@ -159,8 +159,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="List saved Strands")
     commands.add_parser("open", help="Show a Strand in Herdr").add_argument("name")
-    for command, help_text in [("create", "Create a named workgraph with this session"),
-                               ("add", "Add this session to a workgraph"),
+    for command, help_text in [("create", "Create a named Strand with this session"),
+                               ("add", "Add this session to a Strand"),
                                ("attach", "Add this session and one file or PR")]:
         sub = commands.add_parser(command, help=help_text)
         sub.add_argument("name", help="Strand name" if command == "create" else "Strand name or ID")

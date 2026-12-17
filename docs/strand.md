@@ -3,7 +3,52 @@
 Use Strand to inspect a local Beads project or an explicit export. The
 queries below leave issues, sessions and approvals unchanged.
 
-## Following a Strand in Herdr
+## Choosing a source in Herdr
+
+Install the Strand mod from this checkout. With an existing Herdr installation,
+link the mod under the Herdr configuration directory.
+
+```sh
+mkdir -p "$HOME/.config/herdr-app/mods" "$HOME/.local/bin" "$HOME/bin"
+ln -s "$PWD/herdr/mods/strand" "$HOME/.config/herdr-app/mods/strand"
+ln -s "$PWD/herdr/mods/strand/strand.py" "$HOME/.local/bin/strand-herdr"
+herdr-app check "$PWD/herdr/mods/strand"
+```
+
+In `~/.config/herdr-app/keys.json`, set the `global` binding for
+`cmd-shift-g` to `mod.open:strand`. The default viewer uses local Beads.
+New local projects use `~/.config/herdr-app/data/strand/beads`.
+An existing installation keeps its current store. Local mode does not
+contact an Amythest server.
+
+To open an authenticated server in the same panel, install the Amythest
+CLI (`go build -o "$HOME/bin/amy" ./cmd/amy`) and add the following
+to your private `~/.config/amythest/cli.yaml`, using your server's endpoint.
+Keep your existing sign-in settings. The endpoint includes any Notes
+prefix and stops before `/kanban`.
+
+```yaml
+endpoint: https://example.invalid/notes
+strand:
+  viewer: amythest
+```
+
+```sh
+amy strand
+amy strand -project "$project"
+amy strand -project "$project" -bead "$bead"
+```
+
+The server panel reads published projects. Select a status chip on a
+project or branch to see the matching beads. **Working** counts beads
+marked in progress. **Outstanding** includes work waiting on prerequisites.
+Completed cards count toward **Done** even when hidden from the graph.
+Select a task to view it in Amythest. Refresh to read an updated snapshot.
+Choose **Local Beads** for live sessions, or set `strand.viewer` to
+`local` to make that the default. Switching views does not copy a project,
+change a session binding or configure replication.
+
+## Following a local Strand in Herdr
 
 Open the root graph and select **Outstanding** for all unfinished beads,
 including work waiting on dependencies. **Working** shows live sessions.

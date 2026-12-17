@@ -49,6 +49,12 @@ func main() {
 		case "milestone", "milestones":
 			runMilestone(args[1:])
 			return
+		case "strand":
+			if err := runStrand(args[1:], os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		case "workspace", "board":
 			runWorkspace(args[1:])
 			return

@@ -20,7 +20,13 @@ import (
 
 const defaultEndpoint = "http://127.0.0.1:8639"
 
+// StrandConfig selects a viewer, independently of the local Beads runner.
+type StrandConfig struct {
+	Viewer string `yaml:"viewer"`
+}
+
 type Config struct {
+	Strand     StrandConfig
 	Workspaces map[string]Scope
 
 	// Endpoint is the base URL of the amythest server, including any
@@ -39,6 +45,7 @@ type Config struct {
 }
 
 type fileConfig struct {
+	Strand     StrandConfig     `yaml:"strand"`
 	Workspaces map[string]Scope `yaml:"workspaces"`
 
 	Endpoint string `yaml:"endpoint"`
@@ -75,6 +82,7 @@ func LoadConfig(args []string) (Config, error) {
 		}
 		cfg.File = path
 		cfg.Workspaces = fc.Workspaces
+		cfg.Strand = fc.Strand
 	} else if *configPath != "" {
 		// An explicitly named config file must exist.
 		return Config{}, fmt.Errorf("read config: %w", err)

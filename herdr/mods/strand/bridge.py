@@ -2,6 +2,9 @@
 import json
 import re
 import sys
+import shutil
+import subprocess
+from pathlib import Path
 
 import catalog
 import flows
@@ -14,6 +17,19 @@ from index import index
 
 def bridge(req):
     op = req["op"]
+    if op == "viewer":
+        amy = Path.home() / "bin/amy"
+        binary = str(amy) if amy.is_file() else shutil.which("amy")
+        if not binary:
+            return {"viewer": "local"}
+        args = [binary, "strand"]
+        if req.get("project"):
+            args.extend(["-project", req["project"]])
+        result = subprocess.run(args, stdin=subprocess.DEVNULL, text=True,
+                                capture_output=True, timeout=16)
+        if result.returncode:
+            raise ValueError("Cannot load Strand. Check amy strand and your connection.")
+        return json.loads(result.stdout)
     if op == "root":
         return {"root": str(store.ROOT)}
     if op == "resolve":
