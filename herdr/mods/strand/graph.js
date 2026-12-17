@@ -270,7 +270,7 @@ export function locateSession(n, home, locations) {
     const names = [...new Set(possible.map(t => t.space.name))].join(", ");
     return { ...n, jumpProblem: "Check for an existing session in " + names + " before resuming." };
   }
-  if (n.pane) return { ...n, jumpProblem: "The session moved or closed. Refresh the workgraph." };
+  if (n.pane) return { ...n, jumpProblem: "The session moved or closed. Refresh the Strand." };
   return n;
 }
 
@@ -561,10 +561,10 @@ export function hierarchy(graphs, parentId = null, depth = 0, seen = new Set()) 
 
 // Add navigation cards only to the drawing. They are never sessions, inputs,
 // blockers, or output groups, and cannot make a folded prerequisite reappear.
-export function withWorkgraphs(view, cards, resolve, query, flows = [], states = []) {
+export function withStrands(view, cards, resolve, query, flows = [], states = []) {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = cards.filter(n => {
-    const text = ["workgraph", n.title, n.workgraph.controller?.title, n.workgraph.id].join(" ").toLowerCase();
+    const text = ["strand", n.title, n.workgraph.controller?.title, n.workgraph.id].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   });
   if (!matches.length) return view;

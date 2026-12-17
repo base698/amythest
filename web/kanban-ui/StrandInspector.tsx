@@ -71,7 +71,7 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
         {id ? <button type="button" onClick={() => onSelect(id)}>{title} ›</button> : title}
       </p>)}
       {waits.some(w => w.kind === 'approval') && !source?.projectId &&
-        <p>This snapshot does not include approval decisions. Check the source workgraph for the latest review.</p>}
+        <p>This snapshot does not include approval decisions. Check the source Strand for the latest review.</p>}
       {node.card && <p>The board records a flag only. Check the original card and its comments for context.</p>}
     </section>}
     <CardSections prefix="strand" cardId={node.id} selected={section} workEnabled={false} disabled={false} onSelect={setSection} />
@@ -104,7 +104,7 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
         <label>Title<input value={node.title} onChange={e => onEdit({ title: e.target.value })} /></label>
         <label>Description<textarea rows={4} value={node.description || ''} onChange={e => onEdit({ description: e.target.value })} /></label>
         {node.type !== 'epic' && node.type !== 'gate' &&
-          <button type="button" className="quiet" onClick={() => onEdit({ type: 'epic' })}>Promote to workgraph</button>}
+          <button type="button" className="quiet" onClick={() => onEdit({ type: 'epic' })}>Promote to Strand</button>}
         <label>Parent<select aria-label="Parent" value={node.parent || ''} onChange={e => onEdit({ parent: e.target.value })}>
           <option value="">Project root</option>
           {node.parent && !nodes.has(node.parent) && <option value={node.parent}>{node.parent} (outside snapshot)</option>}
@@ -117,7 +117,7 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
       {node.card && <section className="strand-card-comments">
         {node.column !== 'done' && <a target="_blank" rel="noopener noreferrer"
           href={`${KANBAN_MOUNT}/${encodeURIComponent(node.card.board)}#card-${encodeURIComponent(node.card.id)}`}>
-          Open original card ↗
+          Edit card ↗
         </a>}
         <h3>Comments · {card.comments?.length || 0}</h3>
         {card.comments?.map(comment => <article key={comment.id}>

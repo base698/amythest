@@ -270,3 +270,31 @@ func TestStrandArtifactsRequirePrivateGrant(t *testing.T) {
 		})
 	}
 }
+
+func TestStrandGraphOutputVisibility(t *testing.T) {
+	for _, reader := range []string{"owner", "other"} {
+		t.Run(reader, func(t *testing.T) {
+			data := t.TempDir()
+			grant, _ := artifactFixture(t, data, "wg-test")
+			grant.Reader = reader
+			s, token := artifactServer(t, data, "private", artifactSettings(t, grant))
+			res := artifactGet(t, s, token, strandURL+"?project=lab", 200)
+			var view strandView
+			checkArtifact(t, json.Unmarshal(res.Body.Bytes(), &view))
+			if len(view.Nodes) != 1 || (len(view.Nodes[0].Outputs) > 0) != (reader == "owner") {
+				t.Fatal("wrong output scope")
+			}
+			for _, bad := range []string{"forged.txt", "sha256:", "local producer", "review/other.txt"} {
+				if strings.Contains(res.Body.String(), bad) {
+					t.Fatal("exposed unselected data")
+				}
+			}
+			req := httptest.NewRequest("GET", strandURL+"?project=lab", nil)
+			req.AddCookie(&http.Cookie{Name: kanbanSessionCookie, Value: token})
+			req.Header.Set("Authorization", "Bearer test")
+			if s.strandOutputs(req, "lab", "wg-test") != nil {
+				t.Fatal("mixed credentials reveal files")
+			}
+		})
+	}
+}

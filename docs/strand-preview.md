@@ -85,7 +85,7 @@ GET /kanban/api/strand/artifact?project=lab&bead=wg-test&path=guide%2Fresults.md
 GET /kanban/api/strand/artifact?project=lab&bead=wg-test&path=guide%2Fresults.md&asset=fig%2Fone+chart.png&view=preview
 ```
 
-In **Herdr**, select a session in the workgraph. Copy the HTTPS link from
+In **Herdr**, select a session in the Strand. Copy the HTTPS link from
 **Raw** or **Preview** in Amythest and click **Paste link** in the session
 sidebar. The attachment shows its host, project and bead. Select the row to
 preview the file in your signed-in browser or **Raw** to open the source.

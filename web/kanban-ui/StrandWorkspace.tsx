@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type R
 import { BoardView } from './BoardView'
 import { CardIcon } from './CardSignals'
 import { workgraphScene } from './strandLayout.ts'
+import { StrandArtifact } from './StrandArtifacts'
 import { StrandGraph } from './StrandGraph'
 import { StrandPickerWorkspace } from './StrandPickerWorkspace'
 import { StrandInspector } from './StrandInspector'
@@ -14,7 +15,12 @@ import {
 import './StrandWorkspace.css'
 
 type Navigation = { route: StrandRoute; go: (route: StrandRoute) => void }
-type Props = Navigation & { projects?: string[]; csrf?: string; returnLabel: string; onReturn: () => void }
+export type BoardSlot = (done: ReturnType<typeof asCard>[], selected: string, inspect: (id: string) => void) => ReactNode
+type Shell = {
+  actions: ReactNode; favorites: string[]; focus?: ReactNode; onFocus: () => void
+  board?: BoardSlot; boardData: unknown
+}
+type Props = Navigation & { shell?: Shell } & { projects?: string[]; csrf?: string; returnLabel: string; onReturn: () => void }
 type Preview = { base: StrandEditSnapshot; edits: Drafts }
 type Place = { x: number; y: number; bead: string }
 const noop = () => {}
@@ -22,7 +28,7 @@ const noDrafts: Drafts = new Map()
 
 // Keep one immutable source per active project. Refresh replaces the complete
 // read. A late response from a different project cannot populate this view.
-function useSnapshot(project: string) {
+function useSnapshot(project: string, boardData?: unknown) {
   const [snapshot, setSnapshot] = useState<StrandEditSnapshot>()
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
@@ -82,11 +88,11 @@ function useSnapshot(project: string) {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [project, revision])
+  }, [project, revision, boardData])
   return { snapshot, historyRevision, busy, error, accept, refresh: () => setRevision(v => v + 1) }
 }
 
-export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn }: Props) {
+export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, shell }: Props) {
   const [previews, setPreviews] = useState(new Map<string, Preview>())
   const filters = useRef(new Map<string, string>())
   const positions = useRef(new Map<string, Place>())
@@ -103,26 +109,34 @@ export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
+  const pinned = shell?.favorites.filter(p => projects?.includes(p)) || []
   return <div className="strand-workspace">
     <header className="strand-header">
-      <button type="button" className="quiet" onClick={onReturn}>← {returnLabel}</button>
+      {returnLabel && <button type="button" className="quiet" onClick={onReturn}>← {returnLabel}</button>}
       <h1>Strand</h1>
       {!!projects?.length && <select aria-label="Strand project" value={route.project}
         onChange={event => go({ view: route.view, project: event.target.value, scope: '', bead: '' })}>
         {!projects.includes(route.project) && <option disabled value={route.project}>Select project</option>}
-        {projects.map(p => <option value={p} key={p}>{p}{previews.has(p) ? ' · Draft' : ''}</option>)}
+        {[...pinned, ...projects.filter(p => !pinned.includes(p))].map(p => <option value={p} key={p}>{pinned.includes(p) ? '★ ' : ''}{p}{previews.has(p) ? ' · Draft' : ''}</option>)}
       </select>}
+      {shell?.actions}
       {csrf && !!projects?.length &&
         <StrandPickerWorkspace key={csrf} csrf={csrf} projects={projects} route={route} go={go} />}
     </header>
-    {!projects ? <p role="status">Loading projects…</p> : !projects.includes(route.project)
+    {shell?.focus ? <>
+      <div className="strand-toolbar">
+        <ViewTabs active="focus" onFocus={shell.onFocus} onView={view => go({ ...route, view })} />
+      </div>
+      <main className="strand-focus" data-dialog-restore tabIndex={-1}>{shell.focus}</main>
+    </> : !projects ? <p role="status">Loading projects…</p> : !projects.includes(route.project)
       ? <p role="alert">This Strand project is unavailable.</p>
-      : <ProjectSource key={route.project} route={route} go={go} csrf={csrf} previews={previews} updateProject={update}
+      : <ProjectSource shell={shell} key={route.project} route={route} go={go} csrf={csrf} previews={previews} updateProject={update}
           filters={filters.current} positions={positions.current} />}
   </div>
 }
 
 type SharedProps = Navigation & {
+  shell?: Shell
   csrf?: string
   previews: Map<string, Preview>; updateProject: (project: string, preview?: Preview) => void
   filters: Map<string, string>; positions: Map<string, Place>
@@ -130,7 +144,7 @@ type SharedProps = Navigation & {
 
 function ProjectSource(props: SharedProps) {
   const { route } = props
-  const board = useSnapshot(route.project)
+  const board = useSnapshot(route.project, props.shell?.boardData)
   const linked = linkedGraph(board.snapshot)
   // Never resolve an arbitrary source from a URL. Only the board's validated
   // links can select a workgraph, and direct card URLs keep their inspector.
@@ -150,7 +164,7 @@ type ProjectProps = SharedProps & {
   state: ReturnType<typeof useSnapshot>; linked?: string; paired?: boolean
 }
 
-function Project({ route: input, go, csrf, previews, updateProject, state, linked, paired, filters, positions }: ProjectProps) {
+function Project({ shell, route: input, go, csrf, previews, updateProject, state, linked, paired, filters, positions }: ProjectProps) {
   const { view, scope, bead } = input
   const project = paired ? linked! : input.project
   const route = { ...input, source: view === 'graph' && linked ? project : undefined }
@@ -183,6 +197,7 @@ function Project({ route: input, go, csrf, previews, updateProject, state, linke
   const [filter, setQuery] = useState(filters.get(project) || '')
   const [reveal, setReveal] = useState(0)
   const [zoom, setZoom] = useState(0)
+  const [outputsOpen, setOutputsOpen] = useState(false)
   const [showDone, setShowDone] = useState(false)
   const [waitingOnly, setWaitingOnly] = useState(false)
   const hierarchy = useMemo(() => projectBeads(snapshot?.nodes || [], drafts), [snapshot, drafts])
@@ -191,6 +206,7 @@ function Project({ route: input, go, csrf, previews, updateProject, state, linke
   const scoped = nodes.get(scope)
   const { root } = hierarchy
   const all = visibleBeads(hierarchy, scope, filter)
+  const native = view === 'board' && !scope && shell?.board
   const boardCards = all.length > 0 && all.every(n => n.card && !n.inputs?.length && !n.dependencies?.length)
   const flat = view === 'graph' && boardCards
   const done = all.filter(n => n.column === 'done').length
@@ -200,6 +216,7 @@ function Project({ route: input, go, csrf, previews, updateProject, state, linke
   const hideDone = flat && !showDone && !filter && selected?.column !== 'done'
   const list = all.filter(n => (!hideDone || n.column !== 'done') && (!onlyWaiting || n.blocked && n.column !== 'done'))
   const scene = view === 'graph' ? workgraphScene(hierarchy, scope, bead, list, !!filter.trim() || onlyWaiting) : { beads: list, scope }
+  const outputs = view === 'graph' ? scene.beads.flatMap(n => (n.outputs || []).map(file => ({ owner: n, file }))) : []
   const withinScope = !scope || reaches(nodes, bead, scope, 'parent')
   const crumbs = ancestors(nodes, selected && withinScope ? bead : scope)
   if (selected && withinScope && bead !== scope) crumbs.pop()
@@ -210,6 +227,7 @@ function Project({ route: input, go, csrf, previews, updateProject, state, linke
     setQuery(value)
   }
   function select(id: string) {
+    setOutputsOpen(false)
     if (id && !nodes.get(id)?.blocked) setWaitingOnly(false)
     const outside = id && scope && !reaches(nodes, id, scope, 'parent')
     go({ ...route, bead: id, scope: outside ? '' : scope })
@@ -247,28 +265,20 @@ function Project({ route: input, go, csrf, previews, updateProject, state, linke
 
   return <>
     <div className="strand-toolbar">
-      <nav aria-label="Strand views">
-        {(['board', 'graph'] as const).map(mode => <button type="button" key={mode} aria-pressed={mode === view}
-          onClick={() => {
-            if (view === mode) return
-            go(paired ? { project: input.project, view: mode, scope: '', bead: '' } :
-              { ...route, view: mode, source: undefined })
-          }}>
-          {mode === 'board' ? <><CardIcon name="board" /> Board</> : <><svg width="17" height="17" viewBox="0 0 20 20"
-            stroke="currentColor" strokeWidth="1.6" fill="none" aria-hidden="true">
-            <path d="M2 8h4v4H2zm12-6h4v4h-4zm0 12h4v4h-4zM6 10h4V4h4m-4 6v6h4" />
-          </svg> Graph</>}
-        </button>)}
-      </nav>
+      <ViewTabs active={view} onFocus={shell?.onFocus} onView={mode => {
+        if (view === mode) return
+        go(paired ? { project: input.project, view: mode, scope: '', bead: '' } :
+          { ...route, view: mode, source: undefined })
+      }} />
       {linked && view === 'graph' && <select aria-label="Graph source" value={project}
         onChange={e => go({ project: input.project, view, scope: '', bead: '', source: e.target.value })}>
-        <option value={linked}>{linked} · Workgraph</option>
+        <option value={linked}>{linked} · Strand</option>
         <option value={input.project}>{input.project} · Board cards</option>
       </select>}
-      <input type="search" placeholder="Filter beads…" aria-label="Filter beads" value={filter} onChange={e => query(e.target.value)} />
-      <button type="button" className="quiet" disabled={busy} onClick={refresh}>Refresh</button>
+      {!native && <><input type="search" placeholder="Filter beads…" aria-label="Filter beads" value={filter} onChange={e => query(e.target.value)} />
+      <button type="button" className="quiet" disabled={busy} onClick={refresh}>Refresh</button></>}
     </div>
-    <div className="strand-trail">
+    {!native && <div className="strand-trail">
       <nav aria-label="Breadcrumbs">
         {crumb('', root?.title || 'All roots')}
         {crumbs.filter(n => n !== root).map(n => <Fragment key={n.id}><span> / </span>{crumb(n.id, n.title || n.id)}</Fragment>)}
@@ -283,12 +293,14 @@ function Project({ route: input, go, csrf, previews, updateProject, state, linke
         {hideDone ? 'Show' : 'Hide'} {done} done</button>}
       {view === 'graph' && <div className="strand-legend">
         {!flat && <><span>Prerequisite</span><span>Handoff</span><span>Other links</span></>}
+        {!!outputs.length && <button type="button" className="strand-count" aria-pressed={outputsOpen}
+          onClick={() => { if (bead) select(''); setOutputsOpen(!outputsOpen) }}>Outputs · {outputs.length}</button>}
         <select aria-label="Graph zoom" value={zoom} onChange={e => setZoom(Number(e.target.value))}>
           <option value={0}>Fit</option>
           {[50, 75, 100, 125, 150].map(value => <option key={value} value={value}>{value}%</option>)}
         </select>
       </div>}
-    </div>
+    </div>}
     {error && <p role="alert" className="form-error">{error}{snapshot && ' Showing the last read.'}</p>}
     {!!drafts.size && <div className="strand-notice" role="status">
       {pending ? 'Snapshot changed. Discard drafts to see the new version.' : 'Reloading clears unsaved drafts.'}
@@ -299,9 +311,11 @@ function Project({ route: input, go, csrf, previews, updateProject, state, linke
     {!snapshot && !error && <p role="status">Loading beads…</p>}
     {snapshot && <div className="strand-content">
       <Viewport key={scrollKey} places={positions} name={scrollKey} bead={bead} reveal={reveal} view={view}>
-        {scope && !scoped ? <p>This subgraph is unavailable. {crumb('', 'Show all roots')}</p>
+        {native ? native(visibleBeads(hierarchy, '', '').filter(n => n.column === 'done').map(asCard),
+          selected?.column === 'done' ? bead : selected?.card?.id || '', select)
+          : scope && !scoped ? <p>This subgraph is unavailable. {crumb('', 'Show all roots')}</p>
           : !scene.beads.length ? <p>{hideDone && done ? 'All cards are done.' : filter ? <>No matching beads. <button className="quiet" type="button" onClick={() => query('')}>Clear filter</button></> : 'No beads in this project.'}</p>
-          : view === 'graph' ? <StrandGraph zoom={zoom} beads={scene.beads} selection={bead} tree={hierarchy} onDrill={drill} onSelect={select} drafts={drafts} />
+          : view === 'graph' ? <StrandGraph project={project} zoom={zoom} beads={scene.beads} selection={bead} tree={hierarchy} onDrill={drill} onSelect={select} drafts={drafts} />
           : <BoardView cards={list.map(asCard)} readOnly onOpen={card => select(card.id)}
               onMove={noop} onFocus={noop} onBlockedChange={noop}
               strand={{
@@ -311,11 +325,18 @@ function Project({ route: input, go, csrf, previews, updateProject, state, linke
                   return parent && parent !== root?.id ? nodes.get(parent)?.title || parent : undefined
                 },
                 reason: ({ id }) => waitSummary(nodes.get(id)!, nodes),
-                context: ({ id }) => drafts.has(id) ? <b>Draft</b> : nodes.get(id)?.workgraph ? 'Workgraph' : null,
+                context: ({ id }) => drafts.has(id) ? <b>Draft</b> : nodes.get(id)?.workgraph ? 'Strand' : null,
                 childrenLink: ({ id }) => children.has(id) && <button className="strand-drill" type="button"
                   onClick={() => drill(id)}>Open subgraph ({children.get(id)!.length}) <span>›</span></button>,
               }} />}
       </Viewport>
+      {outputsOpen && outputs.length > 0 && !bead && <aside className="strand-inspector" aria-label="Graph outputs">
+        <header><h2>Outputs</h2><button type="button" className="icon-button" aria-label="Close outputs" onClick={() => setOutputsOpen(false)}>×</button></header>
+        {outputs.map(({owner, file}) => <div key={JSON.stringify([owner.id, file.path])}>
+          <button className="strand-owner" type="button" onClick={() => select(owner.id)}>{owner.title} ›</button>
+          <StrandArtifact project={project} bead={owner.id} {...file} />
+        </div>)}
+      </aside>}
       {selected ? <StrandInspector key={bead} node={selected} hierarchy={hierarchy} draft={drafts.get(bead)}
           source={pending || error ? undefined : { project, projectId: snapshot.project_id, revision: historyRevision }}
           editable={!!snapshot.canEdit}
@@ -329,6 +350,23 @@ function Project({ route: input, go, csrf, previews, updateProject, state, linke
         : bead && <p role="alert">This bead is unavailable. <button className="quiet" type="button" onClick={() => select('')}>Clear selection</button></p>}
     </div>}
   </>
+}
+
+function ViewTabs({active, onFocus, onView}: {
+  active: StrandRoute['view'] | 'focus'; onFocus?: () => void; onView: (view: StrandRoute['view']) => void
+}) {
+  return (
+      <nav aria-label="Strand views">
+        {(['board', 'graph'] as const).map(mode => <button type="button" key={mode} aria-pressed={mode === active}
+          onClick={() => onView(mode)}>
+          {mode === 'board' ? <><CardIcon name="board" /> Board</> : <><svg width="17" height="17" viewBox="0 0 20 20"
+            stroke="currentColor" strokeWidth="1.6" fill="none" aria-hidden="true">
+            <path d="M2 8h4v4H2zm12-6h4v4h-4zm0 12h4v4h-4zM6 10h4V4h4m-4 6v6h4" />
+          </svg> Graph</>}
+        </button>)}
+        {onFocus && <button type="button" aria-pressed={active === 'focus'} onClick={onFocus}>◎ Focus</button>}
+      </nav>
+  )
 }
 
 function Viewport({ places, name, bead, view, reveal, children }: {

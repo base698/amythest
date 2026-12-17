@@ -32,7 +32,7 @@ func (g Graph) Ref(id string) (BeadRef, error) {
 // task to an epic. Never serialize a projected Node over the raw issue.
 func PlanController(metadata json.RawMessage, graphID string, next *Session) (json.RawMessage, error) {
 	if strings.TrimSpace(graphID) == "" {
-		return nil, errors.New("missing workgraph ID")
+		return nil, errors.New("missing Strand ID")
 	}
 	if next != nil && (strings.TrimSpace(next.ID) == "" || next.Provider == "" ||
 		next.Provider == "Test" || next.Queued || next.Helper ||
@@ -59,7 +59,7 @@ func PlanController(metadata json.RawMessage, graphID string, next *Session) (js
 	var current string
 	if raw := w["id"]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &current); err != nil || current != graphID {
-			return nil, errors.New("workgraph ID cannot change")
+			return nil, errors.New("Strand ID cannot change")
 		}
 	}
 	w["id"], _ = json.Marshal(graphID)

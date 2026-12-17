@@ -102,7 +102,7 @@ snapshot adds no record. A conflicting decision returns `gates.ErrDecided`.
 Rejection keeps the gate pending until a new revision can be reviewed.
 
 `Publish` requires Edit and a validated `artifact.Manifest` naming the exact
-bead. An optional graph must match the owning workgraph. Publish a changed
+bead. An optional graph must match the owning Strand. Publish a changed
 result before requesting review. The storage integration must verify the
 bytes on upload and retrieval, serve the reviewed objects by digest, and
 keep active HTML isolated from login credentials. Mutable filesystem paths,
@@ -127,7 +127,7 @@ require enrollment. Unknown external conventions require explicit migration.
 
 ## Native readiness and sample workflow
 
-An incoming workgraph approval creates a Handoff edge gate per receiving
+An incoming Strand approval creates a Handoff edge gate per receiving
 task and source epic. A decision on one receiver cannot release a sibling.
 Upstream handoffs, completion and milestone conditions still go through
 `strand.Evaluate`. For an open task with a Start or Handoff hold, the

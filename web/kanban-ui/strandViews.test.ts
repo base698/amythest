@@ -151,3 +151,21 @@ test('workgraph handoffs fold onto immediate branches and drill back to their ta
   assert.equal(workgraphScene(tree, '', '', [last], true).beads[0].id, 'last')
   assert.deepEqual(tree.nodes.get('last')!.inputs, ['build'])
 })
+
+test('session lineage fans out without blocking or counting documents as tasks', () => {
+  const outputs = [{ path: 'demo.md', size: 23 }]
+  const base = task('controller', { outputs })
+  const helper = (id: string) => task(id, { dependencies: [{ type: 'discovered-from', depends_on_id: base.id }], outputs })
+  const nodes = [base, task('independent', { outputs }), helper('a'), helper('b')]
+  const graph = layoutGraph(nodes)
+  assert.equal(graph.edges.length, 2)
+  assert.ok(graph.edges.every(e => e.kind === 'related'))
+  assert.ok(graph.positions.get('independent')!.y < graph.positions.get('a')!.y)
+  assert.ok(graph.positions.get('controller')!.x < graph.positions.get('b')!.x)
+  assert.equal(graph.positions.size, nodes.length)
+  assert.equal(new Set([...graph.positions.values(), ...graph.outputs.values()].map(p => JSON.stringify(p))).size, 8)
+  for (const [from, point] of graph.outputs) {
+    assert.ok(point.x > graph.positions.get(from)!.x)
+    assert.doesNotMatch(graph.path({ from, to: from }, true), /NaN/)
+  }
+})

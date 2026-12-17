@@ -32,18 +32,18 @@ def controller(g):
 def validate(graphs, g, remove=False):
     if remove:
         if any(child.get("parentId") == g["id"] for child in graphs):
-            raise ValueError("Move the nested workgraphs out before removing this graph.")
+            raise ValueError("Move the nested Strands out before removing this graph.")
         return
     all_graphs = {n["id"]: n for n in graphs}
     seen = {g["id"]}
     parent = g.get("parentId")
     while parent:
         if parent in seen:
-            raise ValueError("Nesting these workgraphs would create a cycle.")
+            raise ValueError("Nesting these Strands would create a cycle.")
         seen.add(parent)
         ancestor = all_graphs.get(parent)
         if not ancestor or ancestor["space"] != g["space"]:
-            raise ValueError("Choose a parent workgraph in the same space.")
+            raise ValueError("Choose a parent Strand in the same space.")
         parent = ancestor.get("parentId")
     root = controller(g)
     if not root:

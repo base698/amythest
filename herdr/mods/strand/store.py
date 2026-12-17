@@ -20,7 +20,9 @@ import reviews
 import vault
 
 HOME = Path(os.getenv("HERDR_APP_HOME", Path.home() / ".config/herdr-app")).resolve()
-ROOT = HOME / "data/workgraph"
+# Existing stores stay in place. Never create a second database on upgrade.
+legacy = HOME / "data/workgraph"
+ROOT = legacy if legacy.exists() else HOME / "data/strand"
 REPO = ROOT / "beads"
 OLD = ROOT.parent / "workgraphs.json"
 JOURNAL = ROOT / "pending.json"
@@ -49,8 +51,8 @@ def bd(*args, lines=None, metadata=None):
     env.update(HOME=str(private), DOLT_ROOT_PATH=str(private), XDG_CONFIG_HOME=str(private / ".config"),
                XDG_CACHE_HOME=str(private / ".cache"), BEADS_NO_AUTO_UPDATE="1", BD_NO_METRICS="1",
                DO_NOT_TRACK="1", DOLT_DISABLE_VERSION_CHECK="1", GIT_CONFIG_NOSYSTEM="1",
-               GIT_CEILING_DIRECTORIES=str(ROOT), GIT_AUTHOR_NAME="Herdr Workgraph", GIT_AUTHOR_EMAIL="herdr@localhost",
-               GIT_COMMITTER_NAME="Herdr Workgraph", GIT_COMMITTER_EMAIL="herdr@localhost")
+               GIT_CEILING_DIRECTORIES=str(ROOT), GIT_AUTHOR_NAME="Herdr Strand", GIT_AUTHOR_EMAIL="herdr@localhost",
+               GIT_COMMITTER_NAME="Herdr Strand", GIT_COMMITTER_EMAIL="herdr@localhost")
     binary = shutil.which("bd") or "/opt/homebrew/bin/bd"
     cmd = [binary, "--sandbox", "--json", *args]
     if metadata is not None:
@@ -115,7 +117,7 @@ def read_graphs(issues):
 def plan(graph, remove=False):
     gid = graph["id"]
     if not re.fullmatch("[a-zA-Z0-9_-]{1,60}", gid) or not graph["name"].strip():
-        raise ValueError("Invalid workgraph ID or name.")
+        raise ValueError("Invalid Strand ID or name.")
     epic = "wg-" + gid
     settings = {k: graph[k] for k in ("id", "space", "spaceName", "root", "folder", "machine", "changed", "parentId", "controller", "priorControllers", "flows", "published", "approval") if k in graph}
     result = {epic: (graph["name"], dict(settings, archived=True) if remove else settings, set())}
@@ -123,7 +125,7 @@ def plan(graph, remove=False):
         return result
     ids = {m["id"]: m.get("bead") or "wg-" + digest([gid, m["id"]]) for m in graph["members"]}
     if len(set(ids.values())) != len(graph["members"]):
-        raise ValueError("Duplicate session in workgraph.")
+        raise ValueError("Duplicate session in Strand.")
     external = {m["id"] for m in graph.get("priorControllers", [])}
     if graph.get("controller"):
         external.add(graph["controller"]["id"])
@@ -142,7 +144,7 @@ def plan(graph, remove=False):
     for position, m in enumerate(graph["members"]):
         key = m["id"]
         if not re.fullmatch("wg-[0-9a-f]{16}", ids[key]):
-            raise ValueError("Invalid workgraph task ID.")
+            raise ValueError("Invalid Strand task ID.")
         if m.get("queued") and (m["provider"] not in ("Codex", "Claude") or not key.startswith("queue:")):
             raise ValueError("Invalid queued session.")
         links = {(epic, "parent-child")} | {(ids[src], "blocks") for src in parents[key]}
@@ -180,7 +182,7 @@ def apply(issues, desired):
             old = {(epic, "parent-child")} if key != epic else set()
         else:
             if not meta(issue) or (key != epic and key not in current and not meta(issue).get("archived")):
-                raise ValueError("Bead belongs to another workgraph.")
+                raise ValueError("Bead belongs to another Strand.")
             update = ["--title", title] if issue["title"] != title else []
             if update or meta(issue) != data:
                 bd("update", key, *update, metadata=data)
@@ -195,7 +197,7 @@ def apply(issues, desired):
 def pick(graphs, name):
     found = [g for g in graphs if name in (g["id"], g["name"], g["epic"])]
     if len(found) != 1:
-        raise ValueError("Choose a single workgraph from workgraph list.")
+        raise ValueError("Choose a single Strand from strand-herdr list.")
     return found[0]
 
 
@@ -293,7 +295,7 @@ class Library:
             for m in g["members"]:
                 if m["bead"] == bead:
                     return g, m
-        raise ValueError("Unknown task. Run workgraph tasks GRAPH.")
+        raise ValueError("Unknown task. Run strand-herdr tasks GRAPH.")
 
     def status(self, bead, close):
         g, m = self.task(bead)
@@ -322,7 +324,7 @@ def library():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not (REPO / ".beads/metadata.json").exists():
             if (ROOT / "migration.json").exists():
-                raise ValueError("Workgraph database missing. Restore the Beads folder first.")
+                raise ValueError("Strand database missing. Restore the Beads folder first.")
             REPO.mkdir(mode=0o700, exist_ok=True)
             bd("init", "--prefix", "wg", "--skip-hooks", "--skip-agents", "--non-interactive")
         yield Library()

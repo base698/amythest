@@ -198,3 +198,17 @@
 .strand-related a { display:block; margin:.25rem 0; font-weight:600; }
 .strand-related small,.strand-related p { color:var(--muted); }
 .strand-related p { margin:0; line-height:1.5; }
+
+.strand-wire[data-type="discovered-from"] { stroke:#799fd6; stroke-dasharray:none; }
+.strand-wire.output { stroke:var(--other); stroke-dasharray:6 4; }
+.strand-node[data-provider=Claude] > span:first-child > span:first-child { color:#ffba83; }
+.strand-output {
+  border:1.5px solid #7989a1; background:#1e2a3f; color:#b1c0d7; padding:10px 13px; border-radius:10px;
+  display:grid; grid-template-columns:1fr auto; align-items:end; font-size:12px;
+}
+.strand-output a { color:#cbd6e7; grid-column:1/-1; align-self:stretch; display:grid; text-decoration:none; }
+.strand-output strong { color:#eef4ff; font-size:14px; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.strand-output a:hover strong { text-decoration:underline; }
+.strand-output > span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.strand-output button { border:none; background:transparent; color:#b4d3ff; cursor:pointer; padding:0; }
+.strand-owner { font:inherit; border:0; background:transparent; padding:10px 0; color:var(--accent-text); cursor:pointer; text-align:left; }

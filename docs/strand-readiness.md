@@ -1,7 +1,7 @@
 # Strand readiness
 
 `bd ready` doesn't know about Herdr handoffs or approvals. A task can be
-listed there while its workgraph is still waiting for a result. For example, a task can still need a result from a different project.
+listed there while its Strand is still waiting for a result. For example, a task can still need a result from a different project.
 
 `strand.Evaluate` combines both sources. It only ever withholds tasks that
 `bd ready` lists, and anything it can't resolve counts as a hold. Run `strand --repo DIR status [ID]` to inspect the holds. The CLI
@@ -61,7 +61,7 @@ Without `--status`, a new bead is `open` and can be claimed immediately.
 - **bd.** An open task missing from `bd ready` is blocked. An export has no
   `bd ready` result, so nothing in it can be claimed.
 
-Epics, gates and tasks removed from their workgraph are never claimable.
+Epics, gates and tasks removed from their Strand are never claimable.
 
 **Approvals.** A missing, empty, rejected, stale or unrecognized verdict
 leaves the gate closed, even if all the source's tasks are done. Strand can't
@@ -82,7 +82,7 @@ does this yet.
 
 Strand is stricter in two places. Any closed or held epic above a task holds
 it, while Herdr only checks whether the direct one is closed. Gates also
-count tasks in workgraphs nested below the source.
+count tasks in Strands nested below the source.
 
 Herdr starts only queued sessions. Strand doesn't check for that, so
-claimable doesn't mean the runner will launch it. Archived workgraphs and detached sessions remain visible for inspection and cannot be claimed.
+claimable doesn't mean the runner will launch it. Archived Strands and detached sessions remain visible for inspection and cannot be claimed.

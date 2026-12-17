@@ -7,7 +7,7 @@ The library needs a Unix filesystem with advisory locks and atomic rename.
 ## Editing a bead
 
 Open the directory containing `.beads`. Keep the revision from the read that
-informed the edit. Use the full issue ID even when a workgraph alias selected
+informed the edit. Use the full issue ID even when a Strand alias selected
 the view.
 
 ```go
@@ -72,7 +72,7 @@ metadata alone. There is no whole-issue or arbitrary metadata setter.
 
 Pass `Edit.Controller = &store.Controller{GraphID: graphID, Session: next}`
 to promote a task in place or change an epic's controller. A nil session
-clears the controller. `strand.PlanController` owns the workgraph ID,
+clears the controller. `strand.PlanController` owns the Strand ID,
 controller, controller history and approval invalidation. It keeps the
 outgoing session's unknown fields and makes a same-session retry a no-op.
 The store preserves other keys, members, files and evidence. JSON object

@@ -81,6 +81,23 @@ func (s *Server) mountStrandArtifacts(raw string) {
 		slog.Warn("Strand artifacts disabled: check publication grants and local manifest pins")
 		return
 	}
+	// A project read alone grants no discovery rights. The graph can show
+	// the same files as the per-bead list only to that bundle's reader.
+	s.strandOutputs = func(r *http.Request, project, bead string) []strandArtifactEntry {
+		ref := strand.BeadRef{Project: project, Bead: bead}
+		b, ok := bundles[ref]
+		if !ok {
+			return nil
+		}
+		cookies := r.CookiesNamed(kanbanSessionCookie)
+		if len(r.Header.Values("Authorization")) != 0 || len(cookies) != 1 || cookies[0].Value == "" {
+			return nil
+		}
+		if _, err := b.handler.Policy.Authorize(access.Proof{Cookie: cookies[0].Value}, ref, access.View, time.Now()); err != nil {
+			return nil
+		}
+		return b.files
+	}
 	serve := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -113,8 +130,7 @@ func (s *Server) mountStrandArtifacts(raw string) {
 			b.handler.ServeHTTP(w, r)
 			return
 		}
-		proof := access.Proof{Cookie: cookies[0].Value}
-		if _, err := b.handler.Policy.Authorize(proof, ref, access.View, time.Now()); err != nil {
+		if s.strandOutputs(r, ref.Project, ref.Bead) == nil {
 			http.Error(w, "access denied", http.StatusForbidden)
 			return
 		}

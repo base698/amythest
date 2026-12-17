@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a workgraph or join one from the current Herdr session."""
+"""Create a Strand or join one from the current Herdr session."""
 import argparse
 import json
 import os
@@ -103,12 +103,12 @@ def change(graphs, args, space, node):
         graph = dict(id=uuid.uuid4().hex[:12], name=args.name.strip(), space=space["id"], spaceName=space["name"],
                      root=space.get("folder", ""), machine=space.get("machine"), members=[node], links=[], files=[], count=0)
         if not graph["name"]:
-            raise ValueError("Give the workgraph a name.")
+            raise ValueError("Give the Strand a name.")
         graphs.insert(0, graph)
     else:
         matches = [g for g in graphs if args.name in (g["id"], g["name"]) and g["space"] == space["id"]]
         if len(matches) != 1:
-            raise ValueError("Choose one workgraph in this space by ID using workgraph list.")
+            raise ValueError("Choose one Strand in this space by ID using strand-herdr list.")
         graph = matches[0]
         current = next((m for m in graph["members"] if m["id"] == node["id"] or
                         (m["id"].startswith("hc:") and m.get("terminalKey") == node["terminalKey"])), None)
@@ -140,7 +140,7 @@ def change(graphs, args, space, node):
 
 
 def include_helpers(graph, node):
-    # Mirror the picker for a new local workgraph. Do not add unrelated roots.
+    # Mirror the picker for a new local Strand. Do not add unrelated roots.
     from index import index
     history = index({"root": graph["root"], "folders": [node["cwd"]]})
     ids = {node["id"]}
@@ -157,13 +157,13 @@ def include_helpers(graph, node):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("list", help="List saved workgraphs")
-    commands.add_parser("open", help="Show a workgraph in Herdr").add_argument("name")
+    commands.add_parser("list", help="List saved Strands")
+    commands.add_parser("open", help="Show a Strand in Herdr").add_argument("name")
     for command, help_text in [("create", "Create a named workgraph with this session"),
                                ("add", "Add this session to a workgraph"),
                                ("attach", "Add this session and one file or PR")]:
         sub = commands.add_parser(command, help=help_text)
-        sub.add_argument("name", help="Workgraph name" if command == "create" else "Workgraph name or ID")
+        sub.add_argument("name", help="Strand name" if command == "create" else "Strand name or ID")
         if command == "attach":
             sub.add_argument("target")
         sub.add_argument("--terminal", help="Use this Herdr terminal address instead of the current one")
@@ -175,14 +175,14 @@ def main():
     sub.add_argument("--recursive", action="store_true")
     sub.add_argument("--verify", action="store_true")
     sub.add_argument("--restore", type=Path, metavar="NEW_DIRECTORY")
-    sub = commands.add_parser("publish", help="Select outputs for local workgraph handoffs")
+    sub = commands.add_parser("publish", help="Select outputs for local Strand handoffs")
     sub.add_argument("name")
     sub.add_argument("targets", nargs="*")
     sub.add_argument("--remove", action="store_true")
     sub = commands.add_parser("approve", help="Approve the current graph results for handoff")
     sub.add_argument("name")
     sub.add_argument("--revoke", action="store_true")
-    sub = commands.add_parser("handoffs", help="Inspect outgoing and incoming workgraph handoffs")
+    sub = commands.add_parser("handoffs", help="Inspect outgoing and incoming Strand handoffs")
     sub.add_argument("name")
     sub = commands.add_parser("feed", help="Connect child graphs or member beads on a parent board")
     sub.add_argument("name")
@@ -215,7 +215,7 @@ def main():
     for op in ("done", "reopen", "inputs"):
         sub = commands.add_parser(op)
         sub.add_argument("bead", nargs="?" if op == "inputs" else None, default=os.getenv("WORKGRAPH_BEAD"))
-    sub = commands.add_parser("nest", help="Put a workgraph inside a parent in the same space")
+    sub = commands.add_parser("nest", help="Put a Strand inside a parent in the same space")
     sub.add_argument("parent")
     sub.add_argument("child")
     commands.add_parser("unnest", help="Return a graph to the top level").add_argument("child")
@@ -223,7 +223,7 @@ def main():
         sub = commands.add_parser(op, help={"control": "Set the controlling session",
             "review": "Register an HTML review or show its local path",
             "artifacts": "List outputs with their original and available paths"}[op])
-        sub.add_argument("name", help="Workgraph ID or name")
+        sub.add_argument("name", help="Strand ID or name")
         if op == "review":
             sub.add_argument("file", nargs="?", help="HTML file to register")
             sub.add_argument("--open", action="store_true", help="Open in the browser")
@@ -353,7 +353,7 @@ def main():
                     matches = [(g, m) for g in lib.graphs for m in g["members"]
                                if m["id"] == node["id"] or m.get("terminalKey") == node["terminalKey"]]
                     if len(matches) != 1:
-                        raise ValueError("Specify a bead ID from workgraph tasks GRAPH.")
+                        raise ValueError("Specify a bead ID from strand-herdr tasks GRAPH.")
                     graph, member = matches[0]
                 print(json.dumps(vault.materialize(store.ROOT, catalog.inputs(graph, member)), ensure_ascii=False, indent=2))
             elif op in ("done", "reopen", "run-ready", "queue"):
@@ -366,7 +366,7 @@ def main():
                     if g.get("machine"):
                         raise ValueError("Queue sessions in a local space.")
                     if not runner.AGENT.is_file():
-                        raise ValueError("Run workgraph install-runner first.")
+                        raise ValueError("Run strand-herdr install-runner first.")
                     directory = (args.cwd or Path(g.get("folder") or g["root"])).expanduser().resolve(strict=True)
                     if not directory.is_dir() or not args.title.strip():
                         raise ValueError("Specify a title and working directory.")
@@ -399,9 +399,9 @@ def main():
                 lib.save(graph)
                 print(graph["id"], graph["name"], sep="\t")
         if op == "open":
-            if "workgraph" not in read(["herdr-app", "status"])["overlays"]:
-                read(["herdr-app", "do", "mod.open", "--name", "workgraph"])
-            read(["herdr-app", "do", "workgraph.open-" + gid])
+            if "strand" not in read(["herdr-app", "status"])["overlays"]:
+                read(["herdr-app", "do", "mod.open", "--name", "strand"])
+            read(["herdr-app", "do", "strand.open-" + gid])
     except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as e:
         parser.error(str(e))
 

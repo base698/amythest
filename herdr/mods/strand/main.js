@@ -2,7 +2,7 @@ import { View } from "gpui-kit";
 import { InputState, ScrollHandle } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, focused, hc, nextCommand, panes, props,
   run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
-import { combine, wireInputs, fold, descendants, filter, boardScene, withWorkgraphs, liveSessions, sessionPanes, locateSession, member, openAction, PR, project,
+import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands, liveSessions, sessionPanes, locateSession, member, openAction, PR, project,
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
 import { palette } from "./draw.js";
 import { render } from "./panels.js";
@@ -29,9 +29,9 @@ function sessionIndex(all) {
   };
 }
 
-export default class Workgraph extends View {
+export default class Strand extends View {
   init(_props, cx) {
-    this.backend = appHome() + "/mods/workgraph/bridge.py";
+    this.backend = appHome() + "/mods/strand/bridge.py";
     this.before = undefined;
     this.hits = new Map();
     this.folded = new Set();
@@ -40,14 +40,14 @@ export default class Workgraph extends View {
     this.taskTitle = InputState.new({ placeholder: "Session name (optional)" });
     this.taskTitle.on("change", (_, cx) => cx.notify());
     this.prompt.on("change", (_, cx) => cx.notify());
-    this.index = appHome() + "/mods/workgraph/index.py";
+    this.index = appHome() + "/mods/strand/index.py";
     this.graphs = [];
     this.page = "home";
     this.handle = cx.focus_handle();
     this.width = 1100;
     this.size = { width: 780, height: 600 };
     this.scroll = ScrollHandle.new();
-    this.name = InputState.new({ placeholder: "Name this workgraph" });
+    this.name = InputState.new({ placeholder: "Name this Strand" });
     this.input = InputState.new({ placeholder: "Search sessions, artifacts and file contents…" });
     this.input.on("change", (_, cx) => {
       this.searchContent(cx);
@@ -118,11 +118,12 @@ export default class Workgraph extends View {
     let request = JSON.stringify(data);
     if (request.length > 32000) {
       const file = "request-" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".json";
-      await writeTextFile(appHome() + "/data/workgraph/" + file, request, null);
+      const { root } = await this.call({ op: "root" });
+      await writeTextFile(root + "/" + file, request, null);
       request = file;
     }
     const r = await exec("python3", ["-B", this.backend, request], { timeout: 240000 });
-    if (r.code) throw new Error(r.stderr.trim().split("\n").pop() || "Workgraph backend failed.");
+    if (r.code) throw new Error(r.stderr.trim().split("\n").pop() || "Strand backend failed.");
     return JSON.parse(r.stdout);
   }
 
@@ -179,7 +180,7 @@ export default class Workgraph extends View {
           if (graph) this.open(graph, cx);
         }
       } catch (e) {
-        this.error = "Cannot load saved workgraphs. " + e.message;
+        this.error = "Cannot load saved Strands. " + e.message;
         this.before = undefined;
       }
       this.reading = false;
@@ -400,7 +401,7 @@ export default class Workgraph extends View {
     const query = this.input.value();
     const sessions = query || this.kind !== "all" || this.linking ? this.filtered : fold(this.filtered, this.folded);
     const view = this.kind === "all"
-      ? withWorkgraphs(sessions, this.childCards, this.model.resolve, query, this.graph.flows, this.graph._flowStates) : sessions;
+      ? withStrands(sessions, this.childCards, this.model.resolve, query, this.graph.flows, this.graph._flowStates) : sessions;
     this.visibleChild = view.nodes.find(n => n.workgraph);
     const placement = this.childCards.map(n => [n.id, n.workgraph.controller?.id].join("/")).join(",");
     if (placement !== this.childPlacement) this.view = null;
@@ -481,7 +482,7 @@ export default class Workgraph extends View {
   focusResult(item, cx) {
     const n = [...this.model.sessions.values()].find(n =>
       item.bead ? n.bead === item.bead : n.id === this.model.resolve(item.id));
-    if (!n) { this.note = "This task has moved. Refresh the workgraph."; return; }
+    if (!n) { this.note = "This task has moved. Refresh the Strand."; return; }
     this.inspect(n, cx);
     const location = this.scene.placed.get(n.id);
     if (location) {
@@ -533,7 +534,7 @@ export default class Workgraph extends View {
       closeOverlay(props().overlay);
       return;
     }
-    if (n.unavailable) { this.note = "Session unavailable. Refresh or edit the workgraph."; cx.notify(); return; }
+    if (n.unavailable) { this.note = "Session unavailable. Refresh or edit the Strand."; cx.notify(); return; }
     this.inspect(n, cx);
     this.reader = "Loading saved replies…";
     const req = { ...this.request(), read: n.id };
@@ -566,7 +567,7 @@ export default class Workgraph extends View {
   nest(child, parent, cx) {
     this.save(this.graph, cx, cx => {
       this.organize = false;
-      this.note = parent ? "Workgraph nested" : "Moved to top level";
+      this.note = parent ? "Strand nested" : "Moved to top level";
     }, false, { op: "nest", child: child.id, parent: parent?.id, version: child.version });
   }
 
@@ -609,7 +610,7 @@ export default class Workgraph extends View {
 
   share(a, cx) {
     const remove = this.graph.published?.includes(a.target) || false;
-    this.save(this.graph, cx, () => { this.note = remove ? "Removed from published outputs" : "Published locally to the parent workgraph"; },
+    this.save(this.graph, cx, () => { this.note = remove ? "Removed from published outputs" : "Published locally to the parent Strand"; },
       false, {op:"publish", id:this.graph.id, version:this.graph.version, target:a.target, remove});
   }
 
@@ -628,7 +629,7 @@ export default class Workgraph extends View {
   dependencies(target, first, entry = target?.workgraph?.members[0]?.bead) {
     const parent = this.model.sessions.get(first);
     this.folder = target?.cwd || parent?.cwd || this.graph.folder || this.graph.root;
-    if (target?.workgraph && !entry) { this.note = "Add a receiving task to the workgraph first."; return; }
+    if (target?.workgraph && !entry) { this.note = "Add a receiving task to the Strand first."; return; }
     const choices = new Map(), gates = new Map();
     for (const card of this.childCards) gates.set(card.id, {gate:"approval", beads:[]});
     const edges = [...this.model.edges];
@@ -774,7 +775,7 @@ export default class Workgraph extends View {
         const { target } = await this.call({ op: "resolve", target: a.target });
         const r = await exec("/usr/bin/open", safe.test(target) ? [target] : ["-R", target]);
         if (target !== a.target) { this.note = "Opened the saved copy"; cx.notify(); }
-        if (r.code) throw new Error("File unavailable. Refresh the workgraph.");
+        if (r.code) throw new Error("File unavailable. Refresh the Strand.");
       } catch (e) { this.note = e.message; cx.notify(); }
     });
   }

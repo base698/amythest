@@ -50,7 +50,9 @@ export function layoutGraph(beads: Bead[], columns = 4) {
     edges.push({ from, to, kind, type })
     neighbors.get(from)!.add(to)
     neighbors.get(to)!.add(from)
-    if (kind === 'related') return
+    if (kind !== 'related') rankAfter(from, to)
+  }
+  function rankAfter(from: string, to: string) {
     incoming.set(to, incoming.get(to)! + 1)
     if (!outgoing.has(from)) outgoing.set(from, [])
     outgoing.get(from)!.push(to)
@@ -61,15 +63,27 @@ export function layoutGraph(beads: Bead[], columns = 4) {
     }
     for (const input of n.inputs || []) connect(input, n.id, 'handoff', 'handoff')
   }
+  // Discovery links describe session lineage. Use them only for placement,
+  // after all required edges, and never invert a prerequisite or handoff.
+  for (const { from, to, type } of edges) {
+    if (type !== 'discovered-from') continue
+    const reachable = new Set([to])
+    for (const id of reachable) for (const next of outgoing.get(id) || []) reachable.add(next)
+    if (!reachable.has(from)) rankAfter(from, to)
+  }
+  const outputs = new Map<string, Point>()
   const positions = new Map<string, Point>()
   const single: string[] = []
   const lanes = new Map<string, number>()
   const order = new Map(beads.map((n, i) => [n.id, i]))
   let right = 0, top = margin
   const dx = width + gapX, dy = height + gapY
-  for (const { id } of beads) {
+  const owners = new Set(beads.filter(n => n.outputs?.length).map(n => n.id))
+  // Put independent sessions with their own outputs above the larger trees.
+  const independent = (id: string) => owners.has(id) && !neighbors.get(id)!.size
+  for (const { id } of [...beads].sort((a,b) => Number(independent(b.id)) - Number(independent(a.id)))) {
     if (positions.has(id)) continue
-    if (!neighbors.get(id)!.size) { single.push(id); continue }
+    if (!neighbors.get(id)!.size && !owners.has(id)) { single.push(id); continue }
     const group = new Set([id])
     for (const member of group) for (const next of neighbors.get(member)!) group.add(next)
     const queue = [...group].filter(n => !incoming.get(n))
@@ -88,12 +102,24 @@ export function layoutGraph(beads: Bead[], columns = 4) {
       if (!levels.has(level)) levels.set(level, [])
       levels.get(level)!.push(n)
     }
-    const rows = Math.max(...[...levels.values()].map(col => col.length))
+    // A folded file group gets one slot directly beside its session.
+    // It never contributes to task counts, dependency edges or readiness.
+    const files = new Map<number, string[]>()
+    for (const n of group) if (owners.has(n)) {
+      const column = (rank.get(n) || 0) + 1
+      if (!files.has(column)) files.set(column, [])
+      files.get(column)!.push(n)
+      if (!levels.has(column)) levels.set(column, [])
+    }
+    const rows = Math.max(...[...levels].map(([level, col]) => col.length + (files.get(level)?.length || 0)))
     for (const [level, col] of levels) {
       col.sort((a, b) => order.get(a)! - order.get(b)!)
       const x = margin + level * dx
       right = Math.max(right, x + width)
-      col.forEach((n, i) => positions.set(n, { x, y: top + ((rows - col.length) / 2 + i) * dy }))
+      const folded = files.get(level) || []
+      const start = top + (rows - col.length - folded.length) * dy / 2
+      col.forEach((n, i) => positions.set(n, { x, y: start + i * dy }))
+      folded.forEach((n, i) => outputs.set(n, { x, y: start + (col.length + i) * dy }))
     }
     for (const n of group) lanes.set(n, top + rows * dy - gapY / 2)
     top += rows * dy + 12
@@ -105,8 +131,8 @@ export function layoutGraph(beads: Bead[], columns = 4) {
     right = Math.max(right, x + width)
   })
   const bottom = top + Math.ceil(single.length / cols) * dy - gapY
-  function path(edge: Edge) {
-    const a = positions.get(edge.from)!, b = positions.get(edge.to)!
+  function path(edge: Pick<Edge, 'from' | 'to'>, output = false) {
+    const a = positions.get(edge.from)!, b = (output ? outputs : positions).get(edge.to)!
     const x = a.x + width, y = a.y + height / 2, end = b.y + height / 2
     if (b.x === x + gapX) return `M${x} ${y} C${x + 40} ${y},${b.x - 40} ${end},${b.x} ${end}`
     if (a.x === b.x && a !== b) return `M${x} ${y} h8 q10 0 10 10 V${end} H${x}`
@@ -114,5 +140,5 @@ export function layoutGraph(beads: Bead[], columns = 4) {
     const lane = lanes.get(edge.from)!
     return `M${x} ${y} h16 V${lane} H${b.x - 16} V${end} h16`
   }
-  return { positions, edges, path, width, height, right: right + margin, bottom: bottom + margin }
+  return { positions, outputs, edges, path, width, height, right: right + margin, bottom: bottom + margin }
 }

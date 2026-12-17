@@ -1,0 +1,83 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { Markdown } from './MarkdownView'
+import { NOTES_BASE } from './mount.ts'
+import { dailyNotes, loopsSlug, loopSections } from './focusNoteData.ts'
+import { localDateStamp } from '../src/slashCommands.ts'
+import './FocusNotes.css'
+
+function useNote(slug: string, refresh: number) {
+  const [note, setNote] = useState<{slug: string; markdown?: string; error?: string}>()
+  useEffect(() => {
+    if (!slug) return
+    const controller = new AbortController()
+    const {signal} = controller
+    fetch(NOTES_BASE + 'api/note?' + new URLSearchParams({ slug }), {signal, cache: 'no-store'})
+      .then(async r => {
+        if (!r.ok) throw new Error()
+        const data = await r.json()
+        if (data.slug !== slug || typeof data.markdown !== 'string') throw new Error()
+        if (!signal.aborted) setNote({slug, markdown: data.markdown})
+      }).catch(() => { if (!signal.aborted) setNote({slug, error: 'This note is unavailable.'}) })
+    return () => controller.abort()
+  }, [slug, refresh])
+  return note?.slug === slug ? note : undefined
+}
+
+function Day({ slug, refresh, close }: { slug: string; refresh: number; close: () => void }) {
+  const note = useNote(slug, refresh)
+  return <section className="focus-day" aria-label="Daily note">
+    <header><h2>{slug.split('/')[1]}</h2><a href={NOTES_BASE + slug}>Open daily note ↗</a>
+      <button type="button" className="quiet" onClick={close}>Close</button></header>
+    {note?.markdown !== undefined ? <Markdown text={note.markdown} /> : <p role="status">{note?.error || 'Loading note…'}</p>}
+  </section>
+}
+
+export function FocusNotes({ refresh, children }: { refresh: number; children: ReactNode }) {
+  const [days, setDays] = useState<string[]>()
+  const [day, setDay] = useState('')
+  const [tab, setTab] = useState('')
+  const [failed, setFailed] = useState(false)
+  const note = useNote(loopsSlug, refresh)
+  const sections = loopSections(note?.markdown || '')
+  const active = sections.find(s => s.title === tab) || sections[0]
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(NOTES_BASE + 'api/notes', {signal: controller.signal, cache: 'no-store'})
+      .then(async r => {
+        if (!r.ok) throw new Error()
+        const list = dailyNotes(await r.json())
+        if (!controller.signal.aborted) { setFailed(false); setDays(list) }
+      }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
+    return () => controller.abort()
+  }, [refresh])
+  const today = localDateStamp(new Date())
+  return <>
+    <nav className="focus-days" aria-label="Daily notes">
+      <strong>Daily notes</strong>
+      {failed ? <span>Couldn’t load days</span> : !days ? 'Loading…' : !days.length ? 'No daily notes yet' :
+        days.map(slug => {
+          const stamp = slug.split('/')[1]
+          const date = new Date(stamp + 'T12:00:00')
+          const label = date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+          return <a key={slug} href={NOTES_BASE + slug} aria-current={day === slug ? 'page' : undefined}
+            title={stamp} onClick={e => {
+              if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+              e.preventDefault()
+              setDay(day === slug ? '' : slug)
+            }}>{stamp === today ? 'Today' : label}</a>
+        })}
+    </nav>
+    {day && <Day key={day} slug={day} refresh={refresh} close={() => setDay('')} />}
+    <div className="focus-desk">
+      <section className="focus-loops" aria-label="Open Loops">
+        <header><h2>Open Loops</h2>{note?.markdown !== undefined && <a href={NOTES_BASE + loopsSlug}>Open note ↗</a>}</header>
+        {!note ? <p role="status">Loading loops…</p> : note.error ? <p>{note.error}</p> : !active ? <p>No open loops.</p> : <>
+          <div className="loop-tabs">{sections.map((s, i) => <button type="button" key={i}
+            aria-pressed={s === active} onClick={() => setTab(s.title)}>{s.title}</button>)}</div>
+          <div key={active.title} className="loop-body"><Markdown text={active.body} /></div>
+        </>}
+      </section>
+      {children}
+    </div>
+  </>
+}

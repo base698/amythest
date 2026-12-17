@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { artifactHref } from './StrandArtifacts'
 import { layoutGraph } from './strandLayout.ts'
 import { waitSummary, type Bead, type Drafts, type Hierarchy } from './strandViews.ts'
 
 const statuses = { ready: 'Ready', in_progress: 'Working', done: 'Done', verify: 'Verify', triage: 'Triage', backlog: 'Backlog' }
 
-export function StrandGraph({ zoom, beads, selection, drafts, onSelect, tree, onDrill }: {
-  zoom: number; beads: Bead[]; selection: string; drafts: Drafts; onSelect: (id: string) => void
+export function StrandGraph({ project, zoom, beads, selection, drafts, onSelect, tree, onDrill }: {
+  project: string; zoom: number; beads: Bead[]; selection: string; drafts: Drafts; onSelect: (id: string) => void
   tree: Hierarchy; onDrill: (id: string) => void
 }) {
   const stage = useRef<HTMLDivElement>(null)
@@ -32,12 +33,29 @@ export function StrandGraph({ zoom, beads, selection, drafts, onSelect, tree, on
             <path className={'strand-arrow ' + kind} d="M0 0L6 3L0 6Z" />
           </marker>)}
         </defs>
-        {graph.edges.map((edge, i) => <path key={i} className={'strand-wire ' + edge.kind}
+        {graph.edges.map((edge, i) => <path key={i} className={'strand-wire ' + edge.kind} data-type={edge.type}
           data-dim={!!selection && graph.positions.has(selection) && edge.from !== selection && edge.to !== selection}
           d={graph.path(edge)} markerEnd={'url(#arrow-' + edge.kind + ')'}>
           <title>{nodes.get(edge.from)?.title} → {nodes.get(edge.to)?.title} ({edge.type})</title>
         </path>)}
+        {[...graph.outputs.keys()].map(id => <path key={id} className="strand-wire output"
+          d={graph.path({ from: id, to: id }, true)} markerEnd="url(#arrow-related)" />)}
       </svg>
+      {beads.map(n => {
+        const point = graph.outputs.get(n.id)
+        const file = n.outputs?.[0]
+        if (!point || !file) return null
+        const more = n.outputs!.length - 1
+        return <div className="strand-point strand-output" key={'files-' + n.id}
+          style={{ left: point.x, top: point.y, width: graph.width, height: graph.height }}>
+          <a href={artifactHref({project, bead: n.id, ...file}, 'preview')} target="_blank" rel="noopener noreferrer" title={file.path}>
+            <span>{/\.(png|jpg|gif|mp4|webm)$/i.test(file.path) ? 'Media' : 'Document'} ↗</span>
+            <strong>{file.path.split('/').at(-1)}</strong>
+          </a>
+          <span>{file.path.split('/').at(-2) || 'Output'}</span>
+          {!!more && <button type="button" onClick={() => onSelect(n.id)}>+{more} more</button>}
+        </div>
+      })}
       {beads.map(n => {
         const { x, y } = graph.positions.get(n.id)!
         const wait = waitSummary(n, nodes)
@@ -50,9 +68,9 @@ export function StrandGraph({ zoom, beads, selection, drafts, onSelect, tree, on
         const hint = wait || (count ? count.completed + '/' + count.total + ' done' : upstream ? upstream + ' upstream' : n.assignee || '')
         return <div key={n.id} className="strand-point" style={{ left: x, top: y, width: graph.width, height: graph.height }}>
           <button type="button" className="strand-node" aria-pressed={n.id === selection}
-            data-card-id={n.id} data-selected={n.id === selection} data-branch={!!drill}
+            data-card-id={n.id} data-selected={n.id === selection} data-branch={!!drill} data-provider={n.provider}
             title={[n.title, wait].filter(Boolean).join('\n')} onClick={() => onSelect(n.id)}>
-            <span><span>{drafts.has(n.id) ? 'Draft' : n.workgraph ? 'Workgraph' : n.card ? 'Card' : n.type}</span>
+            <span><span>{drafts.has(n.id) ? 'Draft' : n.workgraph ? 'Strand' : n.card ? 'Card' : [n.provider || n.type, n.role].filter(Boolean).join(' · ')}</span>
               <span className="strand-lamp" data-state={state}>{label}</span>
             </span>
             <strong>{n.title || n.id}</strong>

@@ -28,6 +28,7 @@ export type Bead = {
   id: string; title: string; type: string; status: string; column: Status; priority: number
   description?: string; acceptance?: string; assignee?: string; labels?: string[]
   parent?: string; blocked?: boolean; archived?: boolean; dependencies?: Dependency[]
+  provider?: string; role?: string; outputs?: { path: string; size: number }[]
   workgraph?: boolean; inputs?: string[]; waiting?: { kind: string; bead?: string }[]
   childProgress?: Card['childProgress']
   card?: { board: string; id: string; doneAt?: string; comments?: Comment[] }

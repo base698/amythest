@@ -216,7 +216,7 @@ func (p runnerPolicy) allow(v store.Snapshot, ref strand.BeadRef, o runner.Order
 	// and it launches before it changes a bead.
 	for _, n := range v.Nodes {
 		if n.Workgraph != nil {
-			return fmt.Errorf("%w: %s belongs to a Herdr workgraph, so Herdr may run this project", errPolicy, n.ID)
+			return fmt.Errorf("%w: %s belongs to a Herdr Strand, so Herdr may run this project", errPolicy, n.ID)
 		}
 	}
 	// Neither the bead, the one delegating it, nor anything above them may

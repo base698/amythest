@@ -105,9 +105,9 @@ mismatched project or unknown bead returns a history error. Use
 `history.New()` for an empty history. All three detail maps are optional.
 They can only enrich rows that already belong in the view.
 
-- **Roles** come from the nearest workgraph, including prior controllers.
-  Plain grouping epics preserve the scope. At a workgraph root the roster
-  includes members up to the next workgraph boundary. A child shows only
+- **Roles** come from the nearest Strand, including prior controllers.
+  Plain grouping epics preserve the scope. At a Strand root the roster
+  includes members up to the next Strand boundary. A child shows only
   its own membership. Metadata alone can show a session without a run.
 - **Runs** come exclusively from `h.On(ref)`. A roster never imports a
   relative's runs. Changing a parent, controller, Work label or session

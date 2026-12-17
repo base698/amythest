@@ -130,7 +130,7 @@ try {
     assert.equal(await panel.getByLabel('Title').inputValue(), 'Test on macOS again')
     assert.equal(await page.locator('.strand-viewport .card').count(), 1)
     await field('Filter beads').fill('')
-    await button('Promote to workgraph').click()
+    await button('Promote to Strand').click()
     await field('Parent').selectOption('wg-site')
     await field('Target').selectOption('wg-stage')
     await panel.getByText(/would make a cycle/).waitFor()

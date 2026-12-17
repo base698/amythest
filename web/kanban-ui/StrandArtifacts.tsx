@@ -26,11 +26,16 @@ function bytes(size: number) {
   return (size / 1024 ** 2).toFixed(1) + ' MiB'
 }
 
+export function artifactHref({project, bead, path, size}: StrandArtifactProps & StrandArtifactFile, view: 'preview' | 'raw') {
+  if (!api || !valid(project) || !valid(bead) || !isFile({ path, size })) return undefined
+  return api + '?' + new URLSearchParams({ project, bead, path, view })
+}
+
 // Native links keep the server's response type, CSP and range support intact.
 // A new tab also respects the private guard's frame denial.
 export function StrandArtifact({ project, bead, path, size }: StrandArtifactProps & StrandArtifactFile) {
   if (!api || !valid(project) || !valid(bead) || !isFile({ path, size })) return null
-  const href = (view: 'raw' | 'preview') => api + '?' + new URLSearchParams({ project, bead, path, view })
+  const href = (view: 'raw' | 'preview') => artifactHref({project, bead, path, size}, view)
   return <div className="strand-artifact">
     <div className="strand-artifact-name"><bdi>{path}</bdi><small>{bytes(size)}</small></div>
     <div className="strand-artifact-links">

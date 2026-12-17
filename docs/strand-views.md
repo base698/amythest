@@ -1,18 +1,19 @@
 # Strand in Amythest
 
-Open **Strand** next to Focus. Choose a project, then **Board** or **Graph**.
-Both views use the same Beads IDs, containment tree, and filter. The inspector
-stays open across switches. Each view remembers its own scroll position for
-each project and subgraph. Use Graph zoom for longer chains. Select the ID
-in the inspector to locate the selected bead again after scrolling.
+On a configured board, use **Board**, **Graph** or **Focus**. Existing
+board and card links open the same workspace. The star by the project picker
+updates the board's saved favorite. The picker lists starred boards first.
+Board retains editing, labels, comments and archive controls. Done cards
+are read-only until restored from Archive.
 
-The Board shows the populated Strand columns, including Done. Blocked is a
-separate signal. See [readiness](strand-readiness.md) for the status mapping.
-Gray lines connect parents to children. Purple arrows point from prerequisites
-to the tasks that need them. Dashed lines show other relationships. Select
-either end to read the link type, follow incoming and outgoing links, and see
-unresolved references. Following a dependency outside the current subtree
-returns to the whole project. No external target is fetched.
+Focus brings together active board cards, open vault tasks and the active
+sections of the optional `Tasks/Open Loops.md` note. Pick a date to read its
+daily note in Focus. Open the dated link in a new tab for the full note.
+
+Graph shows prerequisites, handoffs and session lineage independently from
+containment. Each nested Strand opens on its own level. File groups come
+from the signed-in reader's published outputs. They do not count as tasks.
+Choose **Outputs** for the file list. Select a task to inspect its links.
 
 **Open subgraph** shows a bead and its descendants. The breadcrumbs lead
 back through its ancestors to all roots. A filter can hide the selected bead
@@ -88,7 +89,7 @@ Discard the affected drafts to see the current version.
 **Save bead** is available only on an editable project. It sends the selected
 bead's changed title, description and new local `blocks` or `discovered-from`
 links. Clearing the description is supported. Existing links, metadata and
-other issue fields stay with the store. A link can cross workgraph boundaries
+other issue fields stay with the store. A link can cross Strand boundaries
 within the same project.
 
 Moving, detaching, promoting and removing or replacing links require separate

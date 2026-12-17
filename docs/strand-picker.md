@@ -145,7 +145,7 @@ the Go package also supports an empty world.
 
 ## Remaining host connections
 
-- **Herdr Workgraph** can use `State.Pick` and `Store.Update` for the
+- **Herdr Strand** can use `State.Pick` and `Store.Update` for the
   verified workspace. For an existing pane use `State.ResolveJump` with the
   exact bead association and fresh live inventory on this machine. Keep
   that target host-side. On click call `Store.RecheckJump` with refreshed

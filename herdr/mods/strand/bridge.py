@@ -14,6 +14,8 @@ from index import index
 
 def bridge(req):
     op = req["op"]
+    if op == "root":
+        return {"root": str(store.ROOT)}
     if op == "resolve":
         target = reviews.resolve(store.ROOT, req["target"])
         if not target:
@@ -62,7 +64,7 @@ def bridge(req):
             g = req["graph"]
             if not req.get("remove"):
                 if any(m.get("queued") for m in g["members"]) and not runner.AGENT.is_file():
-                    raise ValueError("Run workgraph install-runner to enable queued sessions.")
+                    raise ValueError("Run strand-herdr install-runner to enable queued sessions.")
                 catalog.collect(g, {"artifacts": []})
             lib.save(g, req.get("remove", False))
         elif op == "refresh":
@@ -71,7 +73,7 @@ def bridge(req):
         elif op == "status":
             lib.status(req["bead"], req["close"])
         elif op != "list":
-            raise ValueError("Unknown Workgraph operation")
+            raise ValueError("Unknown Strand operation")
         if op in ("save", "status"):
             response["started"] = runner.run_ready(lib)
         response["graphs"] = lib.graphs

@@ -143,7 +143,7 @@ neither an OS network sandbox nor access control for other local processes.
 
 The CLI opens an ordinary store handle without review authority. Enrolled
 projects require their trusted service for edits. The CLI supplies no verdicts
-and refuses gated, blocked, detached or workgraph-managed subjects and paths.
+and refuses gated, blocked, detached or Strand-managed subjects and paths.
 It also holds edits on unverified review or Strand metadata. Moves check the
 old path, descendants and new parent. A store refusal is final. No direct bd
 write retries it. Only use these commands for plain local work where the OS

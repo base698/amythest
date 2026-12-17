@@ -87,7 +87,7 @@ One `store.Edit` can mix several actions. Each part needs authorization.
 
 - `Status` needs `AuthorizeStatus`. So does `Claim`, with `in_progress`.
 - `Parent` and `Remove` need `Decide`. So should `Controller`, because the
-  controller's verdict opens workgraph approval gates.
+  controller's verdict opens Strand approval gates.
 - Everything else needs `Change`.
 - For `Create`, check `Change` on the parent and refuse any status that counts as
   started. A new bead has no recorded status to compare.

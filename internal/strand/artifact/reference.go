@@ -59,7 +59,7 @@ func ImportReference(data []byte, name, author string) (Pointer, Origin, error) 
 		if json.Unmarshal(fields["target"], &target) != nil || target == "" ||
 			json.Unmarshal(fields["oid"], &p.OID) != nil ||
 			json.Unmarshal(fields["size"], &p.Size) != nil {
-			return Pointer{}, Origin{}, fmt.Errorf("expected a pinned workgraph file reference")
+			return Pointer{}, Origin{}, fmt.Errorf("expected a pinned Strand file reference")
 		}
 		delete(fields, "oid")
 		delete(fields, "size")

@@ -1,4 +1,4 @@
-"""Local projections of Codex and Claude Code history for the Herdr Workgraph."""
+"""Local projections of Codex and Claude Code history for the Herdr Strand."""
 import collections
 import html
 import json

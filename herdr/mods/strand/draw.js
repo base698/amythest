@@ -3,7 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { W, H, DX, basename, isTest, beadActivity } from "./graph.js";
 
 const own = new Set(["graph", "refresh", "locate", "sim", "pr", "review", "media"]);
-export const icon = (name, color, size = 15) => svg("mods/" + (own.has(name) ? "workgraph/" : "workspace-chrome/") +
+export const icon = (name, color, size = 15) => svg("mods/" + (own.has(name) ? "strand/" : "workspace-chrome/") +
   (name === "doc" ? "file-text" : name) + ".svg").size(size).flex_none().text_color(color);
 
 export function palette(t, dark) {
@@ -88,13 +88,13 @@ function graphCard(n, view, c, ui) {
   const box = v_flex().id("node-" + n.id).absolute().left(x + n.x * z).top(y + n.y * z)
     .w(W * z).h(H * z).px(12 * z).py(8 * z).rounded(9 * z).overflow_hidden()
     .border(picked ? 2.5 : 1.5).border_color(c.graphInk + (picked ? "ff" : "b0")).bg(c.graphFill).text_color(c.ink).text_size(11 * z)
-    .cursor_pointer().hover(s => s.border_color(c.graphInk)).tooltip((ui.linking ? "Link workgraph · " : "Open workgraph · ") + g.name + " · " + activity.label)
+    .cursor_pointer().hover(s => s.border_color(c.graphInk)).tooltip((ui.linking ? "Link Strand · " : "Open Strand · ") + g.name + " · " + activity.label)
     .on_mouse_down("left", (_, cx) => cx.stop_propagation())
     .on_click((_, cx) => { cx.stop_propagation(); ui.choose(n, cx); });
   if (z < 0.46) return box.justify_center().child(icon("graph", c.graphInk, 22 * z))
     .when(z > 0.26, d => d.child(div().truncate().text_size(9).child(g.name)));
   return box.child(h_flex().w_full().items_center().gap(5 * z).text_color(c.graphInk)
-    .child(icon("graph", c.graphInk, 15 * z)).child(div().flex_1().font_semibold().child("Workgraph"))
+    .child(icon("graph", c.graphInk, 15 * z)).child(div().flex_1().font_semibold().child("Strand"))
     .child(div().text_color(status).child(activity.blocked ? activity.blocked + " to review" : activity.working ? "Working" : g._approved ? "Approved" : activity.label)))
     .child(titleLines(g.name, z, / · [A-Za-z]{3} [0-9]{1,2}$/.test(g.name) ? 31 : 28))
     .child(h_flex().w_full().items_center().text_color(c.soft)

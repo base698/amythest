@@ -111,7 +111,7 @@ func Project(nodes []*Node) (Graph, error) {
 		byID[n.ID] = &row
 		if w := n.Workgraph; w != nil && w.ID != "" && n.Type == "epic" {
 			if epics[w.ID] != "" {
-				return Graph{}, fmt.Errorf("duplicate workgraph ID %q", w.ID)
+				return Graph{}, fmt.Errorf("duplicate Strand ID %q", w.ID)
 			}
 			epics[w.ID] = n.ID
 		}
@@ -270,7 +270,7 @@ func (g Graph) Subtree(id string) (Graph, error) {
 		}
 	}
 	if index < 0 {
-		return Graph{}, fmt.Errorf("unknown bead or workgraph %q", id)
+		return Graph{}, fmt.Errorf("unknown bead or Strand %q", id)
 	}
 	end := index + 1
 	for end < len(g.Nodes) && g.Nodes[end].Depth > g.Nodes[index].Depth {

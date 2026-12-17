@@ -13,11 +13,12 @@ import {
   type FilterMode,
 } from './labels'
 import { searchCards } from './cardSearch'
+import { FocusNotes } from './FocusNotes'
 import { FocusSearch } from './FocusSearch.ts'
 import { Markdown } from './MarkdownView'
 import { canvasImagesIn, toggleTaskLine } from './markdown'
 import { KANBAN_MOUNT, NOTES_BASE, cardIdFromHash } from './mount.ts'
-import { boardFocusCandidate, boardLabel, organizeBoards, selectedFocusCard } from './boardOrganization.ts'
+import { canFavoriteBoard, boardFocusCandidate, boardLabel, organizeBoards, selectedFocusCard } from './boardOrganization.ts'
 import { applyFavoriteMutation, boardSummaryFromData, shouldLeaveAfterSettingsSave } from './boardUpdates.ts'
 import {
   completeFocusTask,
@@ -41,8 +42,8 @@ import { cardDraft, cardPatch, checklistPatch, replaceCard, saveCardPatch, type 
 import { CardSections, type CardSection } from './CardSections'
 import './styles.css'
 import './cards.css'
-import { StrandViews } from './StrandWorkspace'
-import { strandRoute } from './strandViews.ts'
+import { StrandViews, type BoardSlot } from './StrandWorkspace'
+import { strandRoute, type StrandRoute } from './strandViews.ts'
 import { useStrandNavigation } from './useStrandNavigation'
 
 interface Session { user: string; csrf: string }
@@ -203,6 +204,13 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
     }
   }
+
+  const directBoard = strand.route?.view === 'board' && !strand.returning && strand.bindings.get(strand.route.project)
+  useEffect(() => {
+    if (!session || !directBoard) return
+    void selectBoard(directBoard, 'none', [], { mode: 'or', excluded: [] })
+    return () => { ++navigationRequest.current }
+  }, [directBoard, session])
 
   async function loadBoards(currentSession = session) {
     if (!currentSession) return
@@ -381,6 +389,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     setExcludedLabels(excluded)
     const path = boardFilterURL(activeBoard, labels, mode, excluded)
     if (`${window.location.pathname}${window.location.search}` !== path) window.history.pushState({}, '', path)
+    if (strand.route) strand.pop()
   }
 
   function toggleIncludedLabel(label: string) {
@@ -520,16 +529,126 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
   const activeSummary = boards.find((item) => item.name === activeBoard)
   const focusCard = board ? selectedFocusCard(board.cards, board.focusCardId) : undefined
 
+  const aliases = new Map([...strand.bindings].map(([project, name]) => [name, project]))
+  const alias = aliases.get(activeBoard) || (focusMode ? aliases.values().next().value : undefined)
+  const implicit: StrandRoute | undefined = alias && strand.projects?.includes(alias)
+    ? { project: alias, view: 'board', scope: '', bead: '' } : undefined
+  const current = strand.route || implicit
+  const unified = !!current && strand.bindings.size > 0
+  const showingFocus = focusMode && !strand.route
+  const target = boards.find(b => b.name === strand.bindings.get(current?.project || ''))
+  const canStar = target && canFavoriteBoard(boards, target.name, MAX_FAVORITE_BOARDS)
+  const pinned = organizedBoards.pinned.flatMap(b => aliases.get(b.name) || [])
+  const navigateStrand = (next: StrandRoute) => {
+    const name = strand.bindings.get(next.project)
+    if (name && next.view === 'board' && !next.bead && !next.scope && !strand.returning) {
+      void selectBoard(name, 'push', [], { mode: 'or', excluded: [] }).then(ok => { if (ok) strand.pop() })
+    } else {
+      ++navigationRequest.current
+      strand.go(next)
+    }
+  }
+  const focusView = <FocusView
+          boards={focusBoards}
+          busy={focusBusy || taskCompleting}
+          tasks={focusTasks}
+          taskError={[focusTaskError, taskCompletionError].filter(Boolean).join(' ')}
+          onOpen={(name, card) => { if (!focusBusy && !busy) setFocusEditor({ board: name, card }) }}
+          onOpenTask={(task) => { if (!focusBusy && !busy && !taskCompletingRef.current) { setTaskCompletionError(''); setFocusTask(task) } }}
+          onCompleteTask={(task) => void completeTask(task)}
+          onRefresh={() => { setTaskCompletionError(''); void refreshFocusData() }}
+        />
+  const renderBoard = (done: Card[] = [], selected = '', inspect?: Parameters<BoardSlot>[2]) => {
+    const archived = filterCardsByLabels(done, activeLabels, filterMode, excludedLabels)
+    const cards = [...visibleCards, ...searchCards(archived, cardQuery)]
+    return (
+    <>
+        <div className="board-toolbar" style={board?.color ? { '--board-color': board.color } as CSSProperties : undefined}>
+          {!inspect && <div className="board-heading">
+            <p className="eyebrow">Board</p>
+            <h1>{board?.icon && <span className="board-heading-icon" aria-hidden="true">{board.icon}</span>}{board ? boardLabel(board) : boardLabel({ name: activeBoard })}</h1>
+            {board?.description && <p className="board-description">{board.description}</p>}
+            {board?.archived && <span className="archived-board-badge">Archived board · read carefully before editing cards</span>}
+          </div>}
+          <div className="toolbar-actions">
+            {board && agents.agents.length > 0 && <label className="dispatch-toggle"><input aria-label="Dispatch Ready cards assigned to an agent" type="checkbox" checked={board.dispatchEnabled} onChange={async (event) => { try { setBoard(await mutate<BoardData>(`${API_BASE}/boards/${activeBoard}/settings`, 'PUT', { dispatchEnabled: event.target.checked })) } catch (caught) { setError(message(caught)) } }} /> Dispatch Ready cards assigned to an agent <small>{board.dispatchEnabled ? 'Eligible Ready cards may launch.' : 'Dispatch is off; no cards will launch.'}</small></label>}
+            <button className="quiet" onClick={() => setBoardSettingsOpen(true)} type="button">Board settings</button>
+            <button className="quiet" onClick={() => setArchiveOpen(true)} type="button">Archive</button>
+            {agents.agents.length > 0 && <button className="quiet" onClick={() => setJobsOpen(true)} type="button">Jobs</button>}
+            <button className="quiet" onClick={refresh} type="button">Refresh</button>
+            {!board?.archived && <button className="primary new-card-button" onClick={() => setEditor('new')} type="button"><span aria-hidden="true">＋</span> New card</button>}
+          </div>
+        </div>
+        {board ? <BoardWorkspace key={board.name} board={board} onSettings={() => setBoardSettingsOpen(true)} onOpen={(_name, card) => setEditor(card)}>
+        {focusCard && <section className="focus-card" aria-labelledby="focus-card-title">
+          <div className="focus-card-kicker"><span aria-hidden="true">◎</span> Current focus</div>
+          <div className="focus-card-content">
+            <div>
+              <h2 id="focus-card-title">{focusCard.title}</h2>
+              {focusCard.description && <p>{focusCard.description}</p>}
+              <div className="focus-card-meta"><span>{statusOptions.find((item) => item.value === focusCard.status)?.label}</span><span>{focusCard.assignee || 'Unassigned'}</span>{focusCard.dueDate && <span>Due {focusCard.dueDate}</span>}</div>
+            </div>
+            <div className="focus-card-actions"><button className="primary" onClick={() => setEditor(focusCard)} type="button">Open focus card</button><button className="quiet" onClick={() => void setFocusCard('')} type="button">Clear focus</button></div>
+          </div>
+        </section>}
+        {board && board.focusCardId && !focusCard && <div className="error-banner" role="status">The selected focus card is no longer active.<button onClick={() => void setFocusCard('')} type="button">Clear focus</button></div>}
+        {board && <CardSearch
+          query={cardQuery}
+          visible={cards.length}
+          total={labelFilteredCards.length + archived.length}
+          onChange={setCardQuery}
+        />}
+        {board && <LabelFilter
+          board={board}
+          active={activeLabels}
+          excluded={excludedLabels}
+          mode={filterMode}
+          onToggleInclude={toggleIncludedLabel}
+          onToggleExclude={toggleExcludedLabel}
+          onModeChange={(next) => applyLabelFilter(activeLabels, next, excludedLabels)}
+          onClear={() => applyLabelFilter([], 'or', [])}
+        />}
+        <BoardView cards={cards}
+          includeDone={!!inspect} selectedCard={selected} focusCardId={board.focusCardId} readOnly={board.archived} onFocus={(card) => void setFocusCard(board.focusCardId === card.id ? '' : card.id)} onMove={moveCard} onOpen={card => card.status === 'done' ? inspect?.(card.id) : setEditor(card)} onBlockedChange={setCardBlocked} />
+        {!board.archived && <button aria-label="New card" className="fab-new-card" onClick={() => setEditor('new')} type="button">＋</button>}
+        </BoardWorkspace> : <div className="center-screen"><div className="spinner" /></div>}
+    </>
+    )
+  }
+  const route = current || strand.last
   return (
     <>
-    {strand.last && <Activity mode={strand.route ? 'visible' : 'hidden'}>
-      <StrandViews projects={strand.projects} route={strand.last} go={strand.go} csrf={session.csrf}
-        returnLabel={editor || focusEditor ? 'Return to card' : 'Kanban'} onReturn={() => {
+    {route && <Activity mode={current ? 'visible' : 'hidden'}>
+      <StrandViews projects={strand.projects} route={route} go={navigateStrand} csrf={session.csrf}
+        shell={unified ? {
+          favorites: pinned, boardData: board,
+          focus: showingFocus ? focusView : undefined,
+          onFocus: () => {
+            if (strand.returning) { window.open(KANBAN_MOUNT + '/focus', '_blank', 'noopener'); return }
+            if (!showingFocus) void loadFocusView().then(ok => { if (ok) strand.pop() })
+          },
+          board: target && !strand.returning ? (done, selected, inspect) =>
+            board?.name === target.name ? renderBoard(done, selected, inspect) : <p role="status">Loading board…</p> : undefined,
+          actions: <>
+            {target && !target.archived && <button type="button" className="board-favorite-button"
+              aria-label={`${target.pinned ? 'Unfavorite' : 'Favorite'} ${boardLabel(target)}`}
+              title={canStar ? 'Toggle favorite' : 'Unstar one of your three favorites first'}
+              disabled={!canStar || favoriteBusy} aria-pressed={!!target.pinned}
+              onClick={() => void setBoardFavorite(target.name, !target.pinned)}>{target.pinned ? '★' : '☆'}</button>}
+            {!strand.returning && <button type="button" className="quiet" onClick={() => setBoardDirectoryOpen(true)}>Boards</button>}
+            <div className="strand-account">
+              <a href={NOTES_BASE}>↑ Notes</a>
+              <button className="quiet" type="button" onClick={logout}>Sign out</button>
+            </div>
+          </>,
+        } : undefined}
+        returnLabel={strand.returning ? 'Return to card' : unified ? '' : 'Kanban'} onReturn={() => {
           if (!strand.back() || (!board && !focusMode)) void loadBoards().catch(error => setError(message(error)))
         }} />
     </Activity>}
-    <Activity mode={strand.route ? 'hidden' : 'visible'}>
-    <div className="app-shell">
+    <Activity mode={strand.route && (!unified || strand.returning) ? 'hidden' : 'visible'}>
+    <div className={unified ? 'strand-dialogs' : 'app-shell'}>
+      {!unified && <>
       <header className="topbar">
         <div className="brand"><span className="brand-mark">A</span><span>Amythest Kanban</span></div>
         <BoardSelector
@@ -557,73 +676,16 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
         </div>
       </header>
       <main data-dialog-restore tabIndex={-1}>
-        {focusMode ? <FocusView
-          boards={focusBoards}
-          busy={focusBusy || taskCompleting}
-          tasks={focusTasks}
-          taskError={[focusTaskError, taskCompletionError].filter(Boolean).join(' ')}
-          onOpen={(name, card) => { if (!focusBusy && !busy) setFocusEditor({ board: name, card }) }}
-          onOpenTask={(task) => { if (!focusBusy && !busy && !taskCompletingRef.current) { setTaskCompletionError(''); setFocusTask(task) } }}
-          onCompleteTask={(task) => void completeTask(task)}
-          onRefresh={() => { setTaskCompletionError(''); void refreshFocusData() }}
-        /> : <>
-        <div className="board-toolbar" style={board?.color ? { '--board-color': board.color } as CSSProperties : undefined}>
-          <div className="board-heading">
-            <p className="eyebrow">Board</p>
-            <h1>{board?.icon && <span className="board-heading-icon" aria-hidden="true">{board.icon}</span>}{board ? boardLabel(board) : boardLabel({ name: activeBoard })}</h1>
-            {board?.description && <p className="board-description">{board.description}</p>}
-            {board?.archived && <span className="archived-board-badge">Archived board · read carefully before editing cards</span>}
-          </div>
-          <div className="toolbar-actions">
-            {board && agents.agents.length > 0 && <label className="dispatch-toggle"><input aria-label="Dispatch Ready cards assigned to an agent" type="checkbox" checked={board.dispatchEnabled} onChange={async (event) => { try { setBoard(await mutate<BoardData>(`${API_BASE}/boards/${activeBoard}/settings`, 'PUT', { dispatchEnabled: event.target.checked })) } catch (caught) { setError(message(caught)) } }} /> Dispatch Ready cards assigned to an agent <small>{board.dispatchEnabled ? 'Eligible Ready cards may launch.' : 'Dispatch is off; no cards will launch.'}</small></label>}
-            <button className="quiet" onClick={() => setBoardSettingsOpen(true)} type="button">Board settings</button>
-            <button className="quiet" onClick={() => setArchiveOpen(true)} type="button">Archive</button>
-            {agents.agents.length > 0 && <button className="quiet" onClick={() => setJobsOpen(true)} type="button">Jobs</button>}
-            <button className="quiet" onClick={refresh} type="button">Refresh</button>
-            {!board?.archived && <button className="primary new-card-button" onClick={() => setEditor('new')} type="button"><span aria-hidden="true">＋</span> New card</button>}
-          </div>
-        </div>
-        {board ? <BoardWorkspace key={board.name} board={board} onSettings={() => setBoardSettingsOpen(true)} onOpen={(_name, card) => setEditor(card)}>
-        {focusCard && <section className="focus-card" aria-labelledby="focus-card-title">
-          <div className="focus-card-kicker"><span aria-hidden="true">◎</span> Current focus</div>
-          <div className="focus-card-content">
-            <div>
-              <h2 id="focus-card-title">{focusCard.title}</h2>
-              {focusCard.description && <p>{focusCard.description}</p>}
-              <div className="focus-card-meta"><span>{statusOptions.find((item) => item.value === focusCard.status)?.label}</span><span>{focusCard.assignee || 'Unassigned'}</span>{focusCard.dueDate && <span>Due {focusCard.dueDate}</span>}</div>
-            </div>
-            <div className="focus-card-actions"><button className="primary" onClick={() => setEditor(focusCard)} type="button">Open focus card</button><button className="quiet" onClick={() => void setFocusCard('')} type="button">Clear focus</button></div>
-          </div>
-        </section>}
-        {board && board.focusCardId && !focusCard && <div className="error-banner" role="status">The selected focus card is no longer active.<button onClick={() => void setFocusCard('')} type="button">Clear focus</button></div>}
-        {board && <CardSearch
-          query={cardQuery}
-          visible={visibleCards.length}
-          total={labelFilteredCards.length}
-          onChange={setCardQuery}
-        />}
-        {board && <LabelFilter
-          board={board}
-          active={activeLabels}
-          excluded={excludedLabels}
-          mode={filterMode}
-          onToggleInclude={toggleIncludedLabel}
-          onToggleExclude={toggleExcludedLabel}
-          onModeChange={(next) => applyLabelFilter(activeLabels, next, excludedLabels)}
-          onClear={() => applyLabelFilter([], 'or', [])}
-        />}
-        <BoardView cards={visibleCards} focusCardId={board.focusCardId} readOnly={board.archived} onFocus={(card) => void setFocusCard(board.focusCardId === card.id ? '' : card.id)} onMove={moveCard} onOpen={setEditor} onBlockedChange={setCardBlocked} />
-        {!board.archived && <button aria-label="New card" className="fab-new-card" onClick={() => setEditor('new')} type="button">＋</button>}
-        </BoardWorkspace> : <div className="center-screen"><div className="spinner" /></div>}
-        </>}
-        {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError('')} type="button">Dismiss</button></div>}
+        {focusMode ? focusView : renderBoard()}
       </main>
+      </>}
+      {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError('')} type="button">Dismiss</button></div>}
       {boardDirectoryOpen && <BoardDirectory
         boards={boards}
         activeBoard={focusMode ? '' : activeBoard}
         onClose={() => setBoardDirectoryOpen(false)}
         onCreate={() => { setBoardDirectoryOpen(false); setNewBoardOpen(true) }}
-        onSelect={async (name) => { if (await selectBoard(name, 'push', [], { mode: 'or', excluded: [] })) setBoardDirectoryOpen(false) }}
+        onSelect={async (name) => { if (await selectBoard(name, 'push', [], { mode: 'or', excluded: [] })) { strand.pop(); setBoardDirectoryOpen(false) } }}
       />}
       {boardSettingsOpen && board && <BoardSettingsDialog
         board={board}
@@ -673,6 +735,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
         setArchiveOpen(false)
         setJobsOpen(false)
         window.history.pushState({}, '', boardPath(created.name))
+        strand.pop()
         setNewBoardOpen(false)
       }} />}
       {focusTask && <FocusTaskDialog task={focusTask} notesBase={NOTES_BASE} busy={taskCompleting} error={taskCompletionError} onComplete={(task) => void completeTask(task)} onClose={() => setFocusTask(null)} />}
@@ -812,6 +875,7 @@ function FocusView({ boards, tasks, taskError, busy, onOpen, onOpenTask, onCompl
   onRefresh: () => void
 }) {
   const [query, setQuery] = useState('')
+  const [refresh, setRefresh] = useState(0)
   const candidates = boards.map((board) => ({
     board,
     staleFocus: Boolean(board.focusCardId && !board.cards.some((card) => card.id === board.focusCardId)),
@@ -821,13 +885,14 @@ function FocusView({ boards, tasks, taskError, busy, onOpen, onOpenTask, onCompl
   const overall = ranked[0]
   return <section className="focus-page" aria-labelledby="focus-page-title">
     <header className="focus-page-header">
-      <div><p className="eyebrow">Across active boards</p><h1 id="focus-page-title">Focus</h1><p>Explicitly selected focus cards always outrank read-only fallback suggestions. Amythest never changes focus or priority automatically.</p></div>
-      <button className="quiet" disabled={busy} onClick={onRefresh} type="button">{busy ? 'Refreshing…' : 'Refresh'}</button>
+      <div><p className="eyebrow">Across active boards</p><h1 id="focus-page-title">Focus</h1><p>Selected focus cards come first. Suggestions leave your priorities unchanged.</p></div>
+      <button className="quiet" disabled={busy} onClick={() => { setRefresh(v => v + 1); onRefresh() }} type="button">{busy ? 'Refreshing…' : 'Refresh'}</button>
     </header>
     <FocusSearch query={query} onChange={setQuery} notesBase={NOTES_BASE} boards={boards} tasks={tasks} busy={busy} taskError={taskError} onOpen={onOpen} onOpenTask={onOpenTask} onCompleteTask={onCompleteTask} />
     {!query.trim() && <>
-    <WorkProjects boards={boards} onOpen={onOpen} />
-    <FocusReviewSection boards={boards} busy={busy} onOpen={onOpen} />
+    <FocusNotes refresh={refresh}>
+      <FocusTasksSection tasks={tasks} busy={busy} error={taskError} onOpen={onOpenTask} onComplete={onCompleteTask} />
+    </FocusNotes>
     {busy && boards.length === 0 ? <div className="center-screen"><div className="spinner" aria-label="Loading focus" /></div> : <>
       {overall ? <article className="overall-focus" style={overall.board.color ? { '--board-color': overall.board.color } as CSSProperties : undefined}>
         <div className="focus-card-kicker"><span aria-hidden="true">◎</span> Overall priority · {overall.explicit ? 'Selected focus' : 'Suggested next'}</div>
@@ -840,7 +905,8 @@ function FocusView({ boards, tasks, taskError, busy, onOpen, onOpenTask, onCompl
         </article>)}
       </div>
     </>}
-    <FocusTasksSection tasks={tasks} busy={busy} error={taskError} onOpen={onOpenTask} onComplete={onCompleteTask} />
+    <FocusReviewSection boards={boards} busy={busy} onOpen={onOpen} />
+    <WorkProjects boards={boards} onOpen={onOpen} />
     </>}
   </section>
 }

@@ -8,6 +8,8 @@ type Link = { project: string; bead: string }
 // the active editor is resolved only against enabled whole-project sources.
 export function useStrandNavigation(signedIn: boolean, card: string) {
   const [projects, setProjects] = useState<string[]>()
+  const [bindings, setBindings] = useState(new Map<string, string>())
+  const [returning, setReturning] = useState(false)
   const [link, setLink] = useState<(Link & { card: string }) | null>(null)
   const [route, setRoute] = useState(() => strandRoute(window.location))
   const origin = useRef('')
@@ -25,11 +27,19 @@ export function useStrandNavigation(signedIn: boolean, card: string) {
   useEffect(() => {
     if (!signedIn) {
       setProjects(undefined)
+      setBindings(new Map())
+      setReturning(false)
       setLink(null)
       origin.current = ''
       return
     }
     const controller = new AbortController()
+    fetch(strandAPI + '?bindings', { signal: controller.signal, cache: 'no-store' })
+      .then(r => r.ok ? r.json() : {})
+      .then(data => {
+        if (!controller.signal.aborted && data && typeof data === 'object' && !Array.isArray(data))
+          setBindings(new Map(Object.entries(data as Record<string, string>).filter(([, id]) => typeof id === 'string')))
+      }).catch(() => {})
     fetch(strandAPI, { signal: controller.signal, cache: 'no-store' })
       .then(r => r.ok ? r.json() : [])
       .then(data => { if (!controller.signal.aborted) setProjects(Array.isArray(data) ? data : []) })
@@ -65,23 +75,30 @@ export function useStrandNavigation(signedIn: boolean, card: string) {
   }
   function back() {
     window.history.pushState({}, '', origin.current || KANBAN_MOUNT + '/')
-    setRoute(null)
+    setReturning(false)
+    setRoute(strandRoute(window.location))
     return !!origin.current
   }
   function pop() {
     const next = strandRoute(window.location)
     if (next) {
+      if (window.location.href === origin.current) setReturning(false)
       if (!route) boardScroll.current = window.scrollY
       previous.current = next
       setRoute(next)
       return true
     }
     if (!route) return false
+    setReturning(false)
     setRoute(null)
     return window.location.href === origin.current
   }
   const start = projects?.length ? () => go(previous.current || { project: projects[0], scope: '', bead: '', view: 'board' }) : undefined
   const fromCard = link && link.card === card
-    ? () => go({ project: link.project, bead: link.bead, view: 'graph', scope: '' }) : undefined
-  return { projects, route, start, fromCard, go, back, pop, last: previous.current }
+    ? () => {
+        setReturning(true)
+        origin.current = window.location.href
+        go({ project: link.project, bead: link.bead, view: 'graph', scope: '' })
+      } : undefined
+  return { projects, bindings, returning, route, start, fromCard, go, back, pop, last: previous.current }
 }

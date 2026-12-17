@@ -94,7 +94,7 @@ action closes or approves a bead.
 These are checked for each order, when it is queued and again on the exact revision
 that is claimed and launched:
 
-- No bead in the project belongs to a Herdr workgraph. One is enough to stop
+- No bead in the project belongs to a Herdr Strand. One is enough to stop
   everything, because Herdr's runner might be working there too. Sessions queued in
   Herdr are never read as orders.
 - The provider and folder are in the policy.
@@ -159,7 +159,7 @@ step back:
 | Selection | Result |
 | --- | --- |
 | Prerequisite not listed | Only has to be closed |
-| `null` | All results of that prerequisite, or everything a workgraph published |
+| `null` | All results of that prerequisite, or everything a Strand published |
 | A list | Exactly those files |
 | `[]` | Only has to be closed |
 
@@ -232,7 +232,7 @@ r, err := runner.New(runner.Config{
 
 - Without a `Launcher`, `Sweep` returns `ErrNoLauncher`. Everything else works.
 - `Allow` and `Route` hold a launch by returning an error. Without `Route`, an agent
-  starts in the space of its nearest Herdr workgraph.
+  starts in the space of its nearest Herdr Strand.
 - `HerdrQueue` also starts the sessions queued in Herdr's metadata. It is off by default,
   and the command never sets it. **Stop the Herdr runner before using it.** That runner
   launches before it changes the bead's status, so both could start the same bead. Also
@@ -242,7 +242,7 @@ r, err := runner.New(runner.Config{
   the bead or the delegating bead holds the launch before the claim. A plain handle
   can't launch in an enrolled project.
 - The Herdr launcher sets the `workgraph.bead` label and `WORKGRAPH_*` variables only for
-  beads in a Herdr workgraph. Herdr matches them by bead ID alone, and IDs repeat
+  beads in a Herdr Strand. Herdr matches them by bead ID alone, and IDs repeat
   between projects.
 
 ## Limits
@@ -258,7 +258,7 @@ r, err := runner.New(runner.Config{
   ones keep the `STRAND_*` variables for the commands they run wasn't checked.
 
 **Not ported from Herdr:** the launchd job, tab naming, replacing `queue:` IDs with
-session IDs in Herdr's metadata, and the prompt line about `workgraph review`.
+session IDs in Herdr's metadata, and the prompt line about `strand-herdr review`.
 
 ## Verification
 

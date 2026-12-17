@@ -24,7 +24,7 @@ const usage = `Usage: strand (--repo DIR | --snapshot PATH) [--json] COMMAND [AR
   show ID      One bead with its dependencies and session information
   revision     Show project_id and whole-project revision (--repo only)
 
-Reads accept bead IDs or exact Herdr workgraph IDs. Status treats unverified
+Reads accept bead IDs or exact Herdr Strand IDs. Status treats unverified
 approvals as pending. A JSONL export or backup directory is read-only.
 
 Local edits: st --repo DIR --project ID --if-revision REV [--json] COMMAND

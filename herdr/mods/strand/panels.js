@@ -54,7 +54,7 @@ function counts(ui, c, state, graph) {
     const value = kind === "done" ? items.length + "/" + state.total : String(items.length);
     const color = items.length ? activityInk(c, kind) : c.muted;
     const name = compact && kind === "review" ? "Review" : compact && kind === "outstanding" ? "Left" : activityNames[kind];
-    const tip = kind === "outstanding" ? "All unfinished tasks in this workgraph and its children, including active and waiting tasks" :
+    const tip = kind === "outstanding" ? "All unfinished tasks in this Strand and its children, including active and waiting tasks" :
       items.length ? "Show " + activityNames[kind].toLowerCase() + " · " + items.slice(0, 3).map(i => i.title).join(" · ") :
       "No tasks in this group";
     return row().id("status-" + graph.id + "-" + kind).h(30).px(compact ? 6 : 10).gap(5).rounded(7)
@@ -123,9 +123,9 @@ function header(ui, c) {
   return row().h(62).px(18).gap(12).border_b_1().border_color(c.border)
     .child(row().id("library").gap(9).cursor_pointer().on_click((_, cx) => ui.home(cx))
       .child(icon("graph", c.blue, 23))
-      .when(!board || ui.width > 870, d => d.child(div().font_semibold().text_size(17).child("Workgraphs"))))
+      .when(!board || ui.width > 870, d => d.child(div().font_semibold().text_size(17).child("Strands"))))
     .when(!home, el => el.child(icon("chevron-right", c.dim))
-      .child(text(ui.organize ? "Organize workgraph" : ui.plan ? ui.plan.target?.title || "New session" : board ? ui.graph.name : ui.editing ? "Edit workgraph" : "New workgraph").font_semibold()
+      .child(text(ui.organize ? "Organize Strand" : ui.plan ? ui.plan.target?.title || "New session" : board ? ui.graph.name : ui.editing ? "Edit Strand" : "New Strand").font_semibold()
         .max_w(Math.min(330, ui.width * 0.24)).text_size(15)))
     .when(board, d => d.child(search(ui, c))
       .child(button(c, "reload", "", cx => ui.refresh(cx), false, ui.loading ? "spinner" : "refresh").tooltip("Refresh sessions and artifacts"))
@@ -133,9 +133,9 @@ function header(ui, c) {
         .tooltip("Rename or change membership")))
     .when(!!ui.plan || !!ui.organize, d => d.child(text(ui.graph.name).text_color(c.muted)))
     .when(!board, d => d.child(filler()))
-    .when(home, d => d.child(button(c, "reload-list", "", cx => ui.load(cx), false, "refresh").tooltip("Reload workgraphs")))
+    .when(home, d => d.child(button(c, "reload-list", "", cx => ui.load(cx), false, "refresh").tooltip("Reload Strands")))
     .when(home && ui.before !== undefined && !!focused()?.terminal, d => d.child(button(c, "from-current", "From this session", cx => ui.edit(null, cx, true), false, "terminal")))
-    .when(home && ui.before !== undefined, d => d.child(button(c, "create", "New workgraph", cx => ui.edit(null, cx), true, "plus")))
+    .when(home && ui.before !== undefined, d => d.child(button(c, "create", "New Strand", cx => ui.edit(null, cx), true, "plus")))
     .child(button(c, "dismiss", "", () => closeOverlay(props().overlay), false, "x").tooltip("Close · Esc"));
 }
 
@@ -144,10 +144,10 @@ function library(ui, c) {
   const list = v_flex().id("library-scroll").flex_1().min_h(0).overflow_y_scrollbar().p(26).gap(10);
   if (!ui.graphs.length) return list.items_center().justify_center().gap(12)
     .child(icon("graph", c.blue, 58))
-    .child(div().font_semibold().text_size(22).child(ui.reading ? "Opening workgraphs…" : "Start a workgraph"))
+    .child(div().font_semibold().text_size(22).child(ui.reading ? "Opening Strands…" : "Start a Strand"))
     .when(!ui.reading, d => d.child(div().text_color(c.muted).child("Group sessions around a goal and follow the artifacts they produce."))
       .child(button(c, "first", ui.error ? "Reload" : "Choose sessions", cx => ui.error ? ui.load(cx) : ui.edit(null, cx), true)));
-  return list.child(row().h(28).text_color(c.muted).child(number(ui.graphs.length, "workgraph")))
+  return list.child(row().h(28).text_color(c.muted).child(number(ui.graphs.length, "Strand")))
     .children(hierarchy(ui.graphs).map(({ graph: g, depth }) => {
       const s = ui.spaces.find(s => s.id === g.space);
       const state = summary(g);
@@ -213,16 +213,16 @@ function edit(ui, c) {
         .when(!!n.address, d => d.child(activity(c, statusOf([n]))))
         .child(text(when(n.time)).w(58).text_color(c.muted).text_size(12));
     })).when(!ui.loading && !ui.choices.length, d => d.child(div().p(20).text_color(c.muted)
-      .child("No sessions found. You can create an empty workgraph and start a session inside it."))))
+      .child("No sessions found. You can create an empty Strand and start a session inside it."))))
     .child(row().gap(10).h(40)
-      .when(ui.editing, d => d.child(button(c, "remove", ui.confirmRemove ? "Remove workgraph only" : "Remove…", cx => {
+      .when(ui.editing, d => d.child(button(c, "remove", ui.confirmRemove ? "Remove Strand only" : "Remove…", cx => {
         if (ui.confirmRemove) ui.save(g, cx, cx => ui.home(cx), true);
         else ui.confirmRemove = true;
       }).tooltip("Keep all sessions and files")))
       .when(ui.width > 760, d => d.child(text("Selecting a session includes its helpers.").text_color(c.muted).text_size(12)))
       .child(filler())
       .child(button(c, "cancel", "Cancel", cx => ui.editing ? ui.pageTo("board", cx) : ui.newChildOf ? ui.open(ui.newChildOf, cx) : ui.home(cx)))
-      .child(button(c, "save", ui.newProvider ? "Save and start " + ui.newProvider : ui.editing ? "Save changes" : "Create workgraph", cx => ui.submit(cx), true).opacity(active ? 1 : 0.45)));
+      .child(button(c, "save", ui.newProvider ? "Save and start " + ui.newProvider : ui.editing ? "Save changes" : "Create Strand", cx => ui.submit(cx), true).opacity(active ? 1 : 0.45)));
 }
 
 function toolbar(ui, c) {
@@ -230,7 +230,7 @@ function toolbar(ui, c) {
   const tests = testBoard(ui.graph.members);
   let bar = row().h(48).px(15).gap(6).border_b_1().border_color(c.border);
   if (ui.linking) return bar.child(icon("graph", c.blue))
-    .child(text(n ? "Link from “" + n.title + "” to a session or workgraph." : "Choose a source, then a receiving session or workgraph.").flex_1())
+    .child(text(n ? "Link from “" + n.title + "” to a session or Strand." : "Choose a source, then a receiving session or Strand.").flex_1())
     .child(button(c, "stop-link", "Cancel", () => { ui.linking = false; ui.source = null; ui.note = ""; }));
   return bar.child(h_flex().id("kinds").flex_1().min_w(0).overflow_x_scroll().gap(5)
     .children(Object.entries(TYPES).map(([id, label]) =>
@@ -361,7 +361,7 @@ function rail(ui, c) {
         .child(icon(item.kind, c[item.kind], 14)).child(text(item.title).text_size(12)))));
   }
   if (owner) box = box.child(row().h(29).px(12).text_size(12).font_semibold().text_color(c.muted)
-    .child((owner.external ? "Workgraph artifacts" : isTest(owner) ? "Test artifacts" : "Session artifacts") + "   " + items.length));
+    .child((owner.external ? "Strand artifacts" : isTest(owner) ? "Test artifacts" : "Session artifacts") + "   " + items.length));
   if (!items.length) return box.child(v_flex().px(18).py(26).gap(10).text_color(c.muted)
     .child(text(ui.loading ? "Looking for artifacts…" : "No matching artifacts").font_medium())
     .child(div().text_size(12).child("Drop a file on a session, or right-click the session to attach a file or PR.")));
@@ -383,7 +383,7 @@ function rail(ui, c) {
         .child(text(source).text_color(c.muted).text_size(11)))
       .when(!!link, d => d.child(button(c, "raw-" + i, "Raw", cx => cx.open_url(link.raw)).px(5).h(25).tooltip(link.raw)))
       .when(!!ui.graph.parentId, d => d.child(button(c, "publish-" + i, published ? "Shared" : "Share",
-        cx => ui.share(a, cx), !!published).px(5).h(25).tooltip(published ? "Remove from local handoffs" : "Publish locally for workgraph handoffs")))
+        cx => ui.share(a, cx), !!published).px(5).h(25).tooltip(published ? "Remove from local handoffs" : "Publish locally for Strand handoffs")))
       .when(!!owner && !isTest(owner) && a.target.startsWith("/") && a.kind === "review" && a.owners.includes(owner.id), d =>
         d.child(button(c, "pin-" + i, owner.review === a.target ? "Pinned" : "Pin",
           cx => ui.pin(owner, owner.review === a.target ? null : a, cx), owner.review === a.target)
@@ -432,7 +432,7 @@ function dependencies(ui, c) {
       .hover(d => d.bg(c.hover)).cursor_pointer().on_click((_, cx) => { toggle(); cx.notify(); })
       .child(check(checked)).child(v_flex().flex_1().min_w(0).gap(3)
         .child(text(n.title).font_medium())
-        .child(text(n.workgraph ? "Workgraph   ·   " + n.activity.label + "   ·   " + items.length + " published" : [n.provider, n.bead, n.beadStatus === "closed" ? "Closed" : n.queued ? "Queued" : "Open"].filter(Boolean).join("   ·   ")).text_size(11.5).text_color(c.muted)))
+        .child(text(n.workgraph ? "Strand   ·   " + n.activity.label + "   ·   " + items.length + " published" : [n.provider, n.bead, n.beadStatus === "closed" ? "Closed" : n.queued ? "Queued" : "Open"].filter(Boolean).join("   ·   ")).text_size(11.5).text_color(c.muted)))
       .when(checked, d => d.child(button(c, "all-" + n.id, "All", () => choices.set(n.id, null), all)
         .tooltip("Import all outputs available when this session starts"))
         .child(button(c, "select-" + n.id, "Pick" + (!all && selected ? "  " + selected : ""), () => {
@@ -496,12 +496,12 @@ function graphBar(ui, c) {
       .child(button(c, "controller-review", "Open review", cx => ui.review(n, cx), false, "review"))
       .child(button(c, "controller-jump", jumpLabel(n), cx => ui.jump(n, cx), false, "terminal"));
   } else bar = bar.child(text("Choose a controlling session").text_color(c.muted).flex_1());
-  return bar.child(button(c, "organize", "Organize", cx => ui.manage(cx), false, "graph").tooltip("Set the controller or nest workgraphs"));
+  return bar.child(button(c, "organize", "Organize", cx => ui.manage(cx), false, "graph").tooltip("Set the controller or nest Strands"));
 }
 
 function nested(ui, c) {
   return h_flex().id("nested-graphs").h(62).px(15).gap(10).items_center().overflow_x_scroll().border_b_1().border_color(c.border)
-    .child(text("Workgraphs").text_color(c.muted).text_size(12))
+    .child(text("Strands").text_color(c.muted).text_size(12))
     .children(ui.childCards.map(n => row().id("child-" + n.workgraph.id).px(12).gap(10).h(44).rounded(7).border_1().border_color(c.border)
       .bg(c.raised).hover(d => d.border_color(c.blue)).cursor_pointer().on_click((_, cx) => ui.choose(n, cx))
       .child(icon("graph", c.blue, 18)).child(text(n.title).font_semibold().max_w(340))
@@ -523,9 +523,9 @@ function organize(ui, c) {
       .child(heading("Handoff")).child(text(number(g.published?.length || 0, "published output") + " · Use Share in the artifact list").text_color(c.muted).flex_1())
       .child(button(c, "approval", g._approved ? "Revoke approval" : ui.confirmApproval === g.version ? "Confirm approval" : "Approve handoff",
         cx => ui.approve(cx), ui.confirmApproval === g.version).tooltip("Approving can start waiting sessions"))))
-    .child(row().gap(10).child(heading("Inside this workgraph")).child(filler())
+    .child(row().gap(10).child(heading("Inside this Strand")).child(filler())
       .when(!!g.parentId, d => d.child(button(c, "unnest", "Move to top level", cx => ui.nest(g, null, cx))))
-      .child(button(c, "create-child", "New workgraph", cx => {
+      .child(button(c, "create-child", "New Strand", cx => {
         ui.edit({ id: Date.now().toString(36), space: g.space, spaceName: g.spaceName, root: g.root, machine: g.machine,
           parentId: g.id, members: [], files: [], links: [] }, cx);
         ui.editing = false;
@@ -538,12 +538,12 @@ function organize(ui, c) {
         .child(text(f.label + " → " + f.destination).flex_1()).child(text(f.reason).max_w(210).text_color(c.muted).tooltip(f.reason))
         .child(button(c, "edit-flow-" + i, "Edit", cx => ui.editFlow(g.flows[i], cx)))))))
     .child(v_flex().id("available-graphs").min_h(0).max_h(185).overflow_y_scrollbar().gap(3)
-      .when(!candidates.length, d => d.child(text("No other eligible workgraphs in this space.").text_color(c.muted)))
+      .when(!candidates.length, d => d.child(text("No other eligible Strands in this space.").text_color(c.muted)))
       .children(candidates.map(n => {
         const inside = n.parentId === g.id;
         const prior = ui.graphs.find(p => p.id === n.parentId);
         return item("nest-" + n.id, n.name, inside ? "Nested here · click to move to top level" :
-          prior ? "Move here from " + prior.name : "Add to this workgraph", cx => ui.nest(n, inside ? null : g, cx), inside, "graph");
+          prior ? "Move here from " + prior.name : "Add to this Strand", cx => ui.nest(n, inside ? null : g, cx), inside, "graph");
       })))
     .child(row().gap(12).child(heading("Controlling session")).child(text("Select a session from this space").text_color(c.muted)))
     .child(v_flex().id("controllers").flex_1().min_h(0).overflow_y_scrollbar().gap(3)
@@ -559,7 +559,7 @@ function board(ui, c) {
   const count = ui.filtered.nodes.length;
   const checks = ui.filtered.nodes.filter(isTest).length;
   const totals = [count > checks && number(count - checks, "session"), checks > 0 && number(checks, "test"),
-    ui.childCards.length > 0 && number(ui.childCards.length, "workgraph")].filter(Boolean).join("  ·  ");
+    ui.childCards.length > 0 && number(ui.childCards.length, "Strand")].filter(Boolean).join("  ·  ");
   const tests = testBoard(ui.graph.members);
   const showSide = !!ui.activityKind || (!ui.railHidden && (ui.width > 580 || !!ui.owner));
   return v_flex().flex_1().min_h(0).child(activityBar(ui, c)).child(graphBar(ui, c))
@@ -579,7 +579,7 @@ function board(ui, c) {
 
 export function render(ui, c) {
   const warning = ui.error || (ui.saving ? "Saving to Beads…" : ui.history.warnings.join(" "));
-  return v_flex().id("workgraph").size_full().min_h(0).relative().overflow_hidden()
+  return v_flex().id("strand").size_full().min_h(0).relative().overflow_hidden()
     .bg(c.surface).text_color(c.foreground).text_size(13)
     .on_size_change((s, cx) => { ui.width = s.width / ui.scale; cx.notify(); })
     .track_focus(ui.handle).on_key_down((e, cx) => {

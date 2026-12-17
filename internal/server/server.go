@@ -64,7 +64,8 @@ type Server struct {
 	reconcileDelay   time.Duration
 
 	chromaCSS     []byte
-	kanban        *board.Store   // nil when kanban is not configured
+	kanban        *board.Store // nil when kanban is not configured
+	strandOutputs func(*http.Request, string, string) []strandArtifactEntry
 	kanbanAuth    *auth.Manager  // gates vault writes when set
 	catalog       *bases.Catalog // sqlite tabular data store
 	share         *share.Store

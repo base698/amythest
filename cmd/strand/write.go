@@ -181,7 +181,7 @@ func (c checks) ref(id string) (strand.BeadRef, error) {
 
 func (c checks) plain(n *strand.Node) error {
 	if n.Type == "gate" || n.Workgraph != nil || len(n.Handoffs) != 0 || len(n.HandoffWarnings) != 0 {
-		return fmt.Errorf("%w: %s is a gate or managed by a workgraph", errHeld, n.ID)
+		return fmt.Errorf("%w: %s is a gate or managed by a Strand", errHeld, n.ID)
 	}
 	// Don't interpret approval records or assume unfamiliar Strand policy
 	// data grants permission. Ordinary third-party fields stay in the store.

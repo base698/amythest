@@ -42,7 +42,7 @@ def approve(g, root, revoke=False):
         g.pop("approval", None)
         return
     if not g.get("controller"):
-        raise ValueError("Choose a controller before approving this workgraph.")
+        raise ValueError("Choose a controller before approving this Strand.")
     if any(not f["ready"] for rows in g.get("_incoming", {}).values() for f in rows):
         raise ValueError("Resolve the incoming handoffs first.")
     if any(not vault.resolve(root, t) for t in g.get("published", []) if t.startswith("/")):
@@ -74,7 +74,7 @@ def check_cycle(g):
     while edges:
         ready = {n for n, parents in edges.items() if not parents}
         if not ready:
-            raise ValueError("This handoff would create a cycle across workgraphs.")
+            raise ValueError("This handoff would create a cycle across Strands.")
         edges = {n: p - ready for n, p in edges.items() if n not in ready}
 
 
@@ -97,10 +97,10 @@ def project(graphs, root):
         for f in g["flows"]:
             src, dst, entry = f["from"], f["to"], f.get("entry")
             if (src, dst, entry) in seen:
-                raise ValueError("Duplicate workgraph handoff.")
+                raise ValueError("Duplicate Strand handoff.")
             seen.add((src, dst, entry))
             if not (src in children or dst in children):
-                raise ValueError("Use direct child workgraphs for handoffs. Remove their links before moving them.")
+                raise ValueError("Use direct child Strands for handoffs. Remove their links before moving them.")
             if dst in children:
                 receiver = children[dst]
                 target = next((n for n in receiver["members"] if entry and n.get("bead") == entry), None)
@@ -133,7 +133,7 @@ def project(graphs, root):
                 reason = "Session closed"
                 source, gate = g, "session"
             else:
-                raise ValueError("Disconnect workgraph handoffs before removing their source.")
+                raise ValueError("Disconnect Strand handoffs before removing their source.")
             selected = f.get("targets")
             choices = {a["target"]: a for a in items}
             if selected is not None and (not isinstance(selected, list) or any(t not in choices for t in selected)):

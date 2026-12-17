@@ -90,10 +90,10 @@ all listed path components must be free of symbolic links. File reads use
 modification time around each read. Verification is a point-in-time check.
 Keep the bundle stable through use.
 
-## Workgraph compatibility
+## Strand compatibility
 
 Call `artifact.ImportReference(record, path, author)` for one JSON record.
-The caller chooses the portable name and keeps the enclosing workgraph
+The caller chooses the portable name and keeps the enclosing Strand
 document, including any `recursive` flag and record order.
 
 | Source | Identity read from the record |

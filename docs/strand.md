@@ -3,7 +3,7 @@
 Use Strand to inspect a local Beads project or an explicit export. The
 queries below leave issues, sessions and approvals unchanged.
 
-## Following a workgraph in Herdr
+## Following a Strand in Herdr
 
 Open the root graph and select **Outstanding** for all unfinished beads,
 including work waiting on dependencies. **Working** shows live sessions.
@@ -32,7 +32,7 @@ Build the CLI from the Amythest checkout. Live reads need `bd` on PATH
 
 ```sh
 make build-strand   # builds bin/strand and its short name bin/st
-repo="$HOME/.config/herdr-app/data/workgraph/beads"
+repo="$HOME/.config/herdr-app/data/strand/beads"
 bin/strand --repo "$repo" graph
 bin/strand --repo "$repo" tasks "$epic"
 bin/strand --repo "$repo" status "$epic"
@@ -40,7 +40,7 @@ bin/strand --repo "$repo" ready "$epic" --json
 bin/strand --repo "$repo" show "$bead"
 ```
 
-Set `epic` and `bead` to IDs printed by `graph`. A Herdr workgraph ID also
+Set `epic` and `bead` to IDs printed by `graph`. A Herdr Strand ID also
 selects its epic. Omit the ID for the entire project. `graph` follows native
 parent-child edges, falling back to legacy Herdr `parentId` only when there
 is no native parent. An “after” link records a prerequisite even after it
@@ -104,15 +104,15 @@ show child progress separately from Markdown checklist completion.
 
 ## Beads and sessions
 
-A card, a plain human task and the root of a workgraph each have a Beads
+A card, a plain human task and the root of a Strand each have a Beads
 issue ID. Promote a task in place by retaining that ID and its metadata,
-using the epic type and adding workgraph settings. A graph can have zero
+using the epic type and adding Strand settings. A graph can have zero
 or one current controller. The controller can be a member or a separate
 session. Its children can have different sessions and controllers, or
 none. The same session can control several graphs.
 
 Use a Beads project per independent storage and access boundary. Multiple
-roots and nested workgraphs can share one project. Preserve the project's
+roots and nested Strands can share one project. Preserve the project's
 existing ID prefix, including `wg` for Herdr. Never derive a database,
 workspace, or permission from the prefix. A portable reference is the
 pair of project ID and full issue ID. Resolve the project against a known
@@ -162,8 +162,8 @@ and use its own authenticated backend for privileged operations.
 
 ## Herdr integration
 
-The optional Workgraph mod is in [herdr/mods/workgraph](../herdr/mods/workgraph).
+The optional Strand mod is in [herdr/mods/strand](../herdr/mods/strand).
 It uses Herdr App, its local `hc` command, Python 3 and `bd`. Install the folder
-as the Workgraph mod in the app's mods directory. Keep existing data separate
+as the Strand mod in the app's mods directory. Keep existing data separate
 from mod source. The mod's session launcher owns its own queue. Do not point a
 second launcher at that project.

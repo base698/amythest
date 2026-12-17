@@ -37,6 +37,9 @@ func TestStrandBoardProjection(t *testing.T) {
 	}
 	s := privateTestServer(t)
 	read := strandRequest(t, s)
+	if w := read("GET", "?bindings"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"Studio":"studio"}` {
+		t.Fatal("board catalog should only contain configured aliases")
+	}
 	const query = "?project=Studio"
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest("GET", strandURL+query, nil))

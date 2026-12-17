@@ -245,3 +245,28 @@ func TestStrandViewHandoffsAndWaits(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+func TestStrandSessionLabelsOmitIdentities(t *testing.T) {
+	t.Setenv("KANBAN_ROOT", t.TempDir())
+	path := filepath.Join(t.TempDir(), "sessions.jsonl")
+	strandFixture(t, path, `{"id":"wg-root","issue_type":"epic","metadata":{"workgraph":{"id":"demo","controller":{"id":"secret-1","provider":"Codex"}}}}
+{"id":"wg-lead","parent":"wg-root","metadata":{"workgraph":{"member":{"id":"secret-1","provider":"Codex"}}}}
+{"id":"wg-worker","parent":"wg-root","metadata":{"workgraph":{"member":{"id":"secret-2","provider":"Claude","helper":true}}}}
+{"id":"wg-custom","parent":"wg-root","metadata":{"workgraph":{"member":{"id":"secret-3","provider":"secret-name"}}}}`)
+	t.Setenv("AMYTHEST_STRAND_VIEWS", `{"lab":"`+path+`"}`)
+	w := strandRequest(t, privateTestServer(t))("GET", "?project=lab")
+	if w.Code != 200 || strings.Contains(w.Body.String(), "secret") {
+		t.Fatal("unsafe session projection", w.Code)
+	}
+	var view strandView
+	if err := json.Unmarshal(w.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]strandViewNode{}
+	for _, n := range view.Nodes {
+		byID[n.ID] = n
+	}
+	if len(view.Nodes) != 4 || byID["wg-lead"].Role != "Controller" || byID["wg-worker"].Role != "Helper" || byID["wg-worker"].Provider != "Claude" {
+		t.Fatal("missing session labels")
+	}
+}

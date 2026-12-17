@@ -161,13 +161,13 @@ def render(root, g, m, graphs):
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>{esc(m["title"])} · {esc(g["name"])}</title>
 <style>{STYLE}</style>
-<header><strong>Workgraph</strong> <span>{esc(g["name"])}</span><time>{stamp}</time></header>
+<header><strong>Strand</strong> <span>{esc(g["name"])}</span><time>{stamp}</time></header>
 <main><aside><h2>Progress</h2><progress max="{max(len(task), 1)}" value="{done}"></progress>
 <p>{done} of {len(task)} complete</p><ol>{"".join(checklist)}</ol></aside>
 <article><div class="role">{role} &nbsp; / &nbsp; {esc(m["provider"])} &nbsp; {esc(state)}</div>
 <h1>{esc(m["title"])}</h1>{downstream}{handoffs}
 <input type="search" placeholder="Filter by name, file or source" aria-label="Filter artifacts">
-{group("Published locally", published)}{group("Session artifacts", primary, not published)}{group("Other workgraph artifacts", others)}
+{group("Published locally", published)}{group("Session artifacts", primary, not published)}{group("Other Strand artifacts", others)}
 {group("Received at handoff", received)}
 <p id="empty" hidden>No matching artifacts.</p></article></main>
 <script>const query=document.querySelector('input');
