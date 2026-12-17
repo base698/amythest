@@ -243,3 +243,45 @@ with Chromium available.
 STRAND_DECISIONS_TEST_PLAYWRIGHT=/path/to/playwright-core \
   go test -mod=readonly -count=1 -timeout 12m -run '^TestStrandDecisionCard$' ./internal/server
 ```
+
+## Remote handoffs
+
+In Herdr open **Strand → Handoffs → Edit in Amythest**. In the browser
+open **Graph → Handoffs**. Choose an existing handoff from a child Strand
+and choose approval, completion of all tasks, or specific milestones.
+Only an unstarted receiver can change. Review the proposed change and
+confirm with your passkey. This changes the condition for one receiver.
+A separate decision in the receiving bead's **Overview** approves the work.
+An approval only applies to the version you inspected.
+
+Set `strand.viewer: amythest` and `strand.remote_only: true` in the client's
+private YAML to keep Herdr on the signed-in source. Local chat jumps still
+use verified terminal bindings on this computer. A retired Herdr library
+can keep just those bindings in a private `remote-sessions.json` beside
+`server-links.json`. Its presence disables the old library and local
+queue writer. Back up the original library before retiring it. Inspect the
+remote list with `amy strand -project "$project" -routes`.
+
+For an existing, enrolled Herdr library with several independent roots,
+set `AMYTHEST_STRAND_LIBRARY` in private service configuration. Its JSON
+object has a `source` containing one [edit source](strand-views.md) and
+a `roots` array of objects with `alias` and `root`. Supply exact configured
+view names and full top-level epic IDs. All these roots share the same
+private grants. Keep separate trust domains in separate libraries. Never
+expose this library through another writer or set an edit alias for the
+same project. Set `AMYTHEST_STRAND_INBOX` as above. The live view includes
+project titles, statuses, links and published outputs. Private session
+metadata stays in the service. Regular snapshot bindings stay read-only.
+
+As an alternative to pinning a previously registered reviewer, a server
+operator may enable **first registration** for one owner with
+`AMYTHEST_STRAND_ENROLL`. Supply an object with the exact HTTPS `origin`,
+private login `user` and `code_sha256`, the lowercase hex SHA-256 of an
+independently generated high-entropy one-time code (32 random bytes encoded
+as base64url, hashed as the displayed text without whitespace). Give the
+code to the owner privately. In Handoffs the owner enters the code, clicks
+Continue and creates a passkey with user verification. Remove the code
+after setup. Retain the configuration and back up the inbox including
+`enrolled-passkey.json` and counter files. A registration survives restart
+and cannot be replaced through the browser. Setup does not approve any
+work. Pinned passkeys take precedence and disable setup.

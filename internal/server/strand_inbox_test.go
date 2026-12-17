@@ -224,7 +224,7 @@ func TestStrandInboxOptIn(t *testing.T) {
 	}
 }
 
-func TestStrandInboxEnrolled(t *testing.T) {
+func handoffFixture(t *testing.T) (*inboxFixture, *store.Store, store.Snapshot) {
 	if testing.Short() {
 		t.Skip("requires local bd 1.4")
 	}
@@ -286,6 +286,13 @@ func TestStrandInboxEnrolled(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newInboxFixture(t, dir, initial.ProjectID)
+	return f, base, initial
+}
+
+func TestStrandInboxEnrolled(t *testing.T) {
+	f, base, initial := handoffFixture(t)
+	ctx := t.Context()
+
 	agent := access.Client("maker")
 	f.src.Grants[agent] = []access.Capability{access.Read, access.Edit, access.Run}
 	var starts []inbox.Release

@@ -53,3 +53,13 @@ test("the panel requests only the display projection for the exact workspace", a
     await assert.rejects(readAmy(async () => ok({...panel, ...invalid}), home, request), /Cannot read/);
   }
 });
+
+test("handoffs are requested for one exact project", async () => {
+  const project = "Two words & $HOME";
+  const exec = async (bin, args) => {
+    assert.deepEqual(args, ["strand", "-project", project, "-routes"]);
+    return ok({ routes: [] });
+  };
+  assert.deepEqual(await readAmy(exec, home, { op:"viewer", project, routes:true }), { routes: [] });
+  await assert.rejects(readAmy(() => assert.fail(), home, { op:"viewer", routes:true }), /Cannot load/);
+});

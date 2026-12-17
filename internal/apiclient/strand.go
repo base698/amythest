@@ -70,12 +70,13 @@ type StrandDetail struct {
 	} `json:"card,omitempty"`
 }
 type StrandView struct {
-	Bead     *StrandDetail `json:"bead,omitempty"`
-	Viewer   string        `json:"viewer"`
-	Base     string        `json:"base,omitempty"`
-	Projects []string      `json:"projects,omitempty"`
-	Project  string        `json:"project,omitempty"`
-	Nodes    []StrandNode  `json:"nodes,omitempty"`
+	RemoteOnly bool          `json:"remoteOnly,omitempty"`
+	Bead       *StrandDetail `json:"bead,omitempty"`
+	Viewer     string        `json:"viewer"`
+	Base       string        `json:"base,omitempty"`
+	Projects   []string      `json:"projects,omitempty"`
+	Project    string        `json:"project,omitempty"`
+	Nodes      []StrandNode  `json:"nodes,omitempty"`
 	// Keys maps each project in this response to an opaque cache key. It is
 	// empty when the account behind the response cannot be confirmed.
 	Keys map[string]string `json:"keys,omitempty"`
@@ -117,6 +118,9 @@ func ReadStrand(ctx context.Context, cfg Config, project, bead string) (StrandVi
 	if bead != "" && project == "" {
 		return StrandView{}, errors.New("specify a project with the bead")
 	}
+	if cfg.Strand.RemoteOnly && cfg.Strand.Viewer != "amythest" {
+		return StrandView{}, errors.New("strand.remote_only requires strand.viewer: amythest")
+	}
 	switch cfg.Strand.Viewer {
 	case "", "local":
 		if project != "" {
@@ -127,15 +131,12 @@ func ReadStrand(ctx context.Context, cfg Config, project, bead string) (StrandVi
 	default:
 		return StrandView{}, errors.New("strand.viewer must be local or amythest")
 	}
-	u, err := url.Parse(cfg.Endpoint)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(cfg.Endpoint, "\\?#") ||
-		(u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) {
-		return StrandView{}, errors.New("Strand requires an HTTPS endpoint or loopback HTTP")
+	c, err := strandClient(cfg)
+	if err != nil {
+		return StrandView{}, err
 	}
-	c := New(cfg)
-	c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	const path = "/kanban/api/strand"
-	view := StrandView{Viewer: "amythest", Base: cfg.KanbanBase()}
+	view := StrandView{Viewer: "amythest", Base: cfg.KanbanBase(), RemoteOnly: cfg.Strand.RemoteOnly}
 	if project == "" {
 		if err = c.do(ctx, http.MethodGet, path, nil, &view.Projects); err == nil {
 			view.Keys = strandKeys(ctx, c, view.Projects...)
@@ -180,4 +181,56 @@ func ReadStrand(ctx context.Context, cfg Config, project, bead string) (StrandVi
 		return StrandView{}, errors.New("Cannot read Strand. Check the endpoint, sign-in and project access.")
 	}
 	return view, nil
+}
+
+func strandClient(cfg Config) (*Client, error) {
+	u, err := url.Parse(cfg.Endpoint)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(cfg.Endpoint, "\\?#") ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) {
+		return nil, errors.New("Strand requires an HTTPS endpoint or loopback HTTP")
+	}
+	c := New(cfg)
+	c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	return c, nil
+}
+
+// Keep the panel read-only. Passkeys, confirmation prompts and review writes
+// belong in the signed-in web origin, never in a CLI subprocess.
+type StrandRoutes struct {
+	Project      string `json:"project"`
+	Revision     string `json:"revision"`
+	CanConfigure bool   `json:"canConfigure"`
+	CanConfirm   bool   `json:"canConfirm"`
+	Routes       []struct {
+		ID            string   `json:"id"`
+		Scope         string   `json:"scope"`
+		Source        string   `json:"source"`
+		SourceTitle   string   `json:"sourceTitle"`
+		Receiver      string   `json:"receiver"`
+		ReceiverTitle string   `json:"receiverTitle"`
+		Gate          string   `json:"gate"`
+		Beads         []string `json:"beads"`
+		Editable      bool     `json:"editable"`
+		Tasks         []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+			Done  bool   `json:"done"`
+		} `json:"tasks"`
+	} `json:"routes"`
+}
+
+func ReadStrandRoutes(ctx context.Context, cfg Config, project string) (StrandRoutes, error) {
+	var out StrandRoutes
+	if project == "" || cfg.Strand.Viewer != "amythest" {
+		return out, errors.New("select an Amythest project to read handoffs")
+	}
+	c, err := strandClient(cfg)
+	if err != nil {
+		return out, err
+	}
+	if err = c.do(ctx, http.MethodGet, "/kanban/api/strand/routes?project="+url.QueryEscape(project), nil, &out); err != nil || out.Project != project || out.Revision == "" || out.Routes == nil {
+		return StrandRoutes{}, errors.New("cannot read handoffs for this project and sign-in")
+	}
+	return out, nil
 }

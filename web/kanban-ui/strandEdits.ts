@@ -3,6 +3,7 @@ import { linkError, strandAPI, type Dependency, type Draft, type StrandSnapshot 
 export interface StrandEditSnapshot extends StrandSnapshot {
   revision?: string
   canEdit?: boolean
+  review_project_id?: string
   project_id?: string
 }
 

@@ -119,6 +119,7 @@ type Start func(context.Context, Release) error
 // Service handles one request by one signed-in person.
 type Service struct {
 	Project string // verified project ID
+	Root    string // optional exact root of a shared library, selected by the host
 	User    string // from the verified session
 	Grants  map[access.Identity][]access.Capability
 	// Open returns a handle for this request whose authority uses confirm.
@@ -226,6 +227,18 @@ func (s Service) load(ctx context.Context) (*project, error) {
 	}
 	if reviews.Revision == "" || reviews.Revision != snap.Revision {
 		return nil, store.ErrStale
+	}
+	if s.Root != "" {
+		sub, err := snap.Graph.Subtree(s.Root)
+		if err != nil || len(sub.Nodes) == 0 || sub.Nodes[0].ID != s.Root || sub.Nodes[0].Parent != "" {
+			return nil, access.ErrForbidden
+		}
+		snap.Graph = sub
+		ids := map[string]bool{}
+		for _, n := range sub.Nodes {
+			ids[n.ID] = true
+		}
+		reviews.Records = slices.DeleteFunc(slices.Clone(reviews.Records), func(r gates.Record) bool { return !ids[r.Gate.Task] })
 	}
 	p := &project{Service: s, log: s.ledger(), revision: snap.Revision, graph: snap.Graph, metadata: snap.Metadata,
 		tasks: reviews.Tasks, records: reviews.Records, index: indexGraph(snap.Graph)}
@@ -474,6 +487,9 @@ func (p *project) history() ([]Past, error) {
 			return nil, err
 		}
 		n := p.nodes[e.Gate.Task]
+		if p.Root != "" && n == nil {
+			continue
+		}
 		mine := n != nil && access.User(n.Assignee) == e.By
 		if !e.Done && !mine {
 			continue // confirmed, but never took effect

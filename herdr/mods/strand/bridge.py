@@ -84,6 +84,11 @@ def bridge(req):
                         if re.fullmatch("[0-9a-f]{32}", key) and roots.get(key, {}).get(name)]
             if not projects:
                 return []
+        if store.remote_sessions().exists():
+            graphs = json.loads(store.remote_sessions().read_bytes())
+            if op == "activity-links":
+                return [[key, session_matches(graphs, {name: root})] for key, name, root in projects]
+            return agent_tree(graphs)
         # A sidebar refresh must never initialize a library, run queued work
         # or attempt recovery. Read the same local snapshot under its lock.
         if not (store.REPO / ".beads/metadata.json").is_file():
@@ -100,6 +105,7 @@ def bridge(req):
     if op == "viewer":
         binary = find_amy()
         if not binary:
+            store.require_local()
             return {"viewer": "local"}
         args = [binary, "strand"]
         if req.get("project"):
@@ -125,6 +131,8 @@ def bridge(req):
         roots = json.loads(path.read_bytes()).get(req["key"])
         if not roots:
             return []
+        if store.remote_sessions().exists():
+            return session_matches(json.loads(store.remote_sessions().read_bytes()), roots, req["refs"])
         with store.library() as lib:
             return session_matches(lib.graphs, roots, req["refs"])
     if op == "root":

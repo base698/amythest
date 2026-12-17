@@ -57,7 +57,8 @@ globalThis.host = {
         } else {
           assert.equal(cmd,"strand");
           request = { op:"viewer", project:args[2] || "" };
-          if (args.length > 3) Object.assign(request,{bead:args[4],canvases:true});
+          if (args[3] === "-routes") request.routes = true;
+          else if (args.length > 3) Object.assign(request,{bead:args[4],canvases:true});
         }
         return new Promise(resolve => server.calls.push({...request,resolve}));
       }
@@ -475,4 +476,143 @@ test("snapshots offer the Canvas library without claiming live access", async ()
   assert.doesNotMatch(screen(),/Cannot verify drawings/);
   await tap(ui,cx,"canvas-library");
   assert.deepEqual(server.opened,["https://example.invalid/notes/canvas/"]);
+});
+
+const strand = { ...project("Alpha"), nodes: nested.nodes };
+const handoffs = (patch = {}) => ({ project: "Alpha", revision: "r1", canConfirm: true, canConfigure: true, routes: [
+  { id: "r&1", scope: "top", source: "g", sourceTitle: "Compiler", receiver: "other", receiverTitle: "Outside", gate: "milestone",
+    beads: ["x", "gone"], tasks: [{ id: "x", title: "Title x", done: true }, { id: "y", title: "Not chosen", done: false }], editable: true },
+  { id: "r2", scope: "top", source: "g", sourceTitle: "Compiler", receiver: "x", receiverTitle: "", gate: "approval", beads: null, tasks: null, editable: false }],
+  ...patch });
+async function atStrand(data = strand) {
+  const v = await loaded();
+  v.ui.readServer(v.cx, data.project);
+  await reply(find(data.project), data);
+  return v;
+}
+const ids = (ui, cx) => all(ui.render(cx)).map(el => el.id_).filter(Boolean);
+
+test("handoffs are read on click and each opens its own signed-in page", async () => {
+  const { ui, cx, screen } = await atStrand();
+  assert.equal(server.calls.length, 0);
+  await tap(ui, cx, "handoffs");
+  assert.deepEqual(server.calls.map(({ resolve, ...call }) => call), [{ op: "viewer", project: "Alpha", routes: true }]);
+  await reply(server.calls[0], handoffs());
+  assert.match(screen(), /Compiler →  Outside Opens on: Milestones · 1\/2 done .*Title x Done .*gone Unknown .*Edit in Amythest/);
+  assert.match(screen(), /→  x Opens on: Approval .*Open in Amythest .*Read-only here\. Changes are confirmed in the browser with your passkey/);
+  assert.doesNotMatch(screen(), /Not chosen/);
+  assert.deepEqual(server.opened, []);
+  await tap(ui, cx, "handoff-web-0");
+  const url = new URL(server.opened[0]);
+  assert.equal(url.origin + url.pathname, base + "/_strand");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { view: "graph", project: "Alpha", routes: "r&1" });
+  assert.deepEqual([server.opened.length, server.actions.length, server.calls.length], [1, 0, 0]);
+  // One side panel at a time, and the button closes its own.
+  await tap(ui, cx, "canvases");
+  assert.equal(ui.routesPanel, null);
+  await tap(ui, cx, "handoffs");
+  assert.equal(ui.canvasPanel, null);
+  await tap(ui, cx, "handoffs");
+  assert.equal(ui.routesPanel, null);
+});
+
+test("board cards have no handoffs, and a sign-in without rights is never offered Edit", async () => {
+  const cards = { ...strand, nodes: strand.nodes.map(n => ({ ...n, card: { id: n.id } })) };
+  for (const data of [cards, project("Alpha")]) {
+    const { ui, cx } = await atStrand(data);
+    assert.ok(!ids(ui, cx).includes("handoffs"));
+    ui.readHandoffs(cx);
+    assert.equal(server.calls.length, 0);
+  }
+  const { ui, cx, screen } = await atStrand();
+  await tap(ui, cx, "handoffs");
+  await reply(server.calls[0], handoffs({ canConfigure: false }));
+  assert.doesNotMatch(screen(), /Edit in Amythest/);
+  assert.match(screen(), /This sign-in can't change handoffs/);
+  await tap(ui, cx, "handoffs-refresh");
+  await reply(server.calls[0], handoffs({ routes: null }));
+  assert.match(screen(), /No handoffs in this Strand/);
+});
+
+test("a denied, mismatched or late handoff reply shows no routes", async () => {
+  const route = handoffs().routes[0];
+  for (const value of [undefined, handoffs({ project: "Beta" }), handoffs({ routes: undefined }), handoffs({ canConfirm: undefined }),
+      handoffs({ routes: [route, route] }), handoffs({ routes: [{ ...route, gate: "other" }] }), handoffs({ routes: [{ ...route, id: "" }] }),
+      handoffs({ routes: [{ ...route, tasks: [{ id: "x", title: "Title x" }] }] })]) {
+    const { ui, cx, screen } = await atStrand();
+    await tap(ui, cx, "handoffs");
+    await reply(server.calls[0], value);
+    assert.match(screen(), /Cannot read handoffs/);
+    assert.doesNotMatch(screen(), /Opens on|denied/);
+  }
+  const { ui, cx, screen } = await atStrand();
+  await tap(ui, cx, "handoffs");
+  const late = server.calls[0];
+  ui.readServer(cx, "Beta");
+  await reply(find("Beta"), { ...strand, project: "Beta" });
+  await reply(late, handoffs());
+  assert.equal(ui.routesPanel, null);
+  assert.doesNotMatch(screen(), /Opens on/);
+});
+
+const missing = async call => { server.calls.splice(server.calls.indexOf(call), 1); call.resolve(Promise.reject(new Error("no binary"))); await settle(); };
+
+test("remote only hides Local Beads and refuses every way into it", async () => {
+  server.store = new Map();
+  const { ui, cx, screen } = view();
+  await reply(find(""), { ...list(), remoteOnly: true });
+  while (server.calls.length) await reply(server.calls[0], project(server.calls[0].project));
+  assert.ok(!ids(ui, cx).includes("local"));
+  ui.local(cx);
+  ui.local(cx, "graph");
+  ui.home(cx);
+  assert.deepEqual([ui.page, server.calls.map(c => c.op)], ["server", ["viewer"]]);
+  await reply(server.calls[0], { ...list(), remoteOnly: true });
+  while (server.calls.length) await reply(server.calls[0], project(server.calls[0].project));
+  ui.readServer(cx, "Alpha");
+  await reply(find("Alpha"), strand);
+  ui.serverScope("inner", cx);
+  ui.inspectServer(ui.serverView.nodes.find(n => n.id === "x"), cx);
+  const chat = { provider: "Claude", id: "claude:00000000-0000-4000-8000-000000000000", bead: "c", title: "A chat", space: "s", cwd: "/p" };
+  const steps = { provider: "Test", id: "test:1", bead: "t", title: "Check it", space: "s", graph: "g" };
+  await reply(server.calls[0], [chat, steps]);
+  assert.match(screen(), /Not available without Local Beads/);
+  assert.ok(!ids(ui, cx).some(id => id.startsWith("details-") || id === "session-1"));
+  ui.openChat(ui.beadPanel.matches[1], cx);
+  assert.match(ui.beadPanel.error, /Local Beads, which is off/);
+  // A linked chat that is still open is a pane, not a local graph.
+  ui.chatTarget = m => ({ ...m, address: "t", pane: "existing" });
+  await tap(ui, cx, "session-0");
+  assert.deepEqual(server.actions, [["pane.focus", { pane: "existing" }], "close"]);
+});
+
+test("remote only outlasts a missing client or a failed read until amy says otherwise", async () => {
+  server.store = new Map([["strand:remote-only", "1"]]);
+  for (const fail of [missing, reply, call => reply(call, { viewer: "local", remoteOnly: true })]) {
+    const { ui, cx, screen } = view();
+    await fail(find(""));
+    assert.equal(ui.page, "server");
+    assert.match(screen(), /Cannot read Amythest\. Check amy strand and your connection/);
+    assert.ok(!ids(ui, cx).includes("local"));
+    assert.equal(server.calls.length, 0);
+    assert.equal(server.store.get("strand:remote-only"), "1");
+  }
+  const { ui } = view();
+  await reply(find(""), { viewer: "local" });
+  assert.deepEqual([ui.page, server.calls.map(c => c.op)], ["home", ["list"]]);
+  assert.equal(server.store.get("strand:remote-only"), "0");
+});
+
+test("without remote only, a missing client and test steps still open Local Beads", async () => {
+  server.store = new Map();
+  const first = view();
+  await missing(find(""));
+  assert.deepEqual([first.ui.page, server.calls.map(c => c.op)], ["home", ["list"]]);
+  const { ui, cx } = await atStrand();
+  assert.ok(ids(ui, cx).includes("local"));
+  const steps = { provider: "Test", id: "test:1", bead: "t", title: "Check it", space: "s", graph: "g" };
+  ui.beadPanel = { node: { id: "x", title: "x" }, files: [], matches: [steps] };
+  assert.ok(ids(ui, cx).includes("session-0"));
+  ui.openChat(steps, cx);
+  assert.deepEqual([ui.page, server.calls.map(c => c.op)], ["home", ["list"]]);
 });

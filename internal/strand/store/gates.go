@@ -169,6 +169,14 @@ func (s *Store) guarded(ctx context.Context, revision string, fn func(*transacti
 }
 
 func (s *Store) Reviews(ctx context.Context) (Reviews, error) {
+	_, out, err := s.ReviewedSnapshot(ctx)
+	return out, err
+}
+
+// ReviewedSnapshot checks enrollment and Read under the same lock as the
+// native read. Do not expose the raw snapshot directly to a client.
+func (s *Store) ReviewedSnapshot(ctx context.Context) (Snapshot, Reviews, error) {
+	var snapshot Snapshot
 	var out Reviews
 	err := s.guarded(ctx, "", func(t *transaction, v view, state *gates.State, e *gates.Engine) error {
 		if len(v.Nodes) == 0 {
@@ -178,10 +186,11 @@ func (s *Store) Reviews(ctx context.Context) (Reviews, error) {
 		if _, err := e.Policy.Authorize(t.auth.proof, ref, access.View, time.Now()); err != nil {
 			return err
 		}
+		snapshot = v.Snapshot
 		out = Reviews{v.Revision, e.Tasks, state.Records}
 		return nil
 	})
-	return out, err
+	return snapshot, out, err
 }
 
 func (s *Store) Decide(ctx context.Context, revision string, d gates.Decision) error {

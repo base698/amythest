@@ -3,6 +3,7 @@ import { h_flex, v_flex, Input } from "gpui-base";
 import { closeOverlay, props, pickFiles, pickFolder, focused } from "herdr";
 import { TYPES, basename, gateReady, statusOf, beadActivity, isTest, testBoard, hierarchy, ancestors, jumpLabel, strandArtifactLink } from "./graph.js";
 import { drawing, icon, when } from "./draw.js";
+import { strandGraph } from "./server.js";
 import { spaceLabel } from "./workspace.js";
 
 const row = () => h_flex().items_center().flex_none();
@@ -630,6 +631,39 @@ function drawingRail(ui, c) {
         .child(button(c, "editor-" + item.id, "Web editor ↗", cx => ui.pickDrawing(cx, node, item, true)))))));
 }
 
+function handoffRail(ui, c) {
+  const { loading, error, routes, canConfirm, canConfigure } = ui.routesPanel;
+  const note = label => div().child(label).text_size(12).text_color(c.muted);
+  const done = r => r.milestones.filter(t => t.done).length;
+  return v_flex().min_h(0).border_l_1().border_color(c.border).bg(c.surface)
+    .when(ui.width > 580, d => d.w(352).flex_none()).when(ui.width <= 580, d => d.flex_1())
+    .child(row().px(14).h(46).gap(8).border_b_1().border_color(c.border)
+      .child(text("Handoffs").font_semibold()).child(text(routes ? String(routes.length) : "").text_color(c.muted).flex_1())
+      .child(button(c, "handoffs-refresh", "", cx => ui.readHandoffs(cx), false, "refresh").tooltip("Read handoffs again"))
+      .child(button(c, "handoffs-close", "", () => { ui.routesPanel = null; }, false, "x")))
+    .child(v_flex().id("handoff-routes").flex_1().min_h(0).overflow_y_scrollbar().gap(9).p(14)
+      .when(!!loading, d => d.child(note("Reading handoffs…")))
+      .when(!!error, d => d.child(div().child(error).text_color(c.orange)))
+      .when(routes?.length === 0, d => d.child(note("No handoffs in this Strand.")))
+      .children((routes || []).map((r, i) => v_flex().id("handoff-" + i).p(10).rounded(8).gap(6).border_1().border_color(c.border).bg(c.raised)
+        .child(text(r.source).font_semibold().tooltip(r.source))
+        .child(text("→  " + r.receiver).font_medium().tooltip(r.receiver))
+        .child(text("Opens on: " + r.label + (r.milestones.length ? " · " + done(r) + "/" + r.milestones.length + " done" : ""))
+          .text_size(12).text_color(c.graphInk))
+        .when(r.gate === "milestone" && !r.milestones.length, d => d.child(note("No milestone tasks chosen.")))
+        .children(r.milestones.map(t => row().gap(7).h(22).tooltip(t.title)
+          .child(icon(t.done ? "circle-check" : "clock", t.done ? c.mint : c.muted, 13))
+          .child(text(t.title).text_size(12).flex_1())
+          .child(text(t.done === null ? "Unknown" : t.done ? "Done" : "Open").text_size(11.5).text_color(c.muted))))
+        .child(row().child(button(c, "handoff-web-" + i, (r.editable ? "Edit" : "Open") + " in Amythest ↗",
+          cx => ui.openServerURL(r.href, cx))))))
+      .when(!!routes, d => d.child(note("Read-only here. " + (!canConfigure ? "This sign-in can't change handoffs." :
+        canConfirm ? "Changes are confirmed in the browser with your passkey." :
+          "Changes need a passkey in the browser, and none is available for this sign-in.")))));
+}
+
+// Test steps and queued sessions have no terminal, only a Local Beads page.
+const localOnly = m => m.provider === "Test" || !!m.queued;
 
 function beadRail(ui, c) {
   const {node, matches, files, loading, error, opening, reader} = ui.beadPanel;
@@ -645,13 +679,14 @@ function beadRail(ui, c) {
       .children(matches.map((m, i) => v_flex().p(10).rounded(8).gap(8).bg(c.raised)
         .child(text([m.group, sessionLabel(ui.chatTarget(m))].filter(Boolean).join(" · ")).text_size(12).text_color(c.muted).tooltip(m.group))
         .child(div().child(m.title).font_medium())
-        .child(row().gap(6)
+        .when(ui.remoteOnly && localOnly(m), d => d.child(text("Not available without Local Beads").text_size(12).text_color(c.muted)))
+        .when(!ui.remoteOnly || !localOnly(m), d => d.child(row().gap(6)
           .child(button(c, "session-" + i, opening === m.bead ? "Opening…" :
             m.provider === "Test" ? "View test steps" : m.queued ? "View queue" :
             ui.chatTarget(m).address ? "Jump to chat" : m.helper ? "Read replies" : "Resume chat",
             cx => ui.openChat(m, cx), true, "terminal"))
-          .when(m.provider !== "Test" && !m.queued, d => d.child(button(c, "details-" + i, "Details",
-            cx => ui.local(cx, m.graph, m)))))))
+          .when(!ui.remoteOnly && !localOnly(m), d => d.child(button(c, "details-" + i, "Details",
+            cx => ui.local(cx, m.graph, m))))))))
       .when(!!error && !!matches.length, d => d.child(div().child(error).text_color(c.orange)))
       .when(!!reader, d => d.child(div().child(reader).text_size(12)))
       .child(row().gap(8)
@@ -710,7 +745,7 @@ function serverPanel(ui, c) {
   const top = row().h(58).px(18).gap(10).border_b_1().border_color(c.border)
     .child(icon("graph", c.blue, 22)).child(text("Strand").text_size(17).font_semibold())
     .child(button(c, "server", "Amythest", cx => ui.readServer(cx), true))
-    .child(button(c, "local", "Local Beads", cx => ui.local(cx)))
+    .when(!ui.remoteOnly, d => d.child(button(c, "local", "Local Beads", cx => ui.local(cx))))
     .when(!!data || !!ui.error, d => d.child(button(c, "workspace", "Workspace", cx => ui.readWorkspace(cx), !!ui.workspacePanel)
       .tooltip("Read the Strand and bead selected for a workspace in the web picker")))
     .child(text(data?.base?.split("/")[2] || "").text_color(c.muted).flex_1())
@@ -754,14 +789,19 @@ function serverPanel(ui, c) {
       if (ui.canvasPanel) ui.canvasPanel = null;
       else ui.pickDrawing(cx);
     }, !!ui.canvasPanel)))
+    .when(strandGraph(data), d => d.child(button(c, "handoffs", "Handoffs", cx => {
+      if (ui.routesPanel) ui.routesPanel = null;
+      else ui.readHandoffs(cx);
+    }, !!ui.routesPanel).tooltip("What each part of this Strand hands on, and when")))
     .child(button(c, "server-web", "Open in Amythest ↗", cx => ui.openServerURL(scene.graphURL, cx))))
     .child(h_flex().flex_1().min_h(0).items_stretch()
-      .when((!ui.activityKind && !ui.canvasPanel && !ui.beadPanel) || ui.width > 580, d => d.child(scene.nodes.length ? canvas(ui, c) :
+      .when((!ui.activityKind && !ui.canvasPanel && !ui.beadPanel && !ui.routesPanel) || ui.width > 580, d => d.child(scene.nodes.length ? canvas(ui, c) :
         text(scene.archived ? "All cards are done." : "No beads in this Strand.").m(20).flex_1()))
       .when(!!ui.activityKind, d => d.child(activityRail(ui, c)))
       .when(!!ui.canvasPanel, d => d.child(drawingRail(ui, c)))
+      .when(!!ui.routesPanel, d => d.child(handoffRail(ui, c)))
       .when(!!ui.beadPanel, d => d.child(beadRail(ui, c)))
-      .when(!ui.beadPanel && !ui.canvasPanel && !ui.activityKind && !!files.length && ui.width > 850, d => d.child(v_flex().id("server-files").w(280).min_h(0).overflow_y_scrollbar().gap(10).p(14)
+      .when(!ui.beadPanel && !ui.canvasPanel && !ui.routesPanel && !ui.activityKind && !!files.length && ui.width > 850, d => d.child(v_flex().id("server-files").w(280).min_h(0).overflow_y_scrollbar().gap(10).p(14)
         .child(text("Outputs · " + files.length).font_semibold().text_size(15))
         .children(files.map((file, i) => row().id("file-" + i).h(38).gap(8).cursor_pointer().tooltip(file.target)
           .on_click((_, cx) => ui.openFile(file, cx)).child(icon(file.kind, c.blue, 17)).child(text(file.title).flex_1()).child(text("↗")))))))
@@ -784,6 +824,7 @@ export function render(ui, c) {
         else if (ui.activityKind) ui.activityKind = null;
         else if (ui.beadPanel) ui.beadPanel = null;
         else if (ui.canvasPanel) ui.canvasPanel = null;
+        else if (ui.routesPanel) ui.routesPanel = null;
         else ui.serverBack(cx);
       } else if (e.keystroke === "cmd-f" && ui.page !== "home") ui.input.focus();
       else if (e.key === "escape") {

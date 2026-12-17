@@ -8,10 +8,11 @@ import { StrandPairingCard, type PairingHost } from './StrandPairing.tsx'
 import { cardRef } from './strandPairing.ts'
 import { StrandPickerWorkspace } from './StrandPickerWorkspace'
 import { StrandInspector } from './StrandInspector'
+import { StrandRoutes } from './StrandRoutes'
 import { fetchStrandProject, type StrandEditSnapshot, type StrandSaved } from './strandEdits.ts'
 import { StrandEdits } from './StrandEdits.tsx'
 import {
-  ancestors, asCard, draftConflict, linkedGraph, projectBeads, reaches, strandPath, visibleBeads, waitSummary,
+  ancestors, asCard, draftConflict, linkedGraph, projectBeads, reaches, strandPath, strandRoute, visibleBeads, waitSummary,
   type Draft, type Drafts, type StrandRoute,
 } from './strandViews.ts'
 import './StrandWorkspace.css'
@@ -27,6 +28,13 @@ type Preview = { base: StrandEditSnapshot; edits: Drafts }
 type Place = { x: number; y: number; bead: string }
 const noop = () => {}
 const noDrafts: Drafts = new Map()
+
+// A link can name a handoff with ?routes=ID. It isn't part of the route, so
+// the first navigation drops it and history restores it.
+function linkedHandoff(project: string) {
+  const { location } = window
+  return strandRoute(location)?.project === project && new URLSearchParams(location.search).get('routes') || undefined
+}
 
 // Keep one immutable source per active project. Refresh replaces the complete
 // read. A late response from a different project cannot populate this view.
@@ -202,6 +210,19 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
   const [reveal, setReveal] = useState(0)
   const [zoom, setZoom] = useState(0)
   const [outputsOpen, setOutputsOpen] = useState(false)
+  // front puts the handoffs above a selected bead's details.
+  const [handoffs, setHandoffs] = useState<{ id?: string; front: boolean } | undefined>(() => {
+    const id = linkedHandoff(input.project)
+    return id ? { id, front: true } : undefined
+  })
+  useEffect(() => {
+    const pop = () => {
+      const id = linkedHandoff(input.project)
+      setHandoffs(now => id ? { id, front: true } : now && { ...now, front: false })
+    }
+    window.addEventListener('popstate', pop)
+    return () => window.removeEventListener('popstate', pop)
+  }, [input.project])
   const [showDone, setShowDone] = useState(false)
   const [waitingOnly, setWaitingOnly] = useState(false)
   const hierarchy = useMemo(() => projectBeads(snapshot?.nodes || [], drafts), [snapshot, drafts])
@@ -229,6 +250,8 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
   const waiting = all.filter(n => n.blocked && n.column !== 'done').length
   const onlyWaiting = waitingOnly && waiting > 0
   const hideDone = flat && !showDone && !filter && selected?.column !== 'done'
+  const board = (!paired && !!shell?.board) || !!snapshot?.nodes.some(n => n.card)
+  const handoffsShown = !board && !!handoffs && (handoffs.front || !bead)
   const list = all.filter(n => (!hideDone || n.column !== 'done') && (!onlyWaiting || n.blocked && n.column !== 'done'))
   const scene = view === 'graph' ? workgraphScene(hierarchy, scope, bead, list, !!filter.trim() || onlyWaiting) : { beads: list, scope }
   const outputs = view === 'graph' ? scene.beads.flatMap(n => (n.outputs || []).map(file => ({ owner: n, file }))) : []
@@ -243,12 +266,18 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
   }
   function select(id: string) {
     setOutputsOpen(false)
+    setHandoffs(now => now && { ...now, front: false })
     if (id && !nodes.get(id)?.blocked) setWaitingOnly(false)
     const outside = id && scope && !reaches(nodes, id, scope, 'parent')
     go({ ...route, bead: id, scope: outside ? '' : scope })
     if (id === bead) setReveal(v => v + 1)
   }
+  function closeHandoffs() {
+    setHandoffs(undefined)
+    if (linkedHandoff(input.project)) window.history.replaceState(window.history.state, '', strandPath(input))
+  }
   function drill(id: string) {
+    setHandoffs(now => now && { ...now, front: false })
     setWaitingOnly(false)
     query('')
     go({ ...route, scope: id, bead: view === 'graph' && levelOwner(hierarchy, id, '') ? '' : id })
@@ -294,6 +323,12 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
         <option value={linked}>{linked} · Strand</option>
         <option value={input.project}>{input.project} · Board cards</option>
       </select>}
+      {snapshot && !board && <button type="button" className="quiet strand-handoffs" aria-expanded={handoffsShown}
+        aria-controls={handoffsShown ? 'strand-handoffs' : undefined} onClick={() => {
+          if (handoffsShown) return closeHandoffs()
+          setOutputsOpen(false)
+          setHandoffs(now => ({ ...now, front: true }))
+        }}>Handoffs</button>}
       {!native && <><input type="search" placeholder="Filter beads…" aria-label="Filter beads" value={filter} onChange={e => query(e.target.value)} />
       <button type="button" className="quiet" disabled={busy} onClick={refresh}>Refresh</button></>}
     </div>
@@ -310,7 +345,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
       </a>}
       <span>{flat ? 'Independent cards · No dependencies' :
         root?.workgraph || level ? tasks.filter(n => n.column === 'done').length + '/' + tasks.length + ' done' : list.length + (list.length === 1 ? ' bead' : ' beads')}
-        {' · '}{snapshot?.canEdit ? 'Editable' : paired || root?.workgraph ? 'Snapshot' : 'Read-only'}</span>
+        {' · '}{snapshot?.review_project_id ? 'Live' : snapshot?.canEdit ? 'Editable' : paired || root?.workgraph ? 'Snapshot' : 'Read-only'}</span>
       {waiting > 0 && <button type="button" className="strand-count" aria-pressed={onlyWaiting}
         onClick={() => setWaitingOnly(!onlyWaiting)}>{waiting} waiting</button>}
       {flat && done > 0 && !filter && !onlyWaiting && <button type="button" className="strand-count" aria-pressed={!hideDone}
@@ -319,7 +354,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
       {view === 'graph' && <div className="strand-legend">
         {!flat && <><span>Prerequisite</span><span>Handoff</span><span>Other links</span></>}
         {!!outputs.length && <button type="button" className="strand-count" aria-pressed={outputsOpen}
-          onClick={() => { if (bead) select(''); setOutputsOpen(!outputsOpen) }}>Outputs · {outputs.length}</button>}
+          onClick={() => { if (bead) select(''); if (handoffs) closeHandoffs(); setOutputsOpen(!outputsOpen) }}>Outputs · {outputs.length}</button>}
         <select aria-label="Graph zoom" value={zoom} onChange={e => setZoom(Number(e.target.value))}>
           <option value={0}>Fit</option>
           {[50, 75, 100, 125, 150].map(value => <option key={value} value={value}>{value}%</option>)}
@@ -362,7 +397,9 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
           <StrandArtifact project={project} bead={owner.id} {...file} />
         </div>)}
       </aside>}
-      {selected ? <StrandInspector key={bead} node={selected} hierarchy={hierarchy} draft={drafts.get(bead)}
+      {handoffs && !board && <StrandRoutes key={project} project={project} csrf={csrf} refresh={historyRevision} initial={handoffs.id}
+        hidden={!handoffsShown} nodes={nodes} onReview={select} onSaved={refresh} onClose={closeHandoffs} />}
+      {handoffsShown ? null : selected ? <StrandInspector key={bead} node={selected} hierarchy={hierarchy} draft={drafts.get(bead)}
           source={pending || error ? undefined : { project, projectId: snapshot.project_id, revision: historyRevision }}
           pairing={!pending && !error && host && pairedBead && <StrandPairingCard key={pairedBead.bead}
             pairing={host.pairing} bead={pairedBead} preview={host.preview} openPicker={host.openPicker} />}

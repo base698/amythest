@@ -6,10 +6,10 @@ import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
 import { readAmy } from "./client.js";
 import { palette } from "./draw.js";
-import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, countCache, sameSource, limiter, linkedProject } from "./server.js";
+import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, handoffRoutes, strandGraph, countCache, sameSource, limiter, linkedProject } from "./server.js";
 import { render } from "./panels.js";
 import { pairingPlace, pairingURL, samePairing } from "./workspace.js";
-import { readPosition, writePosition, restoredProject } from "./position.js";
+import { readPosition, writePosition, restoredProject, readRemoteOnly, saveRemoteOnly } from "./position.js";
 
 const empty = () => ({ sessions: [], artifacts: [], warnings: [] });
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
@@ -74,6 +74,7 @@ export default class Strand extends View {
     this.resetView();
     this.handle.focus();
     if (checking()) return;
+    this.remoteOnly = readRemoteOnly(localStorage);
     this.countCache = countCache(localStorage);
     this.countSlot = limiter(4);
     const here = focused();
@@ -111,6 +112,8 @@ export default class Strand extends View {
           if (match) this.openChat(match, cx);
         } else if (command === "canvases" && this.serverView) {
           this.pickDrawing(cx);
+        } else if (command === "handoffs" && this.serverView) {
+          this.readHandoffs(cx);
         } else if (command.startsWith("canvases-") && this.serverView) {
           const n = this.serverView.nodes.find(n => n.id === command.slice(9));
           if (n && !n.child) this.pickDrawing(cx, n);
@@ -183,10 +186,12 @@ export default class Strand extends View {
     });
   }
 
+  // Every way into Local Beads comes through here.
   local(cx, id, target = null) {
+    if (this.remoteOnly) return;
     this.returnToServer = target ? { project: this.remote.project, scope: this.scope, graph: id } : null;
     this.beadPanel = null;
-    this.canvasPanel = this.remote = this.serverView = null;
+    this.canvasPanel = this.routesPanel = this.remote = this.serverView = null;
     this.error = "";
     this.pageTo("home", cx);
     this.load(cx, id, target);
@@ -203,7 +208,7 @@ export default class Strand extends View {
     const id = ++this.loadId;
     this.revision++;
     this.graph = this.remote = this.serverView = this.activity = null;
-    this.canvasPanel = null;
+    this.canvasPanel = this.routesPanel = null;
     this.summaries = new Map();
     this.reading = true;
     this.error = "";
@@ -213,7 +218,8 @@ export default class Strand extends View {
         let data = await this.call({ op: "viewer", project });
         if (id !== this.loadId) return;
         this.serverEnabled = data.viewer === "amythest";
-        if (data.viewer === "local") {
+        if (!project || data.remoteOnly === true) this.remoteOnly = saveRemoteOnly(localStorage, data);
+        if (data.viewer === "local" && !this.remoteOnly) {
           this.localPosition = resume?.local && !resume.key ? resume : null;
           return this.local(cx, this.localPosition?.local);
         }
@@ -270,7 +276,8 @@ export default class Strand extends View {
         if (id !== this.loadId) return;
         this.countCache.drop(this.countKeys?.[project]);
         this.remote = this.serverView = null;
-        this.error = "Cannot read Amythest. Check amy strand or choose Local Beads.";
+        this.error = "Cannot read Amythest. Check amy strand " +
+          (this.remoteOnly ? "and your connection, then refresh." : "or choose Local Beads.");
       }
       this.reading = false;
       cx.notify();
@@ -406,7 +413,7 @@ export default class Strand extends View {
 
   serverScope(scope, cx) {
     this.pendingView = null;
-    this.beadPanel = this.canvasPanel = this.activityKind = null;
+    this.beadPanel = this.canvasPanel = this.routesPanel = this.activityKind = null;
     this.scope = scope;
     this.serverView = serverScene(this.remote, scope, this.size, this.showDone);
     this.serverView.activity.key = this.remote.keys?.[this.remote.project];
@@ -450,10 +457,16 @@ export default class Strand extends View {
   openChat(m, cx) {
     const panel = this.beadPanel;
     if (!panel || panel.opening || !panel.matches.includes(m)) return;
-    if (isTest(m) || m.queued) return this.local(cx, m.graph, m);
+    if (isTest(m) || m.queued) {
+      if (!this.remoteOnly) return this.local(cx, m.graph, m);
+      panel.error = "This opens only in Local Beads, which is off on this Mac.";
+      cx.notify();
+      return;
+    }
     panel.opening = m.bead;
     panel.error = "";
     cx.notify();
+    const more = this.remoteOnly ? "" : " Open details for the session artifacts.";
     cx.spawn(async cx => {
       try {
         let n = this.chatTarget(m);
@@ -464,12 +477,12 @@ export default class Strand extends View {
             panel.reader = result.text;
             return;
           }
-          if (!n.cwd || !openAction(n, n.space)) throw new Error("No saved chat is linked. Open details for the session artifacts.");
+          if (!n.cwd || !openAction(n, n.space)) throw new Error("No saved chat is linked." + more);
           const saved = await this.readIndex({root:n.cwd, lookup:n.id});
           if (panel !== this.beadPanel) return;
           n = this.chatTarget(m);
           if (n.jumpProblem) throw new Error(n.jumpProblem);
-          if (!n.address && !saved.found) throw new Error("Chat history is unavailable on this machine. Open details for the session artifacts.");
+          if (!n.address && !saved.found) throw new Error("Chat history is unavailable on this machine." + more);
         }
         const action = openAction(n, n.space);
         if (!action) throw new Error("This session cannot be opened.");
@@ -497,7 +510,7 @@ export default class Strand extends View {
   inspectServer(node, cx) {
     const remote = this.remote, source = remote.nodes.find(n => n.id === node.id);
     if (!source) return;
-    this.canvasPanel = this.activityKind = null;
+    this.canvasPanel = this.routesPanel = this.activityKind = null;
     const key = remote.keys?.[remote.project];
     const refs = [{project:remote.project, bead:node.id},
       ...(source.related || []).map(({project, bead}) => ({project, bead}))];
@@ -520,7 +533,7 @@ export default class Strand extends View {
   }
 
   pickDrawing(cx, node, open, web = false) {
-    this.beadPanel = null;
+    this.beadPanel = this.routesPanel = null;
     this.activityKind = null;
     const panel = this.canvasPanel = {node, loading: !!node};
     cx.notify();
@@ -555,6 +568,27 @@ export default class Strand extends View {
       }
       panel.loading = false;
       cx.notify();
+    });
+  }
+
+  // Read once per click. Changing a handoff needs the browser's passkey, so
+  // each route only opens its own page in Amythest.
+  readHandoffs(cx) {
+    const remote = this.remote;
+    if (!this.serverView || !strandGraph(remote)) return;
+    this.beadPanel = this.canvasPanel = this.activityKind = null;
+    const panel = this.routesPanel = {loading:true};
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const value = await this.call({ op:"viewer", project:remote.project, routes:true });
+        if (panel !== this.routesPanel || remote !== this.remote) return;
+        Object.assign(panel, handoffRoutes(remote, value));
+      } catch {
+        panel.error = "Cannot read handoffs. Check your connection and that amy strand supports them.";
+      }
+      panel.loading = false;
+      if (panel === this.routesPanel) cx.notify();
     });
   }
 
@@ -684,6 +718,7 @@ export default class Strand extends View {
 
   home(cx) {
     if (this.saving || this.starting) return;
+    if (this.remoteOnly) return this.readServer(cx);
     this.revision++;
     this.loading = false;
     this.graph = null;
@@ -895,7 +930,7 @@ export default class Strand extends View {
 
   showActivity(kind, cx, graph = this.serverView || this.graph) {
     if (this.page === "server") {
-      this.beadPanel = this.canvasPanel = null;
+      this.beadPanel = this.canvasPanel = this.routesPanel = null;
       if (!this.serverView) return this.readServer(cx, graph.id, "", kind);
       this.activityKind = this.activityKind === kind ? null : kind;
       cx.notify();

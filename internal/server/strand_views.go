@@ -44,9 +44,13 @@ func (s *Server) mountStrandViews(raw string) {
 			return
 		}
 	}
+	library, libErr := s.strandLibrary(sources)
+	if libErr != nil {
+		slog.Warn("Invalid Strand library binding. Snapshot reads disabled.")
+	}
 	s.mountStrandHistory(sources)
 	s.mountStrandEdits(sources)
-	s.mountStrandInbox(sources, strandInboxOptions{})
+	s.mountStrandInbox(sources, strandInboxOptions{library: library})
 	s.mountStrandSync(sources)
 	s.mountStrandCanvas(sources)
 	s.mountStrandPairing(sources)
@@ -102,6 +106,29 @@ func (s *Server) mountStrandViews(raw string) {
 			path, ok := sources[project]
 			if !ok {
 				http.NotFound(w, r)
+				return
+			}
+			if libErr != nil {
+				http.Error(w, "Strand library unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if library != nil && library.roots[project] != "" {
+				live, err := library.view(r, project)
+				if err != nil {
+					strandEditError(w, err)
+					return
+				}
+				if s.strandOutputs != nil {
+					for i, n := range live.Nodes {
+						live.Nodes[i].Outputs = s.strandOutputs(r, project, n.ID)
+					}
+				}
+				links.attach(&live.strandView)
+				s.writeJSON(w, struct {
+					strandView
+					ReviewProject string `json:"review_project_id"`
+					Revision      string `json:"revision"`
+				}{live.strandView, live.ProjectID, live.Revision})
 				return
 			}
 			g, err := strand.ReadSnapshot(path)

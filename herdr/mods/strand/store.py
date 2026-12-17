@@ -43,7 +43,19 @@ def atomic(path, data):
     os.replace(tmp.name, path)
 
 
+def remote_sessions():
+    # This optional cutover marker survives a missing CLI or an offline server.
+    # It holds local terminal identities only. It is never a graph writer.
+    return ROOT / "remote-sessions.json"
+
+
+def require_local():
+    if os.path.lexists(remote_sessions()):
+        raise ValueError("This Strand library moved to Amythest. Use amy strand or open the remote project in Herdr.")
+
+
 def bd(*args, lines=None, metadata=None):
+    require_local()
     # Ignore any enclosing Gas Town rig, server routing, git worktree and hooks.
     env = {k: v for k, v in os.environ.items() if not k.startswith(("BEADS_", "BD_", "DOLT_", "GIT_", "GT_"))}
     private = ROOT / "home"
@@ -322,6 +334,7 @@ def library():
     SIGNAL.parent.mkdir(mode=0o700, exist_ok=True)
     with OLD.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        require_local()
         if not (REPO / ".beads/metadata.json").exists():
             if (ROOT / "migration.json").exists():
                 raise ValueError("Strand database missing. Restore the Beads folder first.")

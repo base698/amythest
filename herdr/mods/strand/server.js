@@ -247,3 +247,39 @@ export function liveDrawings(remote, bead, response) {
     return {id, title, rev, editor: remote.base.slice(0, -"/kanban".length) + "/canvas/" + id};
   });
 }
+
+// Handoffs belong to a workgraph. Board cards have none.
+export function strandGraph(data) {
+  const nodes = data?.nodes || [];
+  return !nodes.some(n => n.card) && nodes.some(n => n.type === "epic" && !n.parent);
+}
+
+const gates = { approval: "Approval", complete: "All tasks closed", milestone: "Milestones" };
+
+// Show only fields that match this project, and build each link from the
+// signed-in base. The response can't supply a URL or an action.
+export function handoffRoutes(remote, response) {
+  const bad = () => { throw new Error("Invalid handoffs"); };
+  const string = s => typeof s === "string" ? s : bad();
+  const id = s => string(s) || bad();
+  const list = v => v === null ? [] : Array.isArray(v) ? v : bad();
+  if (!remote || response?.project !== remote.project || typeof response.revision !== "string" ||
+      typeof response.canConfirm !== "boolean" || typeof response.canConfigure !== "boolean") bad();
+  const seen = new Set();
+  const routes = list(response.routes).map(r => {
+    if (!r || seen.has(id(r.id)) || !Object.hasOwn(gates, r.gate) || typeof r.editable !== "boolean") bad();
+    seen.add(r.id);
+    const beads = list(r.beads).map(id), tasks = new Map();
+    for (const t of list(r.tasks)) {
+      if (!t || typeof t.done !== "boolean" || tasks.has(id(t.id))) bad();
+      tasks.set(t.id, {id:t.id, title:string(t.title) || t.id, done:t.done});
+    }
+    return { id:r.id, gate:r.gate, label:gates[r.gate], scope:string(r.scope),
+      source:string(r.sourceTitle) || id(r.source), receiver:string(r.receiverTitle) || id(r.receiver),
+      // A milestone with no matching task is shown as unknown, never as open.
+      milestones: r.gate === "milestone" ? beads.map(b => tasks.get(b) || {id:b, title:b, done:null}) : [],
+      editable: r.editable && response.canConfigure,
+      href: remote.base + "/_strand?view=graph&project=" + enc(remote.project) + "&routes=" + enc(r.id) };
+  });
+  return { routes, canConfirm:response.canConfirm, canConfigure:response.canConfigure };
+}

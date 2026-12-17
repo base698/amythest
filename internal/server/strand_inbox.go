@@ -26,9 +26,11 @@ const (
 
 // Only the host may supply a ceremony or an agent launcher.
 type strandInboxOptions struct {
-	Ceremony inbox.Ceremony
-	Start    inbox.Start
-	passkeys map[string]*strandPasskey
+	Ceremony   inbox.Ceremony
+	Start      inbox.Start
+	passkeys   map[string]*strandPasskey
+	enrollment *strandEnrollment
+	library    *strandLibrary
 }
 
 type strandInboxView struct {
@@ -40,14 +42,42 @@ type strandInboxView struct {
 // private folder in AMYTHEST_STRAND_INBOX for the decision log.
 func (s *Server) mountStrandInbox(views map[string]string, opts strandInboxOptions) {
 	root, raw := os.Getenv("AMYTHEST_STRAND_INBOX"), os.Getenv("AMYTHEST_STRAND_EDITS")
-	if root == "" || s.cfg.AuthMode != "private" || s.kanbanAuth == nil {
+	if root == "" || (raw == "" && opts.library == nil) || s.cfg.AuthMode != "private" || s.kanbanAuth == nil {
 		return
 	}
-	projects := s.strandEditProjects(raw, views)
+	projects := map[string]strandEditProject{}
+	if raw != "" {
+		projects = s.strandEditProjects(raw, views)
+		if projects == nil {
+			return
+		}
+	}
+	// Check one set of credentials per physical project before expanding the
+	// library to its aliases. All roots deliberately share the same grants.
+	if l := opts.library; l != nil {
+		for alias := range l.roots {
+			if _, exists := projects[alias]; exists {
+				return
+			}
+		}
+		if _, exists := projects[""]; exists {
+			return
+		}
+		projects[""] = l.project
+	}
 	dir, ok := s.strandInboxDir(root, views, projects)
 	if !ok {
 		slog.Warn("Strand inbox disabled: check the project configuration and the private log folder")
 		return
+	}
+	if l := opts.library; l != nil {
+		delete(projects, "")
+		for alias := range l.roots {
+			projects[alias] = l.project
+		}
+	}
+	if opts.Ceremony == nil && os.Getenv("AMYTHEST_STRAND_PASSKEYS") == "" {
+		opts.enrollment = s.strandEnrollment(dir, projects)
 	}
 	if raw := os.Getenv("AMYTHEST_STRAND_PASSKEYS"); opts.Ceremony == nil && raw != "" {
 		var err error
@@ -59,6 +89,8 @@ func (s *Server) mountStrandInbox(views map[string]string, opts strandInboxOptio
 	handler := func(w http.ResponseWriter, r *http.Request) { s.serveStrandInbox(w, r, dir, projects, opts) }
 	s.mux.HandleFunc(strandInboxPath, handler)
 	s.mux.HandleFunc(strandInboxConfirm, handler)
+	s.mux.HandleFunc(strandRoutesPath, handler)
+	s.mux.HandleFunc(strandRoutesPath+"/confirm", handler)
 }
 
 // The log holds notes and names. Keep it out of anything served, exported or
@@ -104,7 +136,8 @@ func (s *Server) serveStrandInbox(w http.ResponseWriter, r *http.Request, dir st
 		strandInboxError(w, access.ErrForbidden)
 		return
 	}
-	confirm := r.URL.Path == strandInboxConfirm
+	routes := r.URL.Path == strandRoutesPath || r.URL.Path == strandRoutesPath+"/confirm"
+	confirm := r.URL.Path == strandInboxConfirm || r.URL.Path == strandRoutesPath+"/confirm"
 	write := r.Method == http.MethodPost
 	if !write && (confirm || r.Method != http.MethodGet) {
 		w.Header().Set("Allow", map[bool]string{true: "POST", false: "GET, POST"}[confirm])
@@ -142,6 +175,7 @@ func (s *Server) serveStrandInbox(w http.ResponseWriter, r *http.Request, dir st
 		return
 	}
 	var req inbox.Request
+	var change handoffRequest
 	if write {
 		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || media != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
@@ -149,7 +183,7 @@ func (s *Server) serveStrandInbox(w http.ResponseWriter, r *http.Request, dir st
 			return
 		}
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
-		if err != nil || !decodePair(data, &req) {
+		if err != nil || routes && !decodePair(data, &change) || !routes && !decodePair(data, &req) {
 			strandInboxError(w, inbox.ErrInvalid)
 			return
 		}
@@ -168,8 +202,18 @@ func (s *Server) serveStrandInbox(w http.ResponseWriter, r *http.Request, dir st
 			return base.ForRequest(a, proof)
 		},
 	}
+	if l := opts.library; l != nil {
+		service.Root = l.roots[alias]
+	}
+	if key := opts.enrollment.key(session.User); key != nil {
+		service.Ceremony = key
+	}
 	if key := opts.passkeys[session.User]; key != nil {
 		service.Ceremony = key
+	}
+	if routes {
+		s.serveStrandRoutes(w, r, alias, p, service, base, proof, change, confirm)
+		return
 	}
 	var out any
 	switch {

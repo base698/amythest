@@ -36,6 +36,8 @@ export function StrandInspector({ pairing, node, hierarchy, draft, hidden, sourc
     saveControl.props.bead === node.id ? saveControl.props : undefined
   const canvasCSRF = editable && edits?.current?.canEdit && edits.current.project === source?.project &&
     edits.current.project_id === source.projectId && edits.current.revision ? edits.csrf : undefined
+  // The shared library keeps artifact and Canvas lookups on the view alias.
+  const reviewProject = source?.projectId || edits?.current?.review_project_id
   const saved = edits?.base?.nodes.find(n => n.id === node.id)?.description ?? (draft ? '' : node.description || '')
   const nested = children.get(node.id) || []
   const links = node.dependencies || []
@@ -77,7 +79,7 @@ export function StrandInspector({ pairing, node, hierarchy, draft, hidden, sourc
       {waits.map(({ id, label, title }, i) => <p key={i}>{label}{' '}
         {id ? <button type="button" onClick={() => onSelect(id)}>{title} ›</button> : title}
       </p>)}
-      {waits.some(w => w.kind === 'approval') && !source?.projectId &&
+      {waits.some(w => w.kind === 'approval') && !reviewProject &&
         <p>This snapshot does not include approval decisions. Check the source Strand for the latest review.</p>}
       {node.card && <p>The board records a flag only. Check the original card and its comments for context.</p>}
     </section>}
@@ -91,9 +93,9 @@ export function StrandInspector({ pairing, node, hierarchy, draft, hidden, sourc
       </Activity>
     </div>
     <div role="tabpanel" id="strand-panel-details" aria-labelledby="strand-tab-details" hidden={section !== 'details'}>
-      {source?.projectId && <StrandDecisions key={JSON.stringify([source.project, source.projectId, node.id])}
-        project={source.project} projectId={source.projectId} bead={node.id} refresh={source.revision}
-        revision={edits?.current?.project_id === source.projectId ? edits.current.revision : undefined}
+      {source && reviewProject && <StrandDecisions key={JSON.stringify([source.project, reviewProject, node.id])}
+        project={source.project} projectId={reviewProject} bead={node.id} refresh={source.revision}
+        revision={edits?.current?.revision}
         csrf={edits?.csrf} drafted={!!draft || !!edits?.base} nodes={nodes} onSelect={onSelect} />}
       <ArtifactJump catalog={artifacts} />
       <div className="card-story"><CardProgress card={card} /></div>

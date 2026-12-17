@@ -30,3 +30,20 @@ class ActivityTest(unittest.TestCase):
             for keys in ({"Other": key}, {"Plan": "b" * 32}, {}):
                 self.assertEqual(bridge.bridge(dict(op="activity-links", keys=keys)), [])
             bd.assert_not_called()
+
+    def test_remote_terminal_links_do_not_reopen_retired_store(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(store, "ROOT", Path(folder)), \
+                patch.object(store, "OLD", Path(folder) / "history.json"), patch.object(store, "REPO", Path(folder) / "beads"):
+            key = "c" * 32
+            (store.ROOT / "server-links.json").write_text(json.dumps({key: {"Plan": "one"}}))
+            member = dict(bead="task", id="session", provider="Claude", terminalKey="hc:t1:42", title="Example")
+            root = dict(id="root", epic="one", space="lab", name="Example", members=[member])
+            store.remote_sessions().write_text(json.dumps([root]))
+            with self.assertRaisesRegex(ValueError, "amy strand"):
+                with store.library():
+                    self.fail("local writer opened")
+            data = bridge.bridge(dict(op="session-links", key=key, refs=[dict(project="Plan", bead="task")]))
+            self.assertEqual(data[0]["id"], "session")
+            self.assertEqual(bridge.bridge(dict(op="activity-links", keys={"Plan": key}))[0][1][0]["bead"], "task")
+            self.assertEqual(bridge.bridge(dict(op="agent-tree"))[0]["key"], "hc:t1:42")
+            self.assertFalse(store.REPO.exists())

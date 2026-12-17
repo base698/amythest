@@ -22,7 +22,8 @@ const defaultEndpoint = "http://127.0.0.1:8639"
 
 // StrandConfig selects a viewer, independently of the local Beads runner.
 type StrandConfig struct {
-	Viewer string `yaml:"viewer"`
+	Viewer     string `yaml:"viewer"`
+	RemoteOnly bool   `yaml:"remote_only"`
 }
 
 type Config struct {

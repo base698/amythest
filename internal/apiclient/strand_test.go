@@ -3,6 +3,7 @@ package apiclient
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestStrandViewerOptIn(t *testing.T) {
@@ -253,5 +255,44 @@ func TestReadStrandCanvases(t *testing.T) {
 		if _, err := ReadStrandCanvases(t.Context(), cfg, project, "item"); err == nil {
 			t.Fatal(project)
 		}
+	}
+}
+
+func TestRemoteOnlyStrand(t *testing.T) {
+	ctx := context.Background()
+	cfg := Config{Strand: StrandConfig{RemoteOnly: true}}
+	if _, err := ReadStrand(ctx, cfg, "", ""); err == nil {
+		t.Fatal("fell back to local")
+	}
+	t.Setenv("KANBAN_USERNAME", "owner")
+	t.Setenv("KANBAN_PASSWORD", "fixture")
+	cfg.SessionFile = filepath.Join(t.TempDir(), "session")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/kanban/api/login":
+			http.SetCookie(w, &http.Cookie{Name: "amythest_kanban_session", Value: "fixture", Path: "/"})
+			io.WriteString(w, `{"user":"owner","csrf":"example"}`)
+		case "/kanban/api/session":
+			io.WriteString(w, `{"user":"owner"}`)
+		case "/kanban/api/strand":
+			io.WriteString(w, `["A & B"]`)
+		case "/kanban/api/strand/routes":
+			if r.Method != "GET" || r.URL.Query().Get("project") != "A & B" {
+				t.Error("wrong project or method")
+			}
+			io.WriteString(w, `{"project":"A & B","routes":[],"revision":"1","other":"private"}`)
+		default:
+			t.Error("unexpected route")
+		}
+	}))
+	defer server.Close()
+	cfg.Endpoint = server.URL
+	cfg.Strand.Viewer = "amythest"
+	cfg.Timeout = 3 * time.Second
+	if v, err := ReadStrand(ctx, cfg, "", ""); err != nil || !v.RemoteOnly {
+		t.Fatal(v, err)
+	}
+	if v, err := ReadStrandRoutes(ctx, cfg, "A & B"); err != nil || v.Project != "A & B" {
+		t.Fatal(v, err)
 	}
 }

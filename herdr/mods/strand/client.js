@@ -7,7 +7,7 @@ const workspaceErrors = new Set([
 ]);
 
 export async function readAmy(exec, home, request) {
-  const { op, project, bead, canvases, space } = request;
+  const { op, project, bead, canvases, routes, space } = request;
   const picker = op === "workspace";
   const failure = picker ? "Cannot read the workspace picker. Check amy workspace strand and your connection."
     : "Cannot load Strand. Check amy strand and your connection.";
@@ -22,6 +22,9 @@ export async function readAmy(exec, home, request) {
     if (canvases) {
       if (!project || !bead) throw new Error(failure);
       args.push("-bead", bead, "-canvases");
+    } else if (routes) {
+      if (!project) throw new Error(failure);
+      args.push("-routes");
     }
   } else throw new Error(failure);
 
@@ -34,7 +37,8 @@ export async function readAmy(exec, home, request) {
     try {
       result = await exec("amy", args, {timeout:16000});
     } catch {
-      if (!picker && !project) return {viewer:"local"};
+      // Not an answer from amy, so it can't turn off a saved remoteOnly.
+      if (!picker && !project) return {viewer:"local", missing:true};
       throw new Error(failure);
     }
   }
