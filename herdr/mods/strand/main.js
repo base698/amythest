@@ -6,7 +6,7 @@ import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
 import { readAmy } from "./client.js";
 import { palette } from "./draw.js";
-import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, handoffRoutes, strandGraph, countCache, sameSource, limiter, linkedProject } from "./server.js";
+import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, handoffRoutes, strandGraph, countCache, sameSource, limiter } from "./server.js";
 import { render } from "./panels.js";
 import { pairingPlace, pairingURL, samePairing } from "./workspace.js";
 import { readPosition, writePosition, restoredProject, readRemoteOnly, saveRemoteOnly } from "./position.js";
@@ -100,7 +100,7 @@ export default class Strand extends View {
         else if (command === "server" && this.page === "home" && this.serverEnabled) this.readServer(cx);
         else if (command.startsWith("project-") && this.page === "server") {
           const project = this.remote?.projects?.[Number(command.slice(8))];
-          if (project) this.openProject(cx, project);
+          if (project) this.readServer(cx, project);
         } else if (command.startsWith("child-") && this.page === "server") {
           const n = this.serverView?.nodes.find(n => n.id === command.slice(6));
           if (n?.child) this.choose(n, cx);
@@ -197,11 +197,7 @@ export default class Strand extends View {
     this.load(cx, id, target);
   }
 
-  openProject(cx, name) {
-    this.readServer(cx, name, "", null, null, this.remote);
-  }
-
-  readServer(cx, project = "", scope = "", kind = null, resume = null, catalog = null) {
+  readServer(cx, project = "", scope = "", kind = null, resume = null) {
     this.pendingView = null;
     this.returnToServer = this.beadPanel = null;
     if (project !== this.remote?.project) this.showDone = false;
@@ -215,7 +211,7 @@ export default class Strand extends View {
     this.pageTo("server", cx);
     cx.spawn(async cx => {
       try {
-        let data = await this.call({ op: "viewer", project });
+        const data = await this.call({ op: "viewer", project });
         if (id !== this.loadId) return;
         this.serverEnabled = data.viewer === "amythest";
         if (!project || data.remoteOnly === true) this.remoteOnly = saveRemoteOnly(localStorage, data);
@@ -229,21 +225,6 @@ export default class Strand extends View {
           if (last) return this.readServer(cx, last, resume.scope, resume.activity, resume);
         } else if (resume && data.keys?.[project] !== resume.key) {
           return this.readServer(cx);
-        }
-        // Enter the linked Strand on a fresh project click only. Counts,
-        // explicit card actions, refresh and restored views stay exact.
-        if (catalog && project && sameSource(catalog, project, data)) {
-          const target = linkedProject(data);
-          if (target && catalog.projects?.includes(target)) {
-            const graph = await this.call({ op:"viewer", project:target }).catch(() => null);
-            if (id !== this.loadId) return;
-            if (graph?.viewer === "amythest" && graph.project === target && sameSource(catalog, target, graph) &&
-                graph.nodes?.some(n => n.type === "epic" && !n.parent) &&
-                graph.nodes.some(n => n.related?.some(r => r.project === project))) {
-              data = graph;
-              project = target;
-            }
-          }
         }
         this.remote = data;
         if (project) {
@@ -398,7 +379,6 @@ export default class Strand extends View {
       }
       if (data.project !== name) throw new Error();
       state = serverActivity(data);
-      state.linked = linkedProject(data);
       key = data.keys?.[name];
       if (key && key === list.keys?.[name]) state.key = key;
     } catch {

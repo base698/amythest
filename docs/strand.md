@@ -8,9 +8,10 @@ See the [command guide](strand-commands.md) to choose between `amy`,
 
 ## Boards and their Strands
 
-Open a project in Herdr to enter its linked Strand when there is a single
-reciprocal link to a visible graph. Use the **cards** button to return to
-its board. Board progress chips still open the matching subset of cards.
+Each row in Herdr opens the project named on that row. Its progress chips
+open the matching tasks in the same project. When a board links to one
+Strand, use **Open** followed by the Strand name to view its graph.
+Use the **cards** button in the graph to return to the linked board.
 In the browser, choose **Graph** or the named **Open** button on the board.
 The graph source menu switches between the Strand and the board cards.
 Choose **Controller** to inspect the owning bead. The controller must

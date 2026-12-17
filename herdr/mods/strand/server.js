@@ -148,9 +148,8 @@ function outputURL(data, id, file) {
     "&project=" + enc(data.project) + "&bead=" + enc(id) + "&path=" + enc(file.path);
 }
 
-// Only an unambiguous cross-project link can offer a shortcut. A reverse
-// link offers a way back to the board, never another automatic redirect.
-export function linkedProject(data, cards = true) {
+// Offer explicit shortcuts inside a project only when the target is unambiguous.
+function linkedProject(data, cards = true) {
   const linked = new Set(data.nodes.filter(n => !!n.card === cards).flatMap(n => (n.related || []).map(r => r.project))
     .filter(p => p && p !== data.project));
   return linked.size === 1 ? [...linked][0] : "";

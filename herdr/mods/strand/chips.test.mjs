@@ -98,11 +98,14 @@ function view() {
   const chip = (name, kind) => all(ui.render(cx)).find(el => el.id_ === "status-" + name + "-" + kind);
   return { ui, cx, chip, screen: () => words(ui.render(cx)) };
 }
-async function loaded() {
+async function loaded(overrides = {}) {
   server.store = new Map();
   const v = view();
   await reply(find(""), list());
-  while (server.calls.length) await reply(server.calls[0], project(server.calls[0].project));
+  while (server.calls.length) {
+    const call = server.calls[0];
+    await reply(call, overrides[call.project] || project(call.project));
+  }
   return v;
 }
 
@@ -429,15 +432,21 @@ test("a missing picker leaves the rest of Strand usable and late replies are ign
   assert.equal(ui.workspacePanel, null);
 });
 
-test("a fresh board click follows its one reciprocal Strand and the controller opens its bead", async () => {
-  const {ui, cx, screen} = await loaded();
+test("project rows open their own data and only explicit shortcuts cross between board and graph", async () => {
   const board = project("Beta");
   Object.assign(board.nodes[0], {card:{id:"card"}, related:[{project:"Alpha",bead:"other"}]});
   const graph = structuredClone(nested);
   graph.nodes[0].controller_bead = graph.nodes[1].controller_bead = "other";
   graph.nodes.at(-1).related = [{project:"Beta",bead:"w"}];
+  const {ui, cx, screen, chip} = await loaded({Alpha:graph, Beta:board});
+  assert.doesNotMatch(screen(), /Beta\s*›\s*Alpha/);
+  assert.match(words(chip("Beta","done")), /1\/2/);
   await tap(ui,cx,"project-1");
   await reply(find("Beta"),board);
+  assert.deepEqual(pending(), []);
+  assert.equal(ui.remote.project,"Beta");
+  assert.equal(ui.serverView.linked,"Alpha");
+  await tap(ui,cx,"linked");
   await reply(find("Alpha"),graph);
   assert.equal(ui.remote.project,"Alpha");
   assert.match(screen(),/Controller · Outside/);
@@ -449,18 +458,26 @@ test("a fresh board click follows its one reciprocal Strand and the controller o
   await reply(find("Beta"),board);
   assert.equal(ui.remote.project,"Beta");
   assert.equal(server.calls.length,0);
+  await tap(ui,cx,"server-back");
+  await reply(find(""),list("a", ["Alpha","Beta"]));
+  await reply(find("Beta"),board);
+  await reply(find("Alpha"),graph);
+  await tap(ui,cx,"project-0");
+  await reply(find("Alpha"),graph);
+  assert.equal(ui.remote.project,"Alpha");
+  assert.deepEqual(pending(), []);
 });
 
-test("unavailable linked graph falls back to board cards and multiple links never pick a winner", async () => {
+test("opening a board never fetches a missing graph and multiple links never pick a winner", async () => {
   const {ui,cx} = await loaded();
   const board = project("Beta");
   Object.assign(board.nodes[0], {card:{id:"card"}, related:[{project:"Alpha",bead:"other"}]});
   await tap(ui,cx,"project-1");
   await reply(find("Beta"),board);
-  await reply(find("Alpha"));
   assert.equal(ui.remote.project,"Beta");
+  assert.deepEqual(pending(), []);
   board.nodes[0].related.push({project:"Gamma",bead:"other"});
-  ui.openProject(cx,"Beta");
+  ui.readServer(cx,"Beta");
   await reply(find("Beta"),board);
   assert.equal(ui.serverView.linked,"");
   assert.equal(server.calls.length,0);

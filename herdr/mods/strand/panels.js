@@ -762,10 +762,10 @@ function serverPanel(ui, c) {
       .child(text(number(projects.length, "project") + (ui.reading && projects.length ? "   ·   Updating counts…" : "")).text_color(c.muted))
       .children(projects.map((name, i) => row().id("project-" + i).h(ui.width < 690 ? 88 : 62).px(18).gap(14).rounded(9)
         .bg(c.raised).border_1().border_color(c.border).hover(d => d.border_color(c.blue)).cursor_pointer()
-        .on_click((_, cx) => ui.openProject(cx, name))
+        .on_click((_, cx) => ui.readServer(cx, name))
         .child(icon("graph", c.blue, 20))
         .child((ui.width < 690 ? v_flex() : h_flex().items_center()).flex_1().min_w(0).gap(8)
-          .child(text(name + (ui.summaries.get(name)?.linked ? "  ›  " + ui.summaries.get(name).linked : "")).when(ui.width >= 690, d => d.flex_1()).font_semibold().text_size(15))
+          .child(text(name).when(ui.width >= 690, d => d.flex_1()).font_semibold().text_size(15))
           .child(ui.summaries.get(name) ? counts(ui, c, ui.serverCounts(ui.summaries.get(name)), {id:name}) :
             text(ui.summaries.has(name) ? "Counts unavailable" : "Loading…").text_color(c.muted)))
         .child(icon("chevron-right", c.muted)))));
