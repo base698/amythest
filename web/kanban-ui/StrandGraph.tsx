@@ -6,8 +6,8 @@ import { graphColumns, graphScale, gestureZoom, zoomScroll } from './strandZoom.
 
 const statuses = { ready: 'Ready', in_progress: 'In progress', done: 'Done', verify: 'Verify', triage: 'Triage', backlog: 'Backlog' }
 
-export function StrandGraph({ project, zoom, onZoomChange, scope, beads, selection, drafts, onSelect, tree, onDrill }: {
-  project: string; zoom: number; scope: string; beads: Bead[]; selection: string; drafts: Drafts; onSelect: (id: string) => void
+export function StrandGraph({ project, zoom, fitRequest, onZoomChange, scope, beads, selection, drafts, onSelect, tree, onDrill }: {
+  project: string; zoom: number; fitRequest: number; scope: string; beads: Bead[]; selection: string; drafts: Drafts; onSelect: (id: string) => void
   tree: Hierarchy; onDrill: (id: string) => void; onZoomChange?: (zoom: number) => void
 }) {
   const stage = useRef<HTMLDivElement>(null)
@@ -19,9 +19,13 @@ export function StrandGraph({ project, zoom, onZoomChange, scope, beads, selecti
   const [size, resize] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
     const viewport = stage.current!.parentElement!
+    let width = viewport.clientWidth, height = viewport.clientHeight
     const measure = () => {
-      const rect = viewport.getBoundingClientRect()
-      resize({ width: rect.width, height: rect.height })
+      // Keep the same pan relative to the stage padding when the inspector opens.
+      viewport.scrollBy((viewport.clientWidth - width) / 2, (viewport.clientHeight - height) / 2)
+      width = viewport.clientWidth
+      height = viewport.clientHeight
+      resize({ width, height })
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -34,12 +38,13 @@ export function StrandGraph({ project, zoom, onZoomChange, scope, beads, selecti
   latest.current = { zoom, scale, onZoomChange, viewport: size, bounds: graph }
   useLayoutEffect(() => {
     // Presets and Fit re-center the plot; only gesture changes retain a pan.
+    const viewport = stage.current!.parentElement!
     if (zoom !== gestureValue.current) {
+      viewport.scrollTo(viewport.clientWidth / 2, viewport.clientHeight / 2)
       pan.current = { x: 0, y: 0 }
       if (plot.current) plot.current.style.translate = ''
       gestureValue.current = undefined
     } else if (pendingAnchor.current && plot.current) {
-      const viewport = stage.current!.parentElement!
       if (pendingScroll.current) viewport.scrollTo(pendingScroll.current.x, pendingScroll.current.y)
       // After React commits the new scale, compensate actual (possibly
       // clamped) scrolling with visual pan. Running before paint avoids drift.
@@ -54,7 +59,62 @@ export function StrandGraph({ project, zoom, onZoomChange, scope, beads, selecti
     }
     pendingScroll.current = undefined
     pendingAnchor.current = undefined
-  }, [zoom, scale])
+  }, [zoom, fitRequest])
+  useEffect(() => {
+    const el = stage.current!
+    const viewport = el.parentElement!
+    let drag: { id: number; x: number; y: number; left: number; top: number } | undefined
+    let moved = false
+    const stop = () => {
+      drag = undefined
+      delete el.dataset.panning
+    }
+    const down = (event: PointerEvent) => {
+      if (!event.isPrimary) {
+        // A second finger hands control to pinch zoom.
+        stop()
+        moved = true
+        return
+      }
+      moved = false
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop }
+      // Capture on the original target so a tap still reaches its card or link.
+      const target = event.target as Element
+      target.setPointerCapture(event.pointerId)
+    }
+    const move = (event: PointerEvent) => {
+      if (!drag || drag.id !== event.pointerId) return
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y
+      if (!moved && Math.hypot(dx, dy) < 5) return
+      if (!moved) el.dataset.panning = 'true'
+      moved = true
+      viewport.scrollTo(drag.left - dx, drag.top - dy)
+    }
+    const end = (event: PointerEvent) => {
+      if (drag?.id === event.pointerId) stop()
+    }
+    const click = (event: MouseEvent) => {
+      if (!moved || !event.detail) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const preventDrag = (event: DragEvent) => { if (drag) event.preventDefault() }
+    el.addEventListener('pointerdown', down)
+    el.addEventListener('pointermove', move)
+    el.addEventListener('lostpointercapture', end)
+    el.addEventListener('dragstart', preventDrag)
+    el.addEventListener('click', click, true)
+    window.addEventListener('blur', stop)
+    return () => {
+      el.removeEventListener('pointerdown', down)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('lostpointercapture', end)
+      el.removeEventListener('dragstart', preventDrag)
+      el.removeEventListener('click', click, true)
+      window.removeEventListener('blur', stop)
+    }
+  }, [])
   useEffect(() => {
     const el = stage.current!
     const viewport = el.parentElement!
@@ -71,8 +131,8 @@ export function StrandGraph({ project, zoom, onZoomChange, scope, beads, selecti
       if (renderedScale) pendingAnchor.current = { x, y, contentX: (x - plotRect.left) / renderedScale,
         contentY: (y - plotRect.top) / renderedScale }
       const offset = (value: number) => ({
-        x: Math.max(0, (current.viewport.width - current.bounds.right * value) / 2),
-        y: Math.max(0, (current.viewport.height - current.bounds.bottom * value) / 2),
+        x: current.viewport.width / 2 + Math.max(0, (current.viewport.width - current.bounds.right * value) / 2),
+        y: current.viewport.height / 2 + Math.max(0, (current.viewport.height - current.bounds.bottom * value) / 2),
       })
       pendingScroll.current = zoomScroll(pendingScroll.current || { x: viewport.scrollLeft, y: viewport.scrollTop },
         pointer, current.scale, next / 100, offset(current.scale), offset(next / 100))

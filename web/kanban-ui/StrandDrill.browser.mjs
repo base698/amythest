@@ -114,9 +114,52 @@ try {
       await act(button('Graph'))
       await expect({ ...root, zoom: '0', linked: false })
       await capture('root')
+      // Drag both empty space and a clickable group. At Fit the graph has
+      // no natural overflow, and releasing over a card must not open it.
+      const plot = page.locator('.strand-plot')
+      const origin = await plot.boundingBox()
+      const drag = async (x, y, dx, dy) => {
+        const before = await plot.boundingBox()
+        if (touch) {
+          const session = await page.context().newCDPSession(page)
+          const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
+          await send('touchStart', [{ x, y }])
+          await send('touchMove', [{ x: x + dx, y: y + dy }])
+          await send('touchEnd', [])
+          await session.detach()
+        } else {
+          await page.mouse.move(x, y)
+          await page.mouse.down()
+          await page.mouse.move(x + dx, y + dy, { steps: 4 })
+          await page.mouse.up()
+        }
+        const after = await plot.boundingBox()
+        assert.ok(Math.abs(after.x - before.x - dx) < 2 && Math.abs(after.y - before.y - dy) < 2,
+          `pan drifted: ${JSON.stringify({ before, after, dx, dy })}`)
+        assert.equal(await page.locator('.strand-stage[data-panning]').count(), 0)
+      }
+      const area = await page.locator('.graph-viewport').boundingBox()
+      await drag(area.x + 8, area.y + 8, 54, 35)
+      await act(button('Fit graph'))
+      assert.deepEqual(await plot.boundingBox(), origin)
+      const groupBox = await node('wg-build').boundingBox()
+      await drag(groupBox.x + groupBox.width / 2, groupBox.y + groupBox.height / 2, -45, -30)
+      await expect({ ...root, zoom: '0', linked: false })
+      if (!touch) {
+        // An unmodified two-axis scroll should use the same viewport.
+        const before = await plot.boundingBox()
+        await page.mouse.wheel(32, 24)
+        await page.waitForFunction(({ x, y }) => {
+          const r = document.querySelector('.strand-plot').getBoundingClientRect()
+          return Math.abs(r.x - x + 32) < 2 && Math.abs(r.y - y + 24) < 2
+        }, before)
+      }
+      await act(button('Fit graph'))
+      assert.deepEqual(await plot.boundingBox(), origin)
       // Zooming a small, centered plot at an off-center card should keep the
       // same card point under the gesture, even with no scrollable overflow.
       await zoom.selectOption('50')
+      await drag(area.x + 8, area.y + 8, 64, 30)
       const centerBefore = await node('wg-plan').evaluate(el => {
         const r = el.getBoundingClientRect()
         return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
@@ -168,8 +211,9 @@ try {
       await zoom.selectOption('0')
       assert.equal(await page.locator('.strand-plot').evaluate(el => el.style.translate), '', 'Fit retained gesture pan')
       // A large project must truly fit, and scale changes must not reflow it.
-      nodes = fixture().concat(Array.from({ length: 90 }, (_, i) => task('extra-' + i, 'Extra ' + i, 'wg-root',
+      const large = fixture().concat(Array.from({ length: 90 }, (_, i) => task('extra-' + i, 'Extra ' + i, 'wg-root',
         i === 1 ? { dependencies: [blocks('extra-0')] } : {})))
+      nodes = large
       await act(button('Refresh'))
       await node('extra-89').waitFor()
       const state = () => page.evaluate(() => {
@@ -188,6 +232,7 @@ try {
       assert.equal(half.scale, .5)
       assert.equal(threeQuarters.scale, .75)
       assert.equal(await viewport.evaluate((el, old) => el === old, initialViewport), true, 'zoom remounted viewport')
+      await drag(area.x + 170, area.y + 140, -86, -105)
       const wheel = await page.locator('.strand-stage').evaluate(el => {
         const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -35 })
         el.dispatchEvent(event)
@@ -333,6 +378,17 @@ try {
       assert.equal(await page.locator('.strand-node').count(), 0)
       await act(page.getByRole('link', { name: 'Show all roots' }))
       await expect({ ids: ['wg-plan', 'wg-check'], crumbs: ['Release'], count: '0/2', zoom: '0' })
+
+      // A direct link must not pan to the last bead before Fit has measured it.
+      nodes = large
+      const deep = new URL(page.url())
+      deep.searchParams.set('source', work)
+      deep.searchParams.set('bead', 'extra-89')
+      await page.goto(deep.toString())
+      await node('extra-89').waitFor()
+      const initial = await plot.boundingBox()
+      await act(button('Fit graph'))
+      assert.deepEqual(await plot.boundingBox(), initial)
       assert.deepEqual(errors, [])
       console.log('Strand nested navigation passed with ' + (touch ? 'touch' : 'mouse'))
     } catch (error) {

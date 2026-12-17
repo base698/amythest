@@ -209,6 +209,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
   const [filter, setQuery] = useState(filters.get(project) || '')
   const [reveal, setReveal] = useState(0)
   const [zoom, setZoom] = useState(0)
+  const [fitRequest, setFitRequest] = useState(0)
   const [outputsOpen, setOutputsOpen] = useState(false)
   // front puts the handoffs above a selected bead's details.
   const [handoffs, setHandoffs] = useState<{ id?: string; front: boolean } | undefined>(() => {
@@ -358,8 +359,16 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
         <select aria-label="Graph zoom" value={zoom} onChange={e => setZoom(Number(e.target.value))}>
           <option value={0}>Fit</option>
           {[25, 50, 75, 100, 125, 150, 200].map(value => <option key={value} value={value}>{value}%</option>)}
-          {zoom !== 0 && ![25, 50, 75, 100, 125, 150, 200].includes(zoom) && <option value={zoom}>{zoom}%</option>}
+          {zoom !== 0 && ![25, 50, 75, 100, 125, 150, 200].includes(zoom) &&
+            <option value={zoom}>{zoom < 1 ? '<1' : Math.round(zoom)}%</option>}
         </select>
+        <button type="button" className="strand-count strand-fit" aria-label="Fit graph" title="Fit and center graph"
+          onClick={() => { setZoom(0); setFitRequest(value => value + 1) }}>
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 7V3h4m6 0h4v4m0 6v4h-4M7 17H3v-4" />
+            <circle cx="10" cy="10" r="2.5" />
+          </svg>
+        </button>
       </div>}
     </div>}
     {error && <p role="alert" className="form-error">{error}{snapshot && ' Showing the last read.'}</p>}
@@ -376,7 +385,8 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
           selected?.column === 'done' ? bead : selected?.card?.id || '', select)
           : scope && !scoped ? <p>This subgraph is unavailable. {crumb('', 'Show all roots')}</p>
           : !scene.beads.length ? <p>{hideDone && done ? 'All cards are done.' : filter ? <>No matching beads. <button className="quiet" type="button" onClick={() => query('')}>Clear filter</button></> : 'No beads in this project.'}</p>
-          : view === 'graph' ? <StrandGraph project={project} zoom={zoom} onZoomChange={setZoom} scope={scope} beads={scene.beads} selection={bead} tree={hierarchy} onDrill={drill} onSelect={select} drafts={drafts} />
+          : view === 'graph' ? <StrandGraph project={project} zoom={zoom} fitRequest={fitRequest} onZoomChange={setZoom}
+              scope={scope} beads={scene.beads} selection={bead} tree={hierarchy} onDrill={drill} onSelect={select} drafts={drafts} />
           : <BoardView cards={list.map(asCard)} readOnly onOpen={card => select(card.id)}
               onMove={noop} onFocus={noop} onBlockedChange={noop}
               strand={{
@@ -445,10 +455,20 @@ function Viewport({ places, name, bead, view, reveal, children }: {
     if (saved?.bead === bead && previousReveal.current === reveal) {
       el.scrollTo(saved.x, saved.y)
     } else if (bead) {
-      el.querySelector('[data-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      // A newly mounted graph measures its viewport in a layout effect.
+      // Locate the bead after Fit has applied, before the first paint.
+      queueMicrotask(() => {
+        const selected = el.querySelector('[data-selected="true"]')
+        if (!selected?.isConnected) return
+        if (view === 'graph') {
+          const card = selected.getBoundingClientRect(), area = el.getBoundingClientRect()
+          if (card.left >= area.left && card.right <= area.right && card.top >= area.top && card.bottom <= area.bottom) return
+        }
+        selected.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      })
     }
     previousReveal.current = reveal
     return () => { places.set(name, { x: el.scrollLeft, y: el.scrollTop, bead }) }
-  }, [places, name, bead, reveal])
+  }, [places, name, bead, reveal, view])
   return <div className={'strand-viewport ' + view + '-viewport'} ref={element} tabIndex={0}>{children}</div>
 }

@@ -85,11 +85,17 @@
 .strand-drill span { font-size:18px; }
 .strand-drill:hover { color:var(--text); }
 .graph-viewport {
+  container-type:size; overflow-anchor:none;
   --wire:#e6aa78; --handoff:#91baff; --other:#90a4c1;
   background-color:#131c2c; background-image:radial-gradient(#354765 1px, transparent 1px);
   background-size:24px 24px; background-attachment:local; color:#dbe5f7;
 }
-.strand-stage { min-height:100%; min-width:100%; width:max-content; display:grid; place-items:center; touch-action:pan-x pan-y; }
+.strand-stage {
+  /* Leave half a viewport of room to pan on each side, even at Fit. */
+  box-sizing:content-box; padding:50cqh 50cqw; min-height:100%; min-width:100%; width:max-content;
+  display:grid; place-items:center; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
+}
+.strand-stage[data-panning], .strand-stage[data-panning] * { cursor:grabbing; }
 .strand-plot { position:relative; }
 .strand-plot svg { position:absolute; inset:0; }
 .strand-wire { stroke:var(--wire); stroke-width:2; fill:none; stroke-linejoin:round; }
@@ -104,6 +110,7 @@
   font:inherit; font-weight:550; padding:6px 10px; border-radius:7px; cursor:pointer;
 }
 .strand-count[aria-pressed=true], .strand-count:hover { color:var(--accent-text); border-color:var(--accent-2); }
+.strand-fit { display:grid; place-items:center; padding:7px; }
 .strand-controller { max-width:min(100%, 36ch); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .strand-point { position:absolute; }
 .strand-node {
@@ -157,7 +164,7 @@
 .strand-locate:hover code { color:var(--accent-text); }
 .strand-locate code { text-align:left; overflow-wrap:anywhere; min-width:0; }
 .strand-locate svg { flex:none; }
-.strand-legend select { font-size:12px; padding:5px; }
+.strand-legend select { width:80px; font-size:12px; padding:5px; }
 .strand-viewport .card-footer .strand-parent { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .strand-workspace button, .strand-workspace a { transition:none; }
 .strand-inspector .icon-button { display:grid; margin-left:auto; place-items:center; height:32px; width:32px; }
