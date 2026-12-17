@@ -1,9 +1,10 @@
 import { View } from "gpui-kit";
 import { InputState, ScrollHandle } from "gpui-base";
-import { agents, appHome, checking, closeOverlay, exec, focused, hc, nextCommand, panes, props,
+import { agents, appHome, checking, closeOverlay, exec, focused, hc, home, nextCommand, panes, props,
   run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
 import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands, liveSessions, sessionPanes, locateSession, linkedSessions, member, openAction, PR, project,
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
+import { readAmy } from "./client.js";
 import { palette } from "./draw.js";
 import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, countCache, sameSource, limiter, linkedProject } from "./server.js";
 import { render } from "./panels.js";
@@ -148,6 +149,9 @@ export default class Strand extends View {
   }
 
   async call(data) {
+    if (data.op === "viewer" || data.op === "workspace") return readAmy(exec, home(), data);
+    // Existing local graphs, terminal matches and the queue still use the
+    // compatibility bridge. It remains the only writer for those graphs.
     let request = JSON.stringify(data);
     if (request.length > 32000) {
       const file = "request-" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".json";

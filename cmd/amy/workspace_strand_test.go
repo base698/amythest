@@ -337,6 +337,17 @@ func TestWorkspaceStrandMatchesPicker(t *testing.T) {
 	if strings.Contains(text, "private") {
 		t.Fatal("printed a private draft without -json")
 	}
+	list := f.text("-panel")
+	wantText(t, list, `"last":{"machine":"desk","id":"studio"}`)
+	if strings.Contains(list, "private") || strings.Contains(list, "pairing") || strings.Contains(list, "Precedence") {
+		t.Fatal("workspace list disclosed the selection")
+	}
+	panel := f.text("-panel", "-machine", "desk", "-space", "studio")
+	wantText(t, panel, `"state":"selected"`, `"project":"view-alpha"`, `"bead":{"id":"wg-2","title":"Precedence"}`, `"draft":true`)
+	if strings.Contains(panel, "private") || strings.Contains(panel, "view-beta") {
+		t.Fatal("panel disclosed private text or another graph")
+	}
+	wantText(t, f.text("-panel", "-machine", "lab", "-space", "studio"), `"state":"none"`)
 	// The same space ID on another machine is a different workspace.
 	if other := f.same(onLab, "-machine", "lab", "-space", "studio"); other.Current != nil || other.Graphs[0].Paired {
 		t.Fatal(other)
@@ -364,6 +375,7 @@ func TestWorkspaceStrandMatchesPicker(t *testing.T) {
 		t.Fatal(v)
 	}
 	wantText(t, f.text(), "wg-2 is no longer in this graph", "saved bead moved")
+	wantText(t, f.text("-panel", "-machine", "desk", "-space", "studio"), `"state":"moved"`, `"draft":false`)
 }
 
 func TestWorkspaceStrandOnlyReads(t *testing.T) {
@@ -435,6 +447,7 @@ func TestWorkspaceStrandOnlyReads(t *testing.T) {
 func TestWorkspaceStrandArguments(t *testing.T) {
 	f := newPickerFixture(t)
 	for _, args := range [][]string{
+		{"-panel", "-json"}, {"-panel", "-all"},
 		{"-machine", "desk"}, {"-space", "studio"}, {"-machine", " desk", "-space", "studio"}, {"studio"}, {"-workspace", "studio"},
 		{"select"}, {"-config", filepath.Join(t.TempDir(), "missing.yaml")},
 	} {

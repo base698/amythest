@@ -72,6 +72,7 @@ func TestWorkspaceStrandResponse(t *testing.T) {
 		"unpaired selection":  {`"paired":true`, `"paired":false`},
 		"missing graph":       {`"available":true`, `"available":false`},
 		"draft on moved bead": {`"stale":false`, `"stale":true`},
+		"repeated child":      {`"beads":[`, `"beads":[{"ref":{"project_id":"demo","bead":"wg-2"},"title":"Duplicate"},`},
 		"bead not in graph":   {`"beads":[{"ref":{"project_id":"demo","bead":"wg-2"}`, `"beads":[{"ref":{"project_id":"demo","bead":"wg-3"}`},
 		"cross-project bead":  {`"bead":{"project_id":"demo"`, `"bead":{"project_id":"other"`},
 		"unknown space":       {`"view":{"revision":"r1","space":{"machine":"desk"`, `"view":{"revision":"r1","space":{"machine":"other"`},

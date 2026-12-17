@@ -161,10 +161,12 @@ func (p WorkspaceStrand) valid(aliases []string, want *routing.Space) bool {
 	if !row.Paired || v.Current.Bead.Project != v.Current.Graph.Project || v.Current.Bead.Bead == "" {
 		return false
 	}
+	seen := map[strand.BeadRef]bool{}
 	for _, b := range v.Current.Beads {
-		if b.Ref.Project != v.Current.Graph.Project {
+		if b.Ref.Project != v.Current.Graph.Project || b.Ref.Bead == "" || seen[b.Ref] {
 			return false
 		}
+		seen[b.Ref] = true
 	}
 	if row.Stale {
 		return v.Current.Draft == "" && len(v.Current.Beads) == 0

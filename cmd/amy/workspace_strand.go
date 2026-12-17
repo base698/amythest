@@ -26,6 +26,7 @@ const workspaceStrandUsage = `amy workspace strand — show the Strand selected 
   amy workspace strand -machine ID -space ID     an exact workspace
   -all     also list every graph you can pair
   -json    the picker's own data, including your private draft
+  -panel   Herdr display JSON, without draft contents
   -config PATH, -endpoint URL
 
 Read-only. Pair, pin, switch and unpair in Workspace on the Strand web page.
@@ -40,6 +41,7 @@ func runWorkspaceStrand(args []string, out io.Writer) error {
 	space := fs.String("space", "", "")
 	all := fs.Bool("all", false, "")
 	asJSON := fs.Bool("json", false, "")
+	panel := fs.Bool("panel", false, "")
 	config := fs.String("config", "", "")
 	endpoint := fs.String("endpoint", "", "")
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
@@ -48,7 +50,7 @@ func runWorkspaceStrand(args []string, out io.Writer) error {
 	} else if err != nil {
 		return fmt.Errorf("%w\n\n%s", err, workspaceStrandUsage)
 	}
-	if fs.NArg() != 0 {
+	if fs.NArg() != 0 || *panel && (*asJSON || *all) {
 		return errors.New(workspaceStrandUsage)
 	}
 	// The same space ID can exist on two machines, so never guess one.
@@ -69,11 +71,75 @@ func runWorkspaceStrand(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if *panel {
+		return writeWorkspacePanel(out, picker, want)
+	}
 	if *asJSON {
 		return json.NewEncoder(out).Encode(picker)
 	}
 	_, err = io.WriteString(out, workspaceStrandText(picker, *all))
 	return err
+}
+
+// Keep the panel's display model small and explicit. In particular, don't
+// send the raw picker response (which can include private text) to Herdr.
+func writeWorkspacePanel(out io.Writer, p apiclient.WorkspaceStrand, want *routing.Space) error {
+	type destination struct {
+		routing.Space
+		Online bool `json:"online"`
+	}
+	spaces := make([]destination, len(p.Spaces))
+	for i, d := range p.Spaces {
+		spaces[i] = destination{d.Space, d.Online}
+	}
+	result := map[string]any{"base": p.Base, "spaces": spaces}
+	v := p.View
+	if want == nil {
+		// The web picker's last visit is not necessarily the active workspace.
+		result["last"] = nil
+		if v != nil {
+			result["last"] = v.Space
+		}
+		return json.NewEncoder(out).Encode(result)
+	}
+	invalid := errors.New("Cannot verify the workspace picker response.")
+	if v == nil || v.Space != *want {
+		return invalid
+	}
+	for _, d := range spaces {
+		if d.Space == *want {
+			result["space"] = d
+		}
+	}
+	if result["space"] == nil {
+		return invalid
+	}
+	selected := map[string]any{"state": "none"}
+	result["pairing"] = selected
+	if c := v.Current; c != nil {
+		i := slices.IndexFunc(p.Projects, func(project apiclient.WorkspaceProject) bool { return project.ID == c.Graph.Project })
+		j := slices.IndexFunc(v.Graphs, func(entry pairing.Entry) bool { return entry.Graph == c.Graph })
+		if i < 0 || j < 0 || c.Graph.Project != c.Bead.Project {
+			return invalid
+		}
+		entry := v.Graphs[j]
+		selected["project"], selected["projectId"] = p.Projects[i].Alias, c.Graph.Project
+		selected["graph"], selected["title"] = c.Graph.Bead, cmp.Or(entry.Title, c.Graph.Bead)
+		selected["pinned"], selected["launch"] = entry.Pinned, entry.Launch
+		bead := map[string]string{"id": c.Bead.Bead, "title": ""}
+		selected["bead"] = bead
+		if entry.Stale {
+			selected["state"], selected["draft"] = "moved", false
+		} else {
+			_, b, ok := p.Selection()
+			if !ok {
+				return invalid
+			}
+			selected["state"], selected["draft"] = "selected", c.Draft != ""
+			bead["title"] = cmp.Or(b.Title, b.Ref.Bead)
+		}
+	}
+	return json.NewEncoder(out).Encode(result)
 }
 
 // Titles come from issues. Keep escape sequences, line breaks and invisible

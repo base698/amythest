@@ -29,24 +29,29 @@ progress manually. There is no automatic posting or tracker synchronization.
 
 ## Choosing a source in Herdr
 
-Install the Strand mod from this checkout. With an existing Herdr installation,
-link the mod under the Herdr configuration directory.
+Open Herdr App once so it writes its default shortcuts. Run
+`scripts/setup-mac.sh` to include Strand in the Mac setup. To install just
+the panel and CLI from this checkout, run these commands.
 
 ```sh
-mkdir -p "$HOME/.config/herdr-app/mods" "$HOME/.local/bin" "$HOME/bin"
-ln -s "$PWD/herdr/mods/strand" "$HOME/.config/herdr-app/mods/strand"
-ln -s "$PWD/herdr/mods/strand/strand.py" "$HOME/.local/bin/strand-herdr"
-herdr-app check "$PWD/herdr/mods/strand"
+mkdir -p "$HOME/bin"
+go build -o "$HOME/bin/amy" ./cmd/amy
+go build -o "$HOME/bin/strand" ./cmd/strand
+python3 scripts/install-herdr-strand.py
 ```
 
-In `~/.config/herdr-app/keys.json`, set the `global` binding for
-`cmd-shift-g` to `mod.open:strand`. The default viewer uses local Beads.
+The installer links the mod and `~/.local/bin/strand-herdr`. Use `--copy`
+to keep a separate copy of the mod. It sets **⌘⇧G** to `mod.open:strand`
+if the key is free or still opens the old viewer. A custom binding stays
+in place. In that case, choose **Strand** in the command palette. Backups
+of replaced files are under `.strand-backup` in the Herdr App directory.
+
+The default viewer uses local Beads.
 New local projects use `~/.config/herdr-app/data/strand/beads`.
 An existing installation keeps its current store. Local mode does not
 contact an Amythest server.
 
-To open an authenticated server in the same panel, install the Amythest
-CLI (`go build -o "$HOME/bin/amy" ./cmd/amy`) and add the following
+To open an authenticated server in the same panel, add the following
 to your private `~/.config/amythest/cli.yaml`, using your server's endpoint.
 Keep your existing sign-in settings. The endpoint includes any Notes
 prefix and stops before `/kanban`.
@@ -290,7 +295,10 @@ and use its own authenticated backend for privileged operations.
 ## Herdr integration
 
 The optional Strand mod is in [herdr/mods/strand](../herdr/mods/strand).
-It uses Herdr App, its local `hc` command, Python 3 and `bd`. Install the folder
-as the Strand mod in the app's mods directory. Keep existing data separate
-from mod source. The mod's session launcher owns its own queue. Do not point a
-second launcher at that project.
+The panel reads server projects and workspace selections directly through
+the Go `amy` CLI. It tries `~/bin/amy` first, then `amy` on PATH if the first
+binary cannot start. Install the CLI and mod from the same revision.
+Local sessions, graph edits and queue recovery still use the Python 3
+bridge, `hc` and `bd`. Keep existing data separate from the mod source.
+The mod's session launcher owns its own queue. Do not point a second
+launcher at that project.

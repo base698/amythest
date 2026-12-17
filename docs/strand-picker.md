@@ -78,7 +78,9 @@ draft. `-json` includes its text, so keep that output out of shared logs.
 ## Reading it in Herdr
 
 The optional Strand mod shows the same selection when it reads Amythest. It
-needs the `amy` command and settings above, and no setting of its own.
+uses `amy workspace strand -panel` with the settings above. This display
+format omits draft text and shows the last workspace only as a marker.
+To read a pairing, the panel passes both `-machine` and `-space`.
 
 1. Choose **Workspace** at the top of the Strand panel, then the exact
    workspace by ID and machine. The list holds only workspaces your sign-in

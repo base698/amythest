@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 const stubs = {
   "gpui-kit": "export class View {} export const { div, image, svg, PathBuilder } = host.ui;",
   "gpui-base": "export const { h_flex, v_flex, Input, InputState, ScrollHandle } = host.ui;",
-  "herdr": `export const { agents, appHome, checking, closeOverlay, exec, focused, hc, nextCommand, panes, props, run,
+  "herdr": `export const { agents, appHome, checking, closeOverlay, exec, focused, hc, home, nextCommand, panes, props, run,
     settings, spaces, terminals, theme, writeTextFile, pickFiles, pickFolder } = host.api;`,
 };
 registerHooks({
@@ -40,7 +40,7 @@ globalThis.host = {
   ui: { div: element, image: element, svg: element, h_flex: element, v_flex: element, PathBuilder: {stroke:element},
     Input: { new: element }, InputState: { new: input }, ScrollHandle: { new: () => ({ scroll_to_item() {} }) } },
   api: {
-    appHome: () => "/synthetic", checking: () => false, nextCommand: () => new Promise(() => {}),
+    home: () => "/synthetic", appHome: () => "/synthetic", checking: () => false, nextCommand: () => new Promise(() => {}),
     agents: () => server.agents || [], panes: () => server.panes || [], terminals: () => server.terminals || [],
     spaces: () => server.spaces || [], focused: () => null,
     props: () => ({}), settings: () => ({}), theme: () => ({}),
@@ -48,7 +48,21 @@ globalThis.host = {
     hc: async (...args) => server.actions.push(args),
     exec: (bin, args) => {
       if (bin === "/usr/bin/open") return Promise.resolve({ code: server.opened.push(args[0]) && 0 });
+      if (bin === "/synthetic/bin/amy") {
+        const [cmd] = args;
+        let request;
+        if (cmd === "workspace") {
+          assert.deepEqual(args.slice(0,3), ["workspace","strand","-panel"]);
+          request = {op:"workspace", ...(args.length > 3 ? {space:{machine:args[4],id:args[6]}} : {})};
+        } else {
+          assert.equal(cmd,"strand");
+          request = { op:"viewer", project:args[2] || "" };
+          if (args.length > 3) Object.assign(request,{bead:args[4],canvases:true});
+        }
+        return new Promise(resolve => server.calls.push({...request,resolve}));
+      }
       const request = JSON.parse(args[2]);
+      assert.ok(!["viewer","workspace"].includes(request.op));
       if (request.op === "activity-links") return Promise.resolve({code:0, stdout:JSON.stringify(server.links || [])});
       return new Promise(resolve => server.calls.push({ ...request, resolve }));
     },
@@ -376,7 +390,7 @@ test("a changed, denied or moved pairing never opens another bead", async () => 
   const { ui, cx, screen } = await atPairing();
   await tap(ui, cx, "pairing-open");
   await reply(server.calls[0]);
-  assert.match(screen(), /denied/);
+  assert.match(screen(), /Cannot read the workspace picker/);
   assert.doesNotMatch(screen(), /Compiler|Title x/);
   for (const data of [{ ...nested, nodes: nested.nodes.map(n => n.id === "x" ? { ...n, parent: "top" } : n) },
       { ...nested, base: "https://elsewhere.invalid/kanban" }, { ...nested, project: "Beta" }, { viewer: "local" }]) {
@@ -396,7 +410,7 @@ test("a missing picker leaves the rest of Strand usable and late replies are ign
   const { ui, cx, screen } = await loaded();
   await tap(ui, cx, "workspace");
   await reply(server.calls[0]);
-  assert.match(screen(), /denied/);
+  assert.match(screen(), /Cannot read the workspace picker/);
   ui.workspaceBack(cx);
   assert.match(screen(), /6 projects/);
   // Refresh rereads the exact workspace. A reply after Back changes nothing.

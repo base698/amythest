@@ -11,7 +11,7 @@
 #   scripts/setup-mac.sh --skip herdr,collector   leave out parts: build,server,cli,herdr,collector
 #   scripts/setup-mac.sh --dry-run                show what would happen
 #
-# Files: ~/bin/{amythest,amy}, ~/.config/amythest/{amythest.yaml,env,cli.yaml},
+# Files: ~/bin/{amythest,amy,strand,st}, ~/.config/amythest/{amythest.yaml,env,cli.yaml},
 # ~/.local/state/amythest (index), ~/Library/LaunchAgents/dev.amythest.server.plist,
 # ~/Library/Logs/amythest.log. The collector installs via deploy/install-collector.py.
 set -euo pipefail
@@ -58,10 +58,15 @@ need python3 "xcode-select --install"
 if want build; then
   step "build"
   targets=(build-amy build-collector)
+  if want herdr; then targets+=(build-strand); fi
   if (( local_server )); then need npm "brew install node"; targets=(build "${targets[@]}"); fi
   run make -C "$root" "${targets[@]}"
   run mkdir -p "$bin"
   run install -m 0755 "$root/bin/amy" "$bin/amy"
+  if want herdr; then
+    run install -m 0755 "$root/bin/strand" "$bin/strand"
+    if [[ ! -e "$bin/st" && ! -L "$bin/st" ]]; then run ln -s strand "$bin/st"; fi
+  fi
   (( local_server )) && run install -m 0755 "$root/bin/amythest" "$bin/amythest"
   echo "  installed ~/bin/amy$( (( local_server )) && echo ' ~/bin/amythest')"
   [[ ":$PATH:" == *":$bin:"* ]] || echo "  note: add ~/bin to PATH"
@@ -151,6 +156,7 @@ if want herdr; then
   step "Herdr"
   if [[ -d "${HERDR_APP_HOME:-$HOME/.config/herdr-app}" ]]; then
     run python3 "$root/scripts/install-herdr-app-messaging.py" --binary "$bin/amy"
+    run python3 "$root/scripts/install-herdr-strand.py"
   else
     echo "  Herdr App not set up here (open it once, then re-run); skipping shortcuts"
   fi
