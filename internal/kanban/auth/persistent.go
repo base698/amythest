@@ -166,7 +166,7 @@ func (m *Manager) CreateCredential(label, kind string, now time.Time, ttl time.D
 	if m.db == nil {
 		return "", Credential{}, errors.New("durable authentication unavailable")
 	}
-	if kind != "session" && kind != "reader" && kind != "collector" {
+	if kind != "session" && kind != "reader" && kind != "collector" && kind != "agent" {
 		return "", Credential{}, errors.New("unsupported credential preset")
 	}
 	label = strings.TrimSpace(label)
@@ -330,13 +330,19 @@ func (m *Manager) Exchange(code string, now time.Time) (string, Credential, erro
 // ReplaceCredential overlaps secrets during a client update while retaining the
 // immutable client ID. Revoke the previous credential after the client switches.
 func (m *Manager) ReplaceCredential(previous string, now time.Time) (string, Credential, error) {
+	return m.RotateCredential(previous, now, false)
+}
+
+// RotateCredential allows a live sync credential to be replaced only
+// when this installation has a usable private Strand sync binding.
+func (m *Manager) RotateCredential(previous string, now time.Time, allowSync bool) (string, Credential, error) {
 	var c Credential
 	tx, e := m.db.Begin()
 	if e != nil {
 		return "", c, e
 	}
 	defer tx.Rollback()
-	e = tx.QueryRow(`SELECT c.label,c.kind,COALESCE(cc.client_id,c.id) FROM credentials c LEFT JOIN credential_clients cc ON cc.token_id=c.id WHERE c.id=? AND c.kind IN('reader','collector')`, previous).Scan(&c.Label, &c.Kind, &c.ClientID)
+	e = tx.QueryRow(`SELECT c.label,c.kind,COALESCE(cc.client_id,c.id) FROM credentials c LEFT JOIN credential_clients cc ON cc.token_id=c.id WHERE c.id=? AND (c.kind IN('reader','collector') OR (c.kind='agent' AND c.expires>? AND ?))`, previous, now.Unix(), allowSync).Scan(&c.Label, &c.Kind, &c.ClientID)
 	if e != nil {
 		return "", c, errors.New("credential unavailable for replacement")
 	}

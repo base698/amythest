@@ -27,13 +27,15 @@ import (
 
 // syncLab runs the built st binary and native bd against the mounted sync
 // handler on a numeric loopback listener. The replica and the authority are
-// separate temporary stores. Only the agent verifier is synthetic.
+// separate temporary stores. The countdown verifier is for fault injection.
 type syncLab struct {
 	editFixture
 	id, replica string
 	bd          func(...string) string
 	project     strandEditProject
 	agent       *countdown
+	token       string
+	credential  auth.Credential
 	inner       http.Handler
 
 	url      string
@@ -46,7 +48,7 @@ type syncLab struct {
 	state    string // the server bd proxy's hold, started and log files
 }
 
-func newSyncLab(t *testing.T) *syncLab {
+func newSyncLab(t *testing.T, realClient bool) *syncLab {
 	t.Helper()
 	l := &syncLab{gone: make(chan struct{}, 8), state: t.TempDir()}
 	l.replica, l.bd = syncReplica(t)
@@ -59,14 +61,22 @@ func newSyncLab(t *testing.T) *syncLab {
 	syncMust(t, err)
 	l.id, l.editFixture = v.ProjectID, newEditFixture(t)
 	src := editSource(dir, l.id)
-	src.Grants[access.Client("workstation")] = []access.Capability{access.Read, access.Edit}
+	if realClient {
+		mountSyncFixture(t, l.editFixture, src)
+		l.token, l.credential = syncCredential(t, l.editFixture, "create", "", 200)
+		src.Grants[access.Client(l.credential.ClientID)] = []access.Capability{access.Read, access.Edit}
+	} else {
+		src.Grants[access.Client("workstation")] = []access.Capability{access.Read, access.Edit}
+	}
 	l.project = mountSyncFixture(t, l.editFixture, src)
 	syncMust(t, base.ForRequest(l.project.authority, access.Proof{}).EnableGates(t.Context(), v.Revision, nil))
-	l.agent = newCountdown(&syncTestVerifier{Verifier: l.project.authority.Verifier}, -1)
-	p := l.project
-	p.authority.Verifier = l.agent
-	l.inner = l.server.strandSyncHandler(map[string]strandEditProject{"fixture": p})
-
+	l.inner = l.server.handler
+	if !realClient {
+		l.agent = newCountdown(&syncTestVerifier{Verifier: l.project.authority.Verifier}, -1)
+		p := l.project
+		p.authority.Verifier = l.agent
+		l.inner = l.server.strandSyncHandler(map[string]strandEditProject{"fixture": p})
+	}
 	// Give only the server a bd that logs updates and can pause before one.
 	// The client keeps the original PATH.
 	path := os.Getenv("PATH")
@@ -129,7 +139,7 @@ func (l *syncLab) listen(t *testing.T) {
 
 func (l *syncLab) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, l.cli, append([]string{"--repo", l.replica, "--json"}, args...)...)
-	cmd.Env = append(slices.Clone(l.cliEnv), "STRAND_TOKEN_ORIGIN="+syncTestToken)
+	cmd.Env = append(slices.Clone(l.cliEnv), "STRAND_TOKEN_ORIGIN="+l.token)
 	return cmd
 }
 
@@ -151,7 +161,7 @@ func (l *syncLab) st(t *testing.T, code string, args ...string) remote.Report {
 	} else {
 		syncMust(t, json.Unmarshal(stdout.Bytes(), &fail.Report))
 	}
-	if fail.Code != code || strings.Contains(stdout.String()+stderr.String(), syncTestToken) {
+	if fail.Code != code || strings.Contains(stdout.String()+stderr.String(), l.token) {
 		t.Fatalf("st %v: code %q want %q: %s", args, fail.Code, code, stderr.String())
 	}
 	return fail.Report
@@ -192,7 +202,7 @@ func (l *syncLab) wait(t *testing.T, what string, ready func() bool) {
 }
 
 func TestStrandSyncProcessOverLoopback(t *testing.T) {
-	l := newSyncLab(t)
+	l := newSyncLab(t, true)
 	l.listen(t)
 	l.st(t, "", "remote", "add", "origin", l.url, "--project", l.id)
 
@@ -214,8 +224,15 @@ func TestStrandSyncProcessOverLoopback(t *testing.T) {
 	// The journaled write must finish. If it dies with the connection, it
 	// leaves a journal that blocks every reader until a manual recovery.
 	l.offline.Store(false)
+	previous := l.credential
+	l.token, l.credential = syncCredential(t, l.editFixture, "replace", previous.ID, 200)
+	if l.credential.ClientID != previous.ClientID {
+		t.Fatal("grant moved during rotation")
+	}
+	syncCredential(t, l.editFixture, "revoke", previous.ID, 200)
 	hold, started := filepath.Join(l.state, "hold"), filepath.Join(l.state, "started")
 	syncMust(t, os.WriteFile(hold, nil, 0600))
+	t.Cleanup(func() { os.Remove(hold) }) // Unblock the test server on an early assertion failure.
 	push := l.command(t.Context(), "push")
 	syncMust(t, push.Start())
 	l.wait(t, "the server write", func() bool { _, err := os.Stat(started); return err == nil })
@@ -234,7 +251,7 @@ func TestStrandSyncProcessOverLoopback(t *testing.T) {
 	}
 
 	// The next process reads first, so it sends only the remaining bead.
-	if r := l.st(t, "", "push"); !slices.Equal(r.Applied, []string{"wg-b"}) || len(r.Changes) != 0 || r.Actor != access.Client("workstation") {
+	if r := l.st(t, "", "push"); !slices.Equal(r.Applied, []string{"wg-b"}) || len(r.Changes) != 0 || r.Actor != access.Client(l.credential.ClientID) {
 		t.Fatalf("resumed push: %+v", r)
 	}
 	revision, nodes := l.web(t, "")
@@ -275,7 +292,7 @@ func TestStrandSyncProcessOverLoopback(t *testing.T) {
 	}
 
 	// Revocation stops the next process. The edit stays in bd.
-	l.agent.left.Store(0)
+	syncCredential(t, l.editFixture, "revoke", l.credential.ID, 200)
 	l.bd("update", "wg-a", "--title=After revocation")
 	if r := l.st(t, "unauthenticated", "push"); r.Freshness != "denied" || len(r.Changes) != 1 {
 		t.Fatalf("revoked: %+v", r)
@@ -311,7 +328,7 @@ func (c *countdown) Credential(token string, now time.Time) (auth.Credential, er
 }
 
 func TestStrandSyncGuardedWrites(t *testing.T) {
-	l := newSyncLab(t)
+	l := newSyncLab(t, false)
 	bearer := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+syncTestToken) }
 	start, _ := l.web(t, "")
 	patch := func(title string) string {
@@ -473,6 +490,19 @@ func TestStrandSyncServerSurfaces(t *testing.T) {
 		expect(403, "GET", target, "", bearer)
 	}
 	expect(403, "PATCH", lab, patch, bearer)
+
+	// The full private application must route sync agents only to sync.
+	// A malformed sync query reaches validation. Neither project grants this client access.
+	secret, agent, err := s.kanbanAuth.CreateCredential("temporary replica", "agent", time.Now(), time.Hour)
+	syncMust(t, err)
+	client := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+secret) }
+	expect(400, "GET", remote.SyncPath, "", client)
+	for _, target := range []string{lab, other, file, strandEditsPath + "?project=lab"} {
+		expect(403, "GET", target, "", client)
+	}
+	expect(403, "POST", "/mcp", list, client)
+	syncMust(t, s.kanbanAuth.Revoke(agent.ID, time.Now()))
+	expect(401, "GET", lab, "", client)
 
 	// Revoke each credential once. Every surface refuses the next request.
 	syncMust(t, s.kanbanAuth.Revoke(reader.ID, time.Now()))

@@ -63,15 +63,16 @@ type Server struct {
 	reconcilePending bool
 	reconcileDelay   time.Duration
 
-	chromaCSS     []byte
-	kanban        *board.Store // nil when kanban is not configured
-	strandOutputs func(*http.Request, string, string) []strandArtifactEntry
-	kanbanAuth    *auth.Manager  // gates vault writes when set
-	catalog       *bases.Catalog // sqlite tabular data store
-	share         *share.Store
-	presentations *presentation.Store
-	canvases      *canvas.Store
-	metrics       serverMetrics
+	chromaCSS         []byte
+	kanban            *board.Store // nil when kanban is not configured
+	strandSyncEnabled bool
+	strandOutputs     func(*http.Request, string, string) []strandArtifactEntry
+	kanbanAuth        *auth.Manager  // gates vault writes when set
+	catalog           *bases.Catalog // sqlite tabular data store
+	share             *share.Store
+	presentations     *presentation.Store
+	canvases          *canvas.Store
+	metrics           serverMetrics
 }
 
 // kanbanSessionCookie mirrors httpapi.SessionCookie without importing the

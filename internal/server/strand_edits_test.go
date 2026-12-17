@@ -447,6 +447,7 @@ func (b pausedBD) leave(t *testing.T, f editFixture, command, method, path, body
 		f.server.handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
+	t.Cleanup(func() { os.Remove(filepath.Join(b.dir, "hold")) }) // a failed test must not wait for bd
 	syncMust(t, os.WriteFile(filepath.Join(b.dir, "hold"), []byte(command), 0600))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

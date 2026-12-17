@@ -4,10 +4,8 @@
 Strand server. It syncs **title, description, acceptance criteria and
 priority on existing beads**. Amythest mounts sync with the opt-in
 [private editable view](strand-views.md#private-configuration). Both routes
-use the same enrolled store. **The current private guard blocks CLI bearer
-access.** The CLI workflow below works with a scoped agent in local tests.
-The credential issuer and guard still need the changes described below
-before a real client can connect.
+use the same enrolled store. The owner can [authorize a
+replica](#authorizing-a-replica) in private mode.
 
 If the client disconnects during a push, the server gives the write up to
 four minutes to finish. This allows the store to complete its journaled
@@ -16,8 +14,8 @@ edit. Compare the local and server revisions again before retrying.
 If the server refuses a particular edit but still allows a project read,
 `st push` can send the other independent edits. The command reports the
 refused bead and exits nonzero while refused edits remain. A local closed
-or archived status describes your checkout. The server can have other reasons to refuse the edit. Compare
-again before resolving the unsent work.
+or archived status describes your checkout. The server can have other
+reasons to refuse the edit. Compare again before resolving the unsent work.
 
 ## Connect a checkout
 
@@ -156,9 +154,9 @@ with `revision`, `id` and one or more of `title`, `description`,
 quote the same revision. PATCH is limited to 1 MiB. The client accepts
 views up to 32 MiB.
 
-The server verifies the session, origin and project Read grant. PATCH
-also requires Edit and the session's `X-CSRF-Token`. A bearer cannot
-fall back to a cookie. The server derives the actor from the verified
+The server verifies the caller, origin and project Read grant. PATCH also
+requires Edit. A browser must supply its session cookie and a CSRF token
+for writes. Agent requests use one bearer token and no cookies. The server derives the actor from the verified
 credential. Client identity, status, assignee, metadata, controller,
 approval and confirmation fields are rejected. The request handler joins
 signed Reviews and Read at one revision. The enrolled writer checks proof,
@@ -171,16 +169,27 @@ Keep direct bd, SQL, native remotes, gate state and filesystem access
 behind the OS boundary. See [enrollment](strand-gates.md) and the
 [access policy](strand-access.md).
 
-## Remaining integration
+## Authorizing a replica
 
-The credential issuer supports sessions, readers and collectors. It
-cannot issue an agent yet. The global private guard also denies bearer
-requests to this path. Real CLI access needs revocable agent issuance
-with a stable client identity, audited project grants and a narrow guard
-allowlist for this route and its two methods. The inner handler requires
-a verified agent and an explicit `client:<ClientID>` grant. It rejects
-reader, collector, legacy and session bearers even with Edit in the grant.
-Keep browser cookies out of the CLI.
+1. Enable a private [editable project](strand-views.md#private-configuration)
+   with the owner's grants. A snapshot alone does not enable sync.
+2. Open **Access settings**. Create a **Strand sync** credential and store
+   its one-time secret in the client's secret manager. The device pairing
+   flow cannot issue these credentials.
+3. Copy the displayed `client:<ClientID>` into that project's `grants`
+   map in `AMYTHEST_STRAND_EDITS`. Use `["read"]` to compare and pull or
+   `["read","edit"]` to also push. Preserve existing grants. Restart the
+   service and verify the actor with `st remote check origin --json`.
+4. To rotate, replace the token in Access settings, switch the client,
+   then revoke the previous token. Use the short token ID to distinguish
+   the overlapping credentials. The client ID remains stable. Revoke
+   every active token for a device when retiring it. Credential operations
+   are audited in the private auth store. Track grant changes with the
+   private server configuration.
+
+The private guard accepts agent tokens only on the exact sync path with
+GET and PATCH. Readers, collectors, legacy tokens and session bearers
+cannot use that path, even with project grants.
 
 This mount exposes only sync. The remote library's stateless MCP tools
 and published artifact preview handler remain separate from this binding.
@@ -190,18 +199,24 @@ It neither publishes snapshots nor changes the export route's permissions.
 
 ```sh
 go test -mod=readonly -short ./internal/strand/remote ./cmd/strand
-go test -mod=readonly -short -run '^TestStrand(Sync|Edit)' ./internal/server
-go test -mod=readonly -race -count=1 -run '^TestStrandSync' ./internal/server
-go test -mod=readonly -race -count=1 -run 'TestRemote' ./cmd/strand
+go test -mod=readonly -short -run '^TestStrand(Sync|Edit|Agent)' ./internal/server
+go test -mod=readonly -race -count=1 -timeout 30m -run '^TestStrandSync' ./internal/server
+go test -mod=readonly -race -count=1 -timeout 30m -run 'TestRemote' ./cmd/strand
 go vet -mod=readonly ./internal/server ./internal/strand/remote ./cmd/strand
 ```
 
-The longer tests require bd 1.4. They generate separate temporary stores
-with isolated homes, synthetic grants and tokens, a local artifact store
-and in-process HTTP recorders. They exercise native bd edits, disconnects,
+The longer tests require bd 1.4. Check for a pass in the verbose output of
+`TestStrandSyncProcessOverLoopback`. Short mode or a missing bd skips it. They generate separate temporary stores
+with isolated homes, temporary credentials, a local artifact store,
+in-process HTTP recorders and a loopback listener. They exercise native bd edits, disconnects,
 lost replies, duplicate pushes, conflicts, pull, browser reads and writes,
 MCP calls, revocation and artifact access. No production server, TLS proxy,
-real credentials, hosted database or deployment is involved.
+production credentials, hosted database or deployment is involved.
+
+`TestStrandSyncProcessOverLoopback` issues a temporary credential through
+the authenticated owner API and runs the built CLI against the private
+guard. It rotates the credential, disconnects mid-write, reconnects, resolves conflicts and verifies
+that revocation stops subsequent pushes.
 
 `TestStrandSyncToEditableWeb` uses a synthetic agent verifier on a test
 copy of the checked binding and calls the inner handler in process. It

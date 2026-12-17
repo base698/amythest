@@ -7,14 +7,14 @@ credentials, and applies the [review policy](strand-review.md).
 The private [artifact routes](strand-preview.md) use this policy to check
 read grants. The [versioned writer](strand-gates.md) enforces permissions
 and reviews in enrolled Beads projects. These integrations require explicit
-configuration. They do not grant agents access to the running service.
+configuration. Sync clients require an explicit grant for each enrolled project.
 
 ## Who is asking
 
 | Credential | Identity | Most it can ever do |
 | --- | --- | --- |
 | Browser session | `user:<username>` | Read, edit, run, review |
-| `agent` token (not issued yet) | `client:<ClientID>` | Read, edit, run |
+| `agent` token (sync only in HTTP) | `client:<ClientID>` | Read, edit, run |
 | `reader` token | `client:<ClientID>` | Read |
 | `collector` token, legacy MCP token, anything else | – | Nothing |
 
@@ -71,13 +71,16 @@ Moving a bead out of a reviewed subtree would drop the review it inherits.
 Mount Strand routes only when `auth_mode` is `private`, as `mountWork` does. The
 other modes don't identify a client.
 
-| Where | Change |
+[Authorize a replica](strand-push.md#authorizing-a-replica) in Access settings.
+The issuer records creation, rotation and revocation in the authentication
+database. Per-project grants stay in private server configuration. The
+HTTP guard permits only GET and PATCH on `/api/strand/sync` for an agent
+token. The route checks the client's grant before opening the project.
+The remote CLI uses a dedicated bearer token and never the browser session.
+
+| Integration | Scope |
 | --- | --- |
-| `internal/kanban/auth/persistent.go` | Allow the `agent` kind in `CreateCredential`, `Register` and `ReplaceCredential`. Store grants by `ClientID` and project in `auth.db`, with audit rows. |
-| `privateSettings` in `internal/server/private.go` | Offer `agent`, and edit grants here only. `SetGrant` checks no caller. |
-| `privateGuard` in `internal/server/private.go` | It refuses every kind but `reader` and `collector`. Add a Strand route allowlist for `agent` and `reader`, then pass a `Proof` in the request context, as `collectorRequest` does. |
 | `internal/mcp/mcp.go` | Build the `Proof` for each tool call from `req.Extra.Header`. Keep the transport stateless. `addTool` filters tools only when `ReadOnly` is set, so agents need their own allowlist. |
-| Strand CLI | Send a bearer for remote commands. Don't use the `amy` session. |
 | `internal/strand/store` | See below. |
 | `internal/strand/storage` | Pass `Get` the pointer that `Policy.Artifact` returned. Never take a digest from the client. |
 | `internal/strand/routing` | Fill `Override.By` from a `Decide` result. |

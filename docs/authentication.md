@@ -1,10 +1,11 @@
 # Application authentication
 
 Enable `auth_mode: private` to protect the whole application with one browser login.
-Private mode currently supports owner browser sessions, read-only agent bearer tokens,
-and collector credentials. Optional Work ingest/read/review is documented in
-[work.md](work.md). Agent write/control scopes are not implemented yet. Existing off/static/JWT modes remain available for compatibility;
-private mode does not combine them or publish a subset of notes.
+Private mode supports owner sessions, read-only agent readers, collector
+credentials and optional [Strand sync](strand-push.md#authorizing-a-replica)
+clients. Optional Work ingest, read and review are documented in [work.md](work.md).
+Existing off, static and JWT modes remain available for compatibility.
+Private mode does not combine them or publish a subset of notes.
 
 ```yaml
 auth_mode: private
@@ -23,7 +24,7 @@ and are revoked by logout, Access settings, or a bootstrap credential change.
 `auth_session_ttl` accepts 24h–8760h. `auth_allow_http: true` is for loopback-only local
 development; never enable it for a deployed site.
 
-Open `/notes/settings/access` to create named reader or collector tokens, approve
+Open `/notes/settings/access` to create named tokens, approve
 registration, inspect expiration/last use, or revoke tokens and browser sessions.
 Token lifetime is 90 days, independent of browser renewal. Token secrets are shown once
 and stored hashed. Use **Replace token** to issue another secret for the same client
@@ -40,7 +41,17 @@ to the documented notes/search/tasks and Work read APIs; use MCP for board reads
 A collector token can ingest its own Work stream when Work is enabled, but cannot
 read general Work data, notes or MCP.
 
-Browser-assisted registration works on headless machines too:
+Private servers with configured editable Strand projects also offer
+**Strand sync** in Access settings. These tokens start without grants.
+The server accepts them only for reading or updating a specifically granted
+project through the sync endpoint. They cannot access notes, general Work
+data, MCP, reviews or the artifact endpoint. A password or session-secret
+change clears browser sessions. Revoke affected client tokens separately
+and remove their grants when responding to a lost device or leaked secret.
+Device registration continues
+to accept readers and collectors only.
+
+Browser-assisted registration also works on headless machines.
 
 ```sh
 amy auth login --server https://notes.example.com/notes \

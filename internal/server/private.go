@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/base698/amythest/internal/kanban/auth"
+	"github.com/base698/amythest/internal/strand/remote"
 )
 
 type authWindow struct {
@@ -110,6 +111,14 @@ func (s *Server) privateGuard(next http.Handler) http.Handler {
 			}
 			if c.Kind == "collector" && s.work != nil && collectorRoute(r) {
 				next.ServeHTTP(w, collectorRequest(r, c.ClientID))
+				return
+			}
+			// Only the mounted sync handler may receive an agent token. It
+			// rechecks revocation and the project's grant before touching bd.
+			if c.Kind == "agent" && s.strandSyncEnabled && r.URL.Path == remote.SyncPath &&
+				(r.Method == http.MethodGet || r.Method == http.MethodPatch) &&
+				len(r.Header.Values("Authorization")) == 1 && len(r.Header.Values("Cookie")) == 0 {
+				next.ServeHTTP(w, r)
 				return
 			}
 			// Each preset has an explicit route allowlist.
@@ -327,7 +336,7 @@ func (s *Server) privatePair(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, map[string]any{"device_code": reg.DeviceCode, "user_code": reg.UserCode, "verification_uri": strings.TrimRight(s.cfg.AuthPublicURL, "/") + "/settings/access?code=" + reg.UserCode, "expires_in": 600, "interval": 5})
 }
 func (s *Server) privateSettings(w http.ResponseWriter, r *http.Request, session auth.Session) {
-	d := authPageData{Base: s.base(), CSRF: session.CSRF}
+	d := authPageData{Base: s.base(), CSRF: session.CSRF, StrandSync: s.strandSyncEnabled}
 	if r.Method == "POST" {
 		var in struct {
 			Action  string `json:"action"`
@@ -352,19 +361,21 @@ func (s *Server) privateSettings(w http.ResponseWriter, r *http.Request, session
 		var err error
 		switch in.Action {
 		case "create":
-			if in.Kind != "reader" && in.Kind != "collector" {
-				http.Error(w, "choose reader or collector", 400)
+			if in.Kind != "reader" && in.Kind != "collector" && !(s.strandSyncEnabled && in.Kind == "agent") {
+				http.Error(w, "unsupported credential type", 400)
 				return
 			}
 			var c auth.Credential
 			d.Token, c, err = s.kanbanAuth.CreateCredential(in.Label, in.Kind, time.Now(), 90*24*time.Hour)
+			d.TokenKind, d.TokenID = c.Kind, c.ID
 			if err == nil && !form {
 				s.writeJSON(w, map[string]any{"token": d.Token, "credential": c})
 				return
 			}
 		case "replace":
 			var c auth.Credential
-			d.Token, c, err = s.kanbanAuth.ReplaceCredential(in.ID, time.Now())
+			d.Token, c, err = s.kanbanAuth.RotateCredential(in.ID, time.Now(), s.strandSyncEnabled)
+			d.TokenKind, d.TokenID = c.Kind, c.ID
 			if err == nil && !form {
 				s.writeJSON(w, map[string]any{"token": d.Token, "credential": c})
 				return
@@ -412,7 +423,8 @@ func (s *Server) privateSettings(w http.ResponseWriter, r *http.Request, session
 
 type authPageData struct {
 	Base, Next, CSRF, Token, Error string
-	Login                          bool
+	Login, StrandSync              bool
+	TokenKind, TokenID             string
 	Credentials                    []auth.Credential
 	Registration                   *auth.Registration
 }
@@ -426,9 +438,9 @@ var authTemplate = template.Must(template.New("auth").Funcs(template.FuncMap{"da
 {{if .Login}}<h1>Welcome back.</h1><p class="muted">Sign in once for your notes, boards and connected agents. Your browser stays signed in while you keep using it.</p>{{if .Error}}<p class="error">{{.Error}}</p>{{end}}<form class="panel" method="post" action="{{.Base}}login"><input type="hidden" name="next" value="{{.Next}}"><label>Username<br><input name="username" autocomplete="username" required autofocus></label><label>Password<br><input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form>
 {{else}}<header><a href="{{.Base}}">← Notes</a><form method="post" action="{{.Base}}api/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="secondary">Sign out</button></form></header><h1>Access settings</h1><p class="muted">Manage browsers, readers and collectors. Signing out or revoking access takes effect immediately. Browser sessions renew as you use the app and expire after 90 days away.</p>{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 {{with .Registration}}<section><h2>Connect {{.Label}}</h2><p>Code: <strong>{{.UserCode}}</strong> · {{.Kind}} · {{.State}}</p><p>Compare this code with the requesting device. Readers can read notes and boards through MCP. Collectors are reserved for their own Work events and cannot read your notes.</p><form method="post" action="{{$.Base}}settings/access"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="decide"><input type="hidden" name="code" value="{{.UserCode}}"><button name="approve" value="yes">Approve connection</button> <button class="secondary" name="approve" value="no">Deny</button></form></section>{{end}}
-{{if .Token}}<section><h2>Copy your token now</h2><p>This secret is shown only once. Save it in your client's secret settings.</p><code>{{.Token}}</code><p>Send it in the <code>Authorization: Bearer …</code> header. MCP endpoint: <code>{{.Base}}mcp</code>.</p></section>{{end}}
-<form class="panel" method="post" action="{{.Base}}settings/access"><h2>Create a credential</h2><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="create"><label>Name<br><input name="label" maxlength="100" placeholder="Research agent" required></label><label>Access<br><select name="kind"><option value="reader">Agent reader — read-only</option><option value="collector">Collector — Work only</option></select></label><p class="muted">Tokens expire in 90 days. Collectors can send activity when Work is enabled. Replacement tokens keep the same collector identity; revoke the old token after switching.</p><button>Create token</button></form>
-<section><h2>Connected credentials</h2><ul>{{range .Credentials}}<li><strong>{{.Label}}</strong> · {{.Kind}}<br><small>Expires {{date .Expires}} · Last used {{date .LastUsed}}</small><form method="post" action="{{$.Base}}settings/access"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="{{.ID}}"> <button class="secondary">Revoke</button></form>{{if ne .Kind "session"}}<form method="post" action="{{$.Base}}settings/access"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="replace"><input type="hidden" name="id" value="{{.ID}}"> <button class="secondary">Replace token</button></form>{{end}}</li>{{else}}<li>No credentials.</li>{{end}}</ul></section>{{end}}</main></html>`))
+{{if .Token}}<section><h2>Copy your token now</h2><p>This secret is shown only once. Save it in your client's secret settings.{{if eq .TokenKind "agent"}} Token ID <code>{{printf "%.10s" .TokenID}}</code>.{{end}}</p><code>{{.Token}}</code><p>Send it in the <code>Authorization: Bearer …</code> header. {{if eq .TokenKind "agent"}}Use it only with Strand sync. Grant access by client ID in the server project configuration.{{else}}MCP endpoint: <code>{{.Base}}mcp</code>.{{end}}</p></section>{{end}}
+<form class="panel" method="post" action="{{.Base}}settings/access"><h2>Create a credential</h2><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="create"><label>Name<br><input name="label" maxlength="100" placeholder="Research agent" required></label><label>Access<br><select name="kind"><option value="reader">Agent reader — read-only</option><option value="collector">Collector — Work only</option>{{if .StrandSync}}<option value="agent">Strand sync — explicit project grants only</option>{{end}}</select></label><p class="muted">Tokens expire in 90 days. Collectors can send activity when Work is enabled. Replacement tokens keep the same client identity. Revoke the old token after switching.</p><button>Create token</button></form>
+<section><h2>Connected credentials</h2><ul>{{range .Credentials}}<li><strong>{{.Label}}</strong> · {{.Kind}}{{if eq .Kind "agent"}}<br>Token <code>{{printf "%.10s" .ID}}</code> · Grant to <code>client:{{.ClientID}}</code>{{end}}<br><small>Expires {{date .Expires}} · Last used {{date .LastUsed}}</small><form method="post" action="{{$.Base}}settings/access"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="{{.ID}}"> <button class="secondary">Revoke</button></form>{{if and (ne .Kind "session") (or (ne .Kind "agent") $.StrandSync)}}<form method="post" action="{{$.Base}}settings/access"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="replace"><input type="hidden" name="id" value="{{.ID}}"> <button class="secondary">Replace token</button></form>{{end}}</li>{{else}}<li>No credentials.</li>{{end}}</ul></section>{{end}}</main></html>`))
 
 func (s *Server) authPage(w http.ResponseWriter, d authPageData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

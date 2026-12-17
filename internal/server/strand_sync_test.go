@@ -23,6 +23,10 @@ import (
 	"github.com/base698/amythest/internal/strand/store"
 )
 
+func (s *Server) strandSyncHandler(projects map[string]strandEditProject) http.Handler {
+	return s.serveStrandSync(syncProjectsByID(projects))
+}
+
 func syncMust(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -74,8 +78,8 @@ func syncBrowser(f editFixture) func(*http.Request) {
 	}
 }
 
-// The real private guard rejects agent tokens today. Only this test
-// verifier issues that kind, and only the inner handler receives it.
+// This verifier can revoke an identity between specific store checks.
+// The process integration test uses the real issuer and private guard.
 type syncTestVerifier struct {
 	access.Verifier
 	revoked bool
@@ -289,6 +293,9 @@ func TestStrandSyncPrivateOptIn(t *testing.T) {
 		s.mux = http.NewServeMux()
 		s.mountStrandSync(map[string]string{"fixture": f.view, "duplicate": f.view})
 		syncRequest(t, s.privateGuard(s.mux), "p", "", 503, syncBrowser(f))
+		if s.strandSyncEnabled {
+			t.Fatal("broken binding offers sync credentials")
+		}
 	}
 }
 

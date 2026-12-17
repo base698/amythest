@@ -29,20 +29,26 @@ func (s *Server) mountStrandSync(views map[string]string) {
 	}
 	// Only expose sync. The remote package's artifact and MCP handlers
 	// have separate publication and credential requirements.
-	s.mux.Handle(remote.SyncPath, s.strandSyncHandler(s.strandEditProjects(raw, views)))
+	projects := s.strandEditProjects(raw, views)
+	byID := syncProjectsByID(projects)
+	s.strandSyncEnabled = len(byID) > 0
+	s.mux.Handle(remote.SyncPath, s.serveStrandSync(byID))
 }
 
 // The web route uses aliases. A replica pins the verified project ID, so
 // two aliases for that ID must never select different grants or databases.
-func (s *Server) strandSyncHandler(projects map[string]strandEditProject) http.Handler {
+func syncProjectsByID(projects map[string]strandEditProject) map[string]strandEditProject {
 	byID := make(map[string]strandEditProject, len(projects))
 	for _, p := range projects {
 		if _, duplicate := byID[p.id]; duplicate {
-			byID = nil
-			break
+			return nil
 		}
 		byID[p.id] = p
 	}
+	return byID
+}
+
+func (s *Server) serveStrandSync(byID map[string]strandEditProject) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")

@@ -51,8 +51,8 @@ const (
 var browserCeiling = []Capability{Read, Edit, Run, Review}
 
 // ceilings caps each credential kind, whatever its grants say. Existing reader
-// tokens stay read-only and no token can review. The auth store can't issue
-// "agent" yet. Other kinds, including collector and session, get nothing.
+// tokens stay read-only and no token can review. The private guard restricts
+// agent bearers to sync. Other kinds, including collector and session, get nothing.
 var ceilings = map[string][]Capability{
 	"reader": {Read},
 	"agent":  {Read, Edit, Run},
