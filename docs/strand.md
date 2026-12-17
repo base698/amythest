@@ -43,10 +43,35 @@ The server panel reads published projects. Select a status chip on a
 project or branch to see the matching beads. **Working** counts beads
 marked in progress. **Outstanding** includes work waiting on prerequisites.
 Completed cards count toward **Done** even when hidden from the graph.
-Select a task to view it in Amythest. Refresh to read an updated snapshot.
+The picker shows cached counts while it refreshes up to four projects at a time.
+The cache stores counts under a key for the endpoint, signed-in account and project.
+Select a task to see its artifacts and local matches in Herdr. **View session**
+opens the native inspector where you can jump to or resume a session. **Open
+in Amythest** opens the browser. Select a group to enter it. If a report is
+pinned, **Open goal** opens the [group goal](strand-preview.md#group-goals).
+Refresh to read an updated snapshot.
 Choose **Local Beads** for live sessions, or set `strand.viewer` to
 `local` to make that the default. Switching views does not copy a project,
 change a session binding or configure replication.
+
+### Pair a server project with a local session library
+
+Pairing is optional and specific to this device. Use a project key from
+`amy strand` under `keys`. In the local library directory beside `beads/`
+(create no new library), add a private `server-links.json` entry mapping
+that key to the source project and the matching local root epic.
+
+```json
+{
+  "<key of the project being viewed>": { "Example project": "wg-example" }
+}
+```
+
+A board can have its own key pointing at the same source project. Only
+an exact bead or an explicit card association under that root matches.
+Titles and server session identifiers cannot select a terminal. Removing
+the entry disables the pairing. A different endpoint or account requires
+its own key.
 
 ## Following a local Strand in Herdr
 

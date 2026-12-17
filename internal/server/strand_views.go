@@ -86,6 +86,16 @@ func (s *Server) mountStrandViews(raw string) {
 					return
 				}
 				links.attach(&view)
+				// Keep the owning project and bead on every linked file. Only
+				// the underlying publication can authorize its discovery.
+				if s.strandOutputs != nil {
+					for _, n := range view.Nodes {
+						for j := range n.Related {
+							ref := &n.Related[j]
+							ref.Outputs = s.strandOutputs(r, ref.Project, ref.Bead)
+						}
+					}
+				}
 				s.writeJSON(w, view)
 				return
 			}

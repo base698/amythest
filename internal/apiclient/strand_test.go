@@ -21,6 +21,10 @@ func TestStrandViewerOptIn(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]string{"user": "owner", "csrf": "csrf-token"})
 			return
 		}
+		if r.URL.Path == "/notes/kanban/api/session" && r.Method == "GET" {
+			json.NewEncoder(w).Encode(map[string]string{"user": "owner", "csrf": "csrf-token"})
+			return
+		}
 		if r.URL.Path != "/notes/kanban/api/strand" || r.Method != "GET" || r.Header.Get("Cookie") != "amythest_kanban_session=test-session" {
 			t.Error("unexpected request")
 			w.WriteHeader(400)
@@ -74,7 +78,7 @@ func TestStrandViewerOptIn(t *testing.T) {
 		t.Fatal("invalid server read", err)
 	}
 	buf, _ := json.Marshal(data)
-	for _, forbidden := range []string{"private", "secret", "unexpected.invalid", "test-session", "csrf-token"} {
+	for _, forbidden := range []string{"private", "secret", "unexpected.invalid", "test-session", "csrf-token", "owner"} {
 		if strings.Contains(string(buf), forbidden) {
 			t.Fatal("unexpected viewer data")
 		}
@@ -99,6 +103,77 @@ func TestStrandViewerOptIn(t *testing.T) {
 		if _, err := StrandViewer(ctx, cfg, ""); err == nil {
 			t.Fatal("accepted unsafe endpoint")
 		}
+	}
+}
+
+func TestStrandKeys(t *testing.T) {
+	var status, logins atomic.Int32
+	var user atomic.Value
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/kanban/api/strand":
+			if project := r.URL.Query().Get("project"); project != "" {
+				json.NewEncoder(w).Encode(map[string]any{"project": project, "nodes": []any{}})
+				return
+			}
+			w.Write([]byte(`["First","Second"]`))
+		case "/kanban/api/session":
+			// Reject the old session once, as when it expires between reads.
+			if code := status.Swap(0); code != 0 {
+				w.WriteHeader(int(code))
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]string{"user": user.Load().(string), "csrf": "csrf"})
+		case "/kanban/api/login":
+			logins.Add(1)
+			http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "renewed", Path: "/"})
+			json.NewEncoder(w).Encode(map[string]string{"user": "other", "csrf": "csrf"})
+		default:
+			t.Error("unexpected request")
+		}
+	})
+	first, second := httptest.NewServer(handler), httptest.NewServer(handler)
+	defer first.Close()
+	defer second.Close()
+	t.Setenv("KANBAN_USERNAME", "configured")
+	t.Setenv("KANBAN_PASSWORD", "test")
+	read := func(srv *httptest.Server, account, project string) map[string]string {
+		t.Helper()
+		user.Store(account)
+		cfg := Config{Endpoint: srv.URL, SessionFile: filepath.Join(t.TempDir(), "session.json"), Strand: StrandConfig{Viewer: "amythest"}}
+		if _, err := New(cfg).storeSession(sessionCookie+"=test", "csrf"); err != nil {
+			t.Fatal(err)
+		}
+		view, err := ReadStrand(t.Context(), cfg, project, "")
+		if err != nil || (project == "" && len(view.Projects) != 2) || (project != "" && view.Nodes == nil) {
+			t.Fatal("missing data", err)
+		}
+		return view.Keys
+	}
+	list := read(first, "one", "")
+	seen := map[string]bool{}
+	for _, keys := range []map[string]string{list, read(first, "two", ""), read(second, "one", "")} {
+		for _, project := range []string{"First", "Second"} {
+			if key := keys[project]; len(key) != 32 || seen[key] {
+				t.Fatal("key does not separate endpoint, account and project")
+			}
+			seen[keys[project]] = true
+		}
+	}
+	if one := read(first, "one", "Second"); len(one) != 1 || one["Second"] != list["Second"] {
+		t.Fatal("project key differs from its list key")
+	}
+	// The data stays readable, but an unconfirmed account gets no cache key.
+	for _, code := range []int32{http.StatusNotFound, http.StatusInternalServerError, http.StatusUnauthorized} {
+		for _, project := range []string{"", "First"} {
+			status.Store(code)
+			if keys := read(first, "one", project); keys != nil {
+				t.Fatal("issued a key for an unconfirmed account")
+			}
+		}
+	}
+	if logins.Load() != 2 || read(first, "", "") != nil {
+		t.Fatal("unexpected sign-in or key")
 	}
 }
 

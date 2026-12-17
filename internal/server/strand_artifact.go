@@ -36,13 +36,14 @@ type strandPublication struct {
 	Reader  string `json:"reader"`
 	OID     string `json:"oid"`
 	Size    int64  `json:"size"`
+	Goal    string `json:"goal,omitempty"`
 }
 
 // Do not let JSON's last-key-wins or case folding silently change a grant.
 func (g *strandPublication) UnmarshalJSON(data []byte) error {
 	invalid := errors.New("invalid Strand publication grant")
 	fields := map[string]any{
-		"project": &g.Project, "bead": &g.Bead, "reader": &g.Reader, "oid": &g.OID, "size": &g.Size,
+		"project": &g.Project, "bead": &g.Bead, "reader": &g.Reader, "oid": &g.OID, "size": &g.Size, "goal": &g.Goal,
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
@@ -54,8 +55,12 @@ func (g *strandPublication) UnmarshalJSON(data []byte) error {
 		if err != nil || fields[key] == nil || dec.Decode(fields[key]) != nil {
 			return invalid
 		}
+		if key == "goal" && (!preview.ValidName(g.Goal) || filepath.Ext(g.Goal) != ".html") {
+			return invalid
+		}
 		delete(fields, key)
 	}
+	delete(fields, "goal") // optional, always an explicit administrator choice
 	if len(fields) != 0 {
 		return invalid
 	}
@@ -65,6 +70,7 @@ func (g *strandPublication) UnmarshalJSON(data []byte) error {
 type strandArtifactEntry struct {
 	Path string `json:"path"`
 	Size int64  `json:"size"`
+	Goal bool   `json:"goal,omitempty"`
 }
 
 type strandBundle struct {
@@ -182,11 +188,18 @@ func (s *Server) strandBundles(raw string) map[strand.BeadRef]strandBundle {
 
 		files := make([]strandArtifactEntry, len(m.Inputs))
 		// Selected returns the inputs first, in declaration order.
+		var goal *artifact.Pointer
 		for i, p := range m.Artifacts[:len(m.Inputs)] {
-			files[i] = strandArtifactEntry{Path: p.Path, Size: p.Size}
+			files[i] = strandArtifactEntry{Path: p.Path, Size: p.Size, Goal: p.Path == grant.Goal}
+			if files[i].Goal {
+				goal = &m.Artifacts[i]
+			}
+		}
+		if grant.Goal != "" && goal == nil {
+			return nil
 		}
 		out[ref] = strandBundle{files: files, handler: preview.Handler{
-			Policy: policy, SessionCookie: kanbanSessionCookie,
+			Policy: policy, SessionCookie: kanbanSessionCookie, Goal: goal,
 			Stores: map[string]storage.Store{ref.Project: store},
 		}}
 	}

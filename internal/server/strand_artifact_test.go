@@ -148,7 +148,7 @@ func TestStrandArtifactRoutes(t *testing.T) {
 		return w
 	}
 	catalog := get(list)
-	want, _ := json.Marshal([]strandArtifactEntry{{artifactNote, int64(len(artifactText))}, {"review/report.html", int64(len(artifactReport))}})
+	want, _ := json.Marshal([]strandArtifactEntry{{Path: artifactNote, Size: int64(len(artifactText))}, {Path: "review/report.html", Size: int64(len(artifactReport))}})
 	if strings.TrimSpace(catalog.Body.String()) != string(want) {
 		t.Fatalf("unexpected list %s", catalog.Body)
 	}
@@ -296,5 +296,32 @@ func TestStrandGraphOutputVisibility(t *testing.T) {
 				t.Fatal("mixed credentials reveal files")
 			}
 		})
+	}
+}
+
+func TestStrandExplicitGoal(t *testing.T) {
+	data := t.TempDir()
+	g, _ := artifactFixture(t, data, "wg-test")
+	target := strandArtifactFile + artifactQuery + "&path=review/report.html&view=goal"
+	s, cookie := artifactServer(t, data, "private", artifactSettings(t, g))
+	artifactGet(t, s, cookie, target, 404)
+	g.Goal = "review/report.html"
+	s, cookie = artifactServer(t, data, "private", artifactSettings(t, g))
+	artifactGet(t, s, "", target, 401)
+	artifactGet(t, s, cookie, target+"&view=goal", 400)
+	artifactGet(t, s, cookie, target+"&asset=plots/trace+1.gif", 404)
+	artifactGet(t, s, cookie, strandArtifactFile+artifactQuery+"&path="+url.QueryEscape(artifactNote)+"&view=goal", 404)
+	res := artifactGet(t, s, cookie, target, 200)
+	csp := res.Header().Get("Content-Security-Policy")
+	if !strings.HasPrefix(csp, "sandbox allow-scripts; default-src 'none'") || strings.Contains(csp, "allow-same-origin") || res.Body.String() != artifactReport {
+		t.Fatalf("expected isolated HTML, got %s", csp)
+	}
+	list := artifactGet(t, s, cookie, strandArtifactList+artifactQuery, 200)
+	if strings.Count(list.Body.String(), `"goal":true`) != 1 {
+		t.Fatal(list.Body.String())
+	}
+	g.Goal = "other.html"
+	if s.strandBundles(artifactSettings(t, g)) != nil {
+		t.Fatal("accepted unselected goal")
 	}
 }

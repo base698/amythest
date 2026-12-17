@@ -5,7 +5,7 @@ import { agents, appHome, checking, closeOverlay, exec, focused, hc, nextCommand
 import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands, liveSessions, sessionPanes, locateSession, member, openAction, PR, project,
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
 import { palette } from "./draw.js";
-import { serverScene, serverActivity, liveDrawings } from "./server.js";
+import { serverScene, serverActivity, beadFiles, liveDrawings, countCache, sameSource, limiter } from "./server.js";
 import { render } from "./panels.js";
 
 const empty = () => ({ sessions: [], artifacts: [], warnings: [] });
@@ -70,6 +70,8 @@ export default class Strand extends View {
     this.resetView();
     this.handle.focus();
     if (checking()) return;
+    this.countCache = countCache(localStorage);
+    this.countSlot = limiter(4);
     this.readServer(cx);
     const watch = cx => {
       if (!this.saving && !this.loading && !this.reading && !this.plan && !this.organize && !this.linking &&
@@ -90,13 +92,19 @@ export default class Strand extends View {
         } else if (command.startsWith("child-") && this.page === "server") {
           const n = this.serverView?.nodes.find(n => n.id === command.slice(6));
           if (n?.child) this.choose(n, cx);
+        } else if (command.startsWith("bead-") && this.serverView) {
+          const n = this.serverView.nodes.find(n => n.id === command.slice(5));
+          if (n && !n.child) this.inspectServer(n, cx);
+        } else if (command.startsWith("session-") && this.beadPanel) {
+          const match = this.beadPanel.matches.find(m => m.bead === command.slice(8));
+          if (match) this.local(cx, match.graph, match);
         } else if (command === "canvases" && this.serverView) {
           this.pickDrawing(cx);
         } else if (command.startsWith("canvases-") && this.serverView) {
           const n = this.serverView.nodes.find(n => n.id === command.slice(9));
           if (n && !n.child) this.pickDrawing(cx, n);
         } else if (command === "parent" && this.page === "server") this.serverBack(cx);
-        else if (command === "parent" && this.page === "board" && this.parents?.length) {
+        else if (command === "parent" && this.page === "board" && (this.parents?.length || this.returnToServer)) {
           this.back(cx);
         } else if (command === "organize" && this.page === "board") {
           this.manage(cx);
@@ -161,14 +169,17 @@ export default class Strand extends View {
     });
   }
 
-  local(cx, id) {
+  local(cx, id, target = null) {
+    this.returnToServer = target ? { project: this.remote.project, scope: this.scope, graph: id } : null;
+    this.beadPanel = null;
     this.canvasPanel = this.remote = this.serverView = null;
     this.error = "";
     this.pageTo("home", cx);
-    this.load(cx, id);
+    this.load(cx, id, target);
   }
 
   readServer(cx, project = "", scope = "", kind = null) {
+    this.returnToServer = this.beadPanel = null;
     if (project !== this.remote?.project) this.showDone = false;
     const id = ++this.loadId;
     this.revision++;
@@ -189,25 +200,21 @@ export default class Strand extends View {
         if (project) {
           this.serverScope(scope, cx);
           if (this.activity.buckets[kind]?.length) this.activityKind = kind;
+          this.countCache.save(data.keys?.[project], serverActivity(data));
         } else {
-          // Populate the picker progressively. Opening a project cancels the
-          // remaining reads and always fetches that project's current data.
+          // Show the last counts for this verified list, then check them all.
+          // Opening a project cancels the remaining reads and always fetches
+          // that project's current data.
+          this.countKeys = data.keys;
+          this.summaries = this.countCache.open(data);
           cx.notify();
-          for (const name of data.projects || []) {
-            try {
-              const d = await this.call({ op: "viewer", project: name });
-              if (id !== this.loadId) return;
-              if (d.base !== data.base || d.project !== name) throw new Error();
-              this.summaries.set(name, serverActivity(d));
-            } catch {
-              if (id !== this.loadId) return;
-              this.summaries.set(name, null);
-            }
-            cx.notify();
-          }
+          await Promise.all((data.projects || []).map(name =>
+            this.countSlot(() => this.readCounts(cx, id, data, name))));
+          if (id !== this.loadId) return;
         }
       } catch {
         if (id !== this.loadId) return;
+        this.countCache.drop(this.countKeys?.[project]);
         this.remote = this.serverView = null;
         this.error = "Cannot read Amythest. Check amy strand or choose Local Beads.";
       }
@@ -216,8 +223,38 @@ export default class Strand extends View {
     });
   }
 
+  async readCounts(cx, id, list, name) {
+    // Reads still queued for a list the user has left never start.
+    if (id !== this.loadId) return;
+    let state = null, key;
+    try {
+      const data = await this.call({ op: "viewer", project: name });
+      if (id !== this.loadId) return;
+      if (!sameSource(list, name, data)) {
+        // Every count on this list belongs to the previous source.
+        this.loadId++;
+        this.remote = null;
+        this.summaries = new Map();
+        this.reading = false;
+        this.error = "The Amythest endpoint or account changed. Refresh to read its projects.";
+        cx.notify();
+        return;
+      }
+      if (data.project !== name) throw new Error();
+      state = serverActivity(data);
+      key = data.keys?.[name];
+    } catch {
+      if (id !== this.loadId) return;
+    }
+    // An error can mean that access was removed. Forget the old count.
+    if (key) this.countCache.save(key, state);
+    else this.countCache.drop(list.keys?.[name]);
+    this.summaries.set(name, state);
+    cx.notify();
+  }
+
   serverScope(scope, cx) {
-    this.canvasPanel = this.activityKind = null;
+    this.beadPanel = this.canvasPanel = this.activityKind = null;
     this.scope = scope;
     this.serverView = serverScene(this.remote, scope, this.size, this.showDone);
     this.activity = this.serverView.activity;
@@ -234,7 +271,33 @@ export default class Strand extends View {
     else closeOverlay(props().overlay);
   }
 
+  inspectServer(node, cx) {
+    const remote = this.remote, source = remote.nodes.find(n => n.id === node.id);
+    if (!source) return;
+    this.canvasPanel = this.activityKind = null;
+    const key = remote.keys?.[remote.project];
+    const refs = [{project:remote.project, bead:node.id},
+      ...(source.related || []).map(({project, bead}) => ({project, bead}))];
+    const panel = this.beadPanel = { node, loading: !!key, matches: [],
+      files: beadFiles(remote, source) };
+    cx.notify();
+    if (!key) return;
+    cx.spawn(async cx => {
+      try {
+        const matches = await this.call({op:"session-links", key, refs});
+        if (this.beadPanel !== panel) return;
+        panel.matches = matches;
+      } catch {
+        panel.error = "Could not read local sessions.";
+      }
+      if (this.beadPanel !== panel) return;
+      panel.loading = false;
+      cx.notify();
+    });
+  }
+
   pickDrawing(cx, node, open, web = false) {
+    this.beadPanel = null;
     this.activityKind = null;
     const panel = this.canvasPanel = {node, loading: !!node};
     cx.notify();
@@ -295,7 +358,7 @@ export default class Strand extends View {
     });
   }
 
-  load(cx, openId) {
+  load(cx, openId, target = null) {
     const id = ++this.loadId;
     this.reading = true;
     cx.spawn(async cx => {
@@ -307,7 +370,8 @@ export default class Strand extends View {
         this.error = "";
         if (openId) {
           const graph = graphs.find(g => g.id === openId);
-          if (graph) this.open(graph, cx);
+          if (graph && (!target || graph.members.some(m => m.bead === target.bead))) this.open(graph, cx, target);
+          else if (target) this.error = "That local session has moved. Refresh the Strand.";
         }
       } catch (e) {
         this.error = "Cannot load saved Strands. " + e.message;
@@ -589,7 +653,7 @@ export default class Strand extends View {
 
   showActivity(kind, cx, graph = this.serverView || this.graph) {
     if (this.page === "server") {
-      this.canvasPanel = null;
+      this.beadPanel = this.canvasPanel = null;
       if (!this.serverView) return this.readServer(cx, graph.id, "", kind);
       this.activityKind = this.activityKind === kind ? null : kind;
       cx.notify();
@@ -611,7 +675,7 @@ export default class Strand extends View {
       if (item.kind === "done") this.showDone = true;
       this.serverScope(item.scope, cx);
       const node = this.serverView.nodes.find(n => n.id === item.id);
-      if (node) this.openServerURL(node.href, cx);
+      if (node) this.inspectServer(node, cx);
       return;
     }
     const graph = this.graphs.find(g => g.id === item.graph);
@@ -655,7 +719,7 @@ export default class Strand extends View {
 
   choose(n, cx) {
     if (this.canvasPanel && !n.child) return this.pickDrawing(cx, n);
-    if (this.page === "server") return n.child ? this.serverScope(n.id, cx) : this.openServerURL(n.href, cx);
+    if (this.page === "server") return n.child ? this.serverScope(n.id, cx) : this.inspectServer(n, cx);
     if (n.workgraph && !this.linking) return this.open(n.workgraph, cx);
     if (this.linking) {
       if (!this.source) { this.source = n.id; cx.notify(); return; }
@@ -698,6 +762,8 @@ export default class Strand extends View {
 
   back(cx) {
     if (this.saving) return;
+    const back = this.returnToServer;
+    if (back && this.graph?.id === back.graph) return this.readServer(cx, back.project, back.scope);
     if (this.parents?.length) this.open(this.parents[0], cx);
     else this.home(cx);
   }

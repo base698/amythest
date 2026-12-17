@@ -4,6 +4,23 @@ Amythest serves selected files from a private [object store](strand-storage.md).
 Web and Herdr open the same authenticated URLs. Only the server needs storage
 access. Neither the project snapshot nor the link grants permission.
 
+## Group goals
+
+An administrator can designate one reviewed, self-contained HTML report
+as a group's goal. Set the optional `goal` field on that group's grant to
+the exact selected path, such as `results/summary.html`. The file must be
+a selected `.html` input of the pinned manifest and at most 12 MiB. A bad
+path invalidates the registry. Only the matching authenticated reader sees
+the goal link in the group header. No URL in the report or snapshot can
+choose the goal.
+
+The separate `view=goal` link opens a sandboxed document with an opaque
+origin. It allows inline scripts and styles and embedded data images.
+It blocks access to the parent site, network fetches, downloads, popups
+and persistent browser storage. Review any navigation links before pinning
+and serve supporting files through their own authorized artifact links.
+Raw and Preview keep their usual restrictions even for this path.
+
 ## Server opt-in
 
 The two routes require private authentication, Kanban credentials and an

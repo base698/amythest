@@ -2,15 +2,24 @@ package apiclient
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // The panel consumes a small display model. Filesystem paths, credentials,
 // free-form metadata and executable actions are never part of this contract.
+type StrandOutput struct {
+	Path string `json:"path"`
+	Goal bool   `json:"goal,omitempty"`
+}
+
 type StrandNode struct {
 	ID           string   `json:"id"`
 	Title        string   `json:"title"`
@@ -30,16 +39,15 @@ type StrandNode struct {
 		ID    string `json:"id"`
 	} `json:"card,omitempty"`
 	Related []struct {
-		Project string `json:"project"`
-		Bead    string `json:"bead"`
+		Outputs []StrandOutput `json:"outputs,omitempty"`
+		Project string         `json:"project"`
+		Bead    string         `json:"bead"`
 	} `json:"related,omitempty"`
 	Waiting []struct {
 		Kind string `json:"kind"`
 		Bead string `json:"bead,omitempty"`
 	} `json:"waiting,omitempty"`
-	Outputs []struct {
-		Path string `json:"path"`
-	} `json:"outputs,omitempty"`
+	Outputs []StrandOutput `json:"outputs,omitempty"`
 }
 
 // Extra text and comments are returned only on an exact bead lookup.
@@ -67,6 +75,35 @@ type StrandView struct {
 	Projects []string      `json:"projects,omitempty"`
 	Project  string        `json:"project,omitempty"`
 	Nodes    []StrandNode  `json:"nodes,omitempty"`
+	// Keys maps each project in this response to an opaque cache key. It is
+	// empty when the account behind the response cannot be confirmed.
+	Keys map[string]string `json:"keys,omitempty"`
+}
+
+// strandKeys separates cached counts by endpoint, signed-in account and
+// project. The server names the account: a cached session can outlive a change
+// to the configured username. Failure only disables caching.
+func strandKeys(ctx context.Context, c *Client, projects ...string) map[string]string {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	sess := c.session
+	var account struct {
+		User string `json:"user"`
+	}
+	// A new sign-in here may belong to another account than the data just read.
+	if err := c.do(ctx, http.MethodGet, "/kanban/api/session", nil, &account); err != nil || account.User == "" || c.session != sess {
+		return nil
+	}
+	keys := make(map[string]string, len(projects))
+	for _, project := range projects {
+		raw, err := json.Marshal([]string{"strand-counts", c.cfg.KanbanBase(), account.User, project})
+		if err != nil {
+			return nil
+		}
+		sum := sha256.Sum256(raw)
+		keys[project] = hex.EncodeToString(sum[:16])
+	}
+	return keys
 }
 
 // StrandViewer never logs in or makes requests in local mode. A server
@@ -99,7 +136,9 @@ func ReadStrand(ctx context.Context, cfg Config, project, bead string) (StrandVi
 	const path = "/kanban/api/strand"
 	view := StrandView{Viewer: "amythest", Base: cfg.KanbanBase()}
 	if project == "" {
-		err = c.do(ctx, http.MethodGet, path, nil, &view.Projects)
+		if err = c.do(ctx, http.MethodGet, path, nil, &view.Projects); err == nil {
+			view.Keys = strandKeys(ctx, c, view.Projects...)
+		}
 	} else if bead != "" {
 		var data struct {
 			Project string         `json:"project"`
@@ -131,7 +170,10 @@ func ReadStrand(ctx context.Context, cfg Config, project, bead string) (StrandVi
 		if err == nil && (data.Project != project || data.Nodes == nil) {
 			return StrandView{}, errors.New("unexpected Strand project response")
 		}
-		view.Project, view.Nodes = data.Project, data.Nodes
+		if err == nil {
+			view.Project, view.Nodes = data.Project, data.Nodes
+			view.Keys = strandKeys(ctx, c, project)
+		}
 	}
 	if err != nil {
 		return StrandView{}, errors.New("Cannot read Strand. Check the endpoint, sign-in and project access.")

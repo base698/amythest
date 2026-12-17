@@ -7,7 +7,8 @@ import { Markdown } from './MarkdownView'
 import { StrandHistoryInspector } from './StrandHistoryInspector'
 import { KANBAN_MOUNT, NOTES_BASE } from './mount.ts'
 import { StrandNotesInspector } from '../src/strandNotesInspector'
-import { StrandArtifacts } from './StrandArtifacts'
+import { ArtifactArea, ArtifactJump, useStrandArtifacts } from './StrandArtifacts'
+import { beadSources } from './strandArtifactSources.ts'
 import { asCard, waitReasons, isPrerequisite, linkError, reaches, strandPath, type Bead, type Draft, type Hierarchy } from './strandViews.ts'
 
 type Props = {
@@ -35,6 +36,8 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
   const nested = children.get(node.id) || []
   const links = node.dependencies || []
   const error = target ? linkError(nodes, node, target, kind) : ''
+  const artifacts = useStrandArtifacts(section === 'details' && source
+    ? beadSources(source.projectId || source.project, node) : [], source?.revision)
 
   function link(id: string, label: string, remove?: () => void) {
     const other = nodes.get(id)
@@ -83,6 +86,7 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
       </Activity>
     </div>
     <div role="tabpanel" id="strand-panel-details" aria-labelledby="strand-tab-details" hidden={section !== 'details'}>
+      <ArtifactJump catalog={artifacts} />
       <div className="card-story"><CardProgress card={card} /></div>
       {node.card?.doneAt && <p>Archived <time dateTime={node.card.doneAt}>{new Date(node.card.doneAt).toLocaleDateString()}</time></p>}
       {!!node.related?.length && <section className="strand-related">
@@ -115,6 +119,7 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
         {draft && <button className="quiet" type="button" onClick={() => onEdit()}>Discard bead draft</button>}
       </div> : card.description && <div className="card-story"><Markdown text={card.description} /></div>}
       {saveControl}
+      <ArtifactArea catalog={artifacts} />
       {node.card && <section className="strand-card-comments">
         {node.column !== 'done' && <a target="_blank" rel="noopener noreferrer"
           href={`${KANBAN_MOUNT}/${encodeURIComponent(node.card.board)}#card-${encodeURIComponent(node.card.id)}`}>
@@ -134,7 +139,6 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
             edits.current.project_id === source.projectId &&
             <StrandNotesInspector base={NOTES_BASE} current={edits.current} bead={node.id}
               csrf={source.projectId ? canvasCSRF : edits.csrf} />}
-          <StrandArtifacts project={source.projectId || source.project} bead={node.id} />
         </Fragment>}
       {node.parent && link(node.parent, node.parent === hierarchy.root?.id ? 'Project' : 'Parent')}
       {!!node.inputs?.length && <><h3>Handoffs</h3>

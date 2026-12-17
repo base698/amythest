@@ -63,11 +63,12 @@ func (s *Server) strandBoardView(project, id string) (strandView, error) {
 // A correspondence is a navigation aid, never a dependency, a status
 // transition, or authority to move work between projects.
 type strandRelated struct {
-	Project string `json:"project"`
-	Bead    string `json:"bead"`
-	Title   string `json:"title"`
-	State   string `json:"state"`
-	Note    string `json:"note,omitempty"`
+	Outputs []strandArtifactEntry `json:"outputs,omitempty"`
+	Project string                `json:"project"`
+	Bead    string                `json:"bead"`
+	Title   string                `json:"title"`
+	State   string                `json:"state"`
+	Note    string                `json:"note,omitempty"`
 }
 
 type strandMatch struct {

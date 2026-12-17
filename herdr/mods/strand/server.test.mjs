@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { serverScene, liveDrawings } from "./server.js";
+import { beadFiles, serverScene, serverActivity, liveDrawings, countCache, sameSource, limiter } from "./server.js";
 
 const size = {width: 1200, height: 740};
 const data = {
@@ -84,6 +84,64 @@ test("completed cards stay in totals and independent cards have no invented edge
   assert.deepEqual(top.activity,expanded.activity);
 });
 
+const key = n => String(n).repeat(32);
+const storage = (value = null) => ({ value, getItem() { return this.value; }, setItem(_, v) { this.value = v; } });
+
+test("the count cache keeps only opaque keys and numbers for the verified list", () => {
+  const store = storage(), cache = countCache(store);
+  cache.save(key(1), serverActivity(data));
+  cache.save(key(2), serverActivity(data));
+  assert.deepEqual(JSON.parse(store.value), {[key(1)]:[0,1,3,0], [key(2)]:[0,1,3,0]});
+  const found = cache.open({projects:["Plan","New"], keys:{Plan:key(1), New:key(3)}});
+  assert.deepEqual([...found], [["Plan", {cached:true, total:3, counts:{review:0, working:1, outstanding:3, done:0}}]]);
+  // Another account, endpoint or project has another key. Old entries go away.
+  assert.deepEqual(Object.keys(JSON.parse(store.value)), [key(1)]);
+  assert.equal(cache.open({projects:["Plan"], keys:{Plan:key(4)}}).size, 0);
+  assert.equal(store.value, "{}");
+});
+
+test("a missing key, damaged storage or a failed write only disables the cache", () => {
+  const store = storage(), cache = countCache(store);
+  for (const bad of [undefined, "Plan", "__proto__", key(1) + "0"]) cache.save(bad, serverActivity(data));
+  cache.drop(undefined);
+  assert.equal(store.value, null);
+  cache.save(key(1), serverActivity(data));
+  const saved = store.value;
+  assert.equal(cache.open({projects:["Plan"]}).size, 0);
+  assert.equal(store.value, saved);
+  const list = {projects:["Plan"], keys:{Plan:key(1)}};
+  for (const bad of ["{", "null", "[]", "7", ...["x", [1,2,3], [1,2,3,-1], [0,0,"1",0], {title:"Plan"}].map(v => JSON.stringify({[key(1)]:v}))])
+    assert.equal(countCache(storage(bad)).open(list).size, 0, bad);
+  const full = { getItem: () => saved, setItem() { throw new Error("full"); } };
+  countCache(full).save(key(2), serverActivity(data));
+  assert.equal(countCache(full).open(list).size, 1);
+});
+
+test("a count must come from the endpoint and account of its list", () => {
+  const list = {base:data.base, keys:{Plan:key(1)}};
+  assert.ok(sameSource(list, "Plan", {base:data.base, keys:{Plan:key(1)}}));
+  assert.ok(sameSource(list, "Plan", {base:data.base}));
+  assert.ok(!sameSource(list, "Plan", {base:data.base, keys:{Plan:key(2)}}));
+  assert.ok(!sameSource(list, "Plan", {base:"https://elsewhere.invalid/kanban", keys:{Plan:key(1)}}));
+  assert.ok(!sameSource(list, "Plan", {viewer:"local"}));
+});
+
+test("the limiter bounds work and releases its slot after an error", async () => {
+  const slot = limiter(2);
+  let active = 0, peak = 0;
+  const work = i => slot(async () => {
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    if (i % 2) throw new Error("denied");
+    return i;
+  });
+  const results = await Promise.allSettled([0,1,2,3,4,5].map(work));
+  assert.deepEqual(results.map(r => r.status), ["fulfilled","rejected","fulfilled","rejected","fulfilled","rejected"]);
+  assert.equal(peak, 2);
+  assert.equal(await work(6), 6);
+});
+
 test("native drawing links bind the active source, project and bead", () => {
   const item = {id:"abcdefghijkl", title:"Sketch", rev:2, editor:"file:///unexpected", command:"ignored"};
   const result = {project:data.project, base:data.base, bead:"a", items:[item]};
@@ -93,4 +151,18 @@ test("native drawing links bind the active source, project and bead", () => {
       {items:[item,item]}, {items:[{...item,id:"last"}]}, {items:[{...item,rev:-1}]}]) {
     assert.throws(() => liveDrawings(data, "a", {...result, ...patch}));
   }
+});
+
+test("group goals and linked media retain the authorized origin and owner", () => {
+  const group = { ...data.nodes[1], outputs:[{path:"demo.html", goal:true, href:"file:///private"}] };
+  const card = { id:"card", parent:"first", related:[{project:"Source", bead:"source-a",
+    outputs:[{path:"video/a & b.mp4", href:"file:///private"}]}] };
+  const graph = {...data, nodes:[data.nodes[0], group, card]};
+  const scene = serverScene(graph, group.id, size);
+  assert.equal(scene.goalURL, data.base + "/api/strand/artifact?view=goal&project=Study%20%26%20preparation&bead=first&path=demo.html");
+  assert.equal(scene.results.length, 0);
+  assert.equal(serverScene(graph, "", size).goalURL, "");
+  const [media] = beadFiles(graph, card);
+  assert.equal(media.kind, "media");
+  assert.equal(media.href, data.base + "/api/strand/artifact?view=preview&project=Source&bead=source-a&path=video%2Fa%20%26%20b.mp4");
 });

@@ -46,22 +46,25 @@ const activityInk = (c, kind) => ({ working: c.blue, review: c.orange, done: c.m
 
 function counts(ui, c, state, graph) {
   const compact = ui.width < 810;
+  // A cached state has totals only. Its chips still open the current tasks.
+  const size = kind => state.cached ? state.counts[kind] || 0 : state.buckets[kind].length;
   const kinds = ["review", "working"];
-  if (state.buckets.queued.length) kinds.push("queued");
+  if (size("queued")) kinds.push("queued");
   kinds.push("outstanding", "done");
-  return row().gap(6).children(kinds.map(kind => {
-    const items = state.buckets[kind], active = (ui.serverView || ui.graph)?.id === graph.id && ui.activityKind === kind;
-    const value = kind === "done" ? items.length + "/" + state.total : String(items.length);
-    const color = items.length ? activityInk(c, kind) : c.muted;
+  return row().gap(6).when(!!state.cached, d => d.opacity(0.68)).children(kinds.map(kind => {
+    const total = size(kind), active = (ui.serverView || ui.graph)?.id === graph.id && ui.activityKind === kind;
+    const value = kind === "done" ? total + "/" + state.total : String(total);
+    const color = total ? activityInk(c, kind) : c.muted;
     const name = compact && kind === "review" ? "Review" : compact && kind === "outstanding" ? "Left" : activityNames[kind];
-    const tip = ui.page === "server" && kind === "working" ? "Beads marked in progress in Amythest. Live sessions appear in Local Beads." :
+    const tip = state.cached ? "Last known count. Checking Amythest…" :
+      ui.page === "server" && kind === "working" ? "Beads marked in progress in Amythest. Live sessions appear in Local Beads." :
       kind === "outstanding" ? "All unfinished tasks in this Strand and its children, including active and waiting tasks" :
-      items.length ? "Show " + activityNames[kind].toLowerCase() + " · " + items.slice(0, 3).map(i => i.title).join(" · ") :
+      total ? "Show " + activityNames[kind].toLowerCase() + " · " + state.buckets[kind].slice(0, 3).map(i => i.title).join(" · ") :
       "No tasks in this group";
     return row().id("status-" + graph.id + "-" + kind).h(30).px(compact ? 6 : 10).gap(5).rounded(7)
-      .border_1().border_color(active ? color : items.length ? color + "50" : c.border)
-      .bg(active ? color + "30" : items.length ? color + "10" : c.surface).text_color(color).text_size(12)
-      .tooltip(tip).when(items.length > 0 || active, d => d.cursor_pointer().hover(s => s.bg(c.hover))
+      .border_1().border_color(active ? color : total ? color + "50" : c.border)
+      .bg(active ? color + "30" : total ? color + "10" : c.surface).text_color(color).text_size(12)
+      .tooltip(tip).when(total > 0 || active, d => d.cursor_pointer().hover(s => s.bg(c.hover))
         .on_click((_, cx) => { cx.stop_propagation(); ui.showActivity(kind, cx, graph); }))
       .when(!compact, d => d.child(kind === "outstanding" ? icon("layers", color, 14) : kind === "done" ? icon("circle-check", color, 14) :
         kind === "review" ? icon("review", color, 14) : kind === "queued" ? icon("clock", color, 14) :
@@ -484,7 +487,9 @@ function dependencies(ui, c) {
 function graphBar(ui, c) {
   const n = ui.controller;
   let bar = row().h(47).px(15).gap(8).border_b_1().border_color(c.border);
-  if (ui.parents.length) bar = bar.child(button(c, "back-up", "←  " + ui.parents[0].name, cx => ui.back(cx))
+  if (ui.returnToServer?.graph === ui.graph.id)
+    bar = bar.child(button(c, "back-server", "←  " + ui.returnToServer.project, cx => ui.back(cx)));
+  else if (ui.parents.length) bar = bar.child(button(c, "back-up", "←  " + ui.parents[0].name, cx => ui.back(cx))
     .max_w(ui.width * 0.28).tooltip("Back to " + ui.parents[0].name));
   if (n) {
     bar = bar.child(row().id("controller").flex_1().min_w(0).gap(8).h(32).rounded(5).cursor_pointer()
@@ -607,8 +612,34 @@ function drawingRail(ui, c) {
         .child(button(c, "editor-" + item.id, "Web editor ↗", cx => ui.pickDrawing(cx, node, item, true)))))));
 }
 
-// Server data has a dedicated surface with no session, drag/drop, sharing,
-// approval, or local mutation controls. Navigation never rebinds a workspace.
+
+function beadRail(ui, c) {
+  const {node, matches, files, loading, error} = ui.beadPanel;
+  return v_flex().min_h(0).border_l_1().border_color(c.border).bg(c.surface)
+    .when(ui.width > 580, d => d.w(340).flex_none()).when(ui.width <= 580, d => d.flex_1())
+    .child(row().px(14).h(46).gap(8).border_b_1().border_color(c.border)
+      .child(text(node.provider).font_semibold()).child(text(node.remoteState).text_color(c.muted).flex_1())
+      .child(button(c, "bead-close", "", () => { ui.beadPanel = null; }, false, "x")))
+    .child(v_flex().id("selected-" + node.id).flex_1().min_h(0).overflow_y_scrollbar().gap(10).p(14)
+      .child(div().child(node.title).font_semibold().text_size(16))
+      .when(loading, d => d.child(text("Checking local sessions…").text_color(c.muted)))
+      .when(!loading && !matches.length, d => d.child(div().child(error || "No local session linked to this bead.").text_color(c.muted)))
+      .children(matches.map((m, i) => v_flex().p(10).rounded(8).gap(8).bg(c.raised)
+        .child(text(m.group).text_size(12).text_color(c.muted).tooltip(m.group))
+        .child(div().child(m.title).font_medium())
+        .child(button(c, "session-" + i, m.provider === "Test" ? "View test steps" : "View " + m.provider + " session",
+          cx => ui.local(cx, m.graph, m), true))))
+      .child(row().gap(8)
+        .child(button(c, "web-bead", "Open in Amythest ↗", cx => ui.openServerURL(node.href, cx)))
+        .child(button(c, "bead-canvas", "Canvas", cx => ui.pickDrawing(cx, node))))
+      .when(!!files.length, d => d.child(text("Artifacts · " + files.length).font_semibold()))
+      .children(files.map((f,i) => row().id("attached-" + i).cursor_pointer().h(36).gap(7)
+        .tooltip(f.target).on_click((_, cx) => ui.openFile(f, cx))
+        .child(icon(f.kind, c.blue, 16)).child(text(f.title).flex_1()).child(text("↗")))));
+}
+
+// Only explicit local matches open the native inspector. Server-supplied
+// terminal commands and paths are never used to jump to a session.
 function serverPanel(ui, c) {
   const data = ui.remote, scene = ui.serverView;
   const top = row().h(58).px(18).gap(10).border_b_1().border_color(c.border)
@@ -624,7 +655,7 @@ function serverPanel(ui, c) {
   if (!scene) {
     const projects = data.projects || [];
     return panel.child(v_flex().id("server-projects").flex_1().min_h(0).overflow_y_scrollbar().p(24).gap(10)
-      .child(text(number(projects.length, "project")).text_color(c.muted))
+      .child(text(number(projects.length, "project") + (ui.reading && projects.length ? "   ·   Updating counts…" : "")).text_color(c.muted))
       .children(projects.map((name, i) => row().id("project-" + i).h(ui.width < 690 ? 88 : 62).px(18).gap(14).rounded(9)
         .bg(c.raised).border_1().border_color(c.border).hover(d => d.border_color(c.blue)).cursor_pointer()
         .on_click((_, cx) => ui.readServer(cx, name))
@@ -639,6 +670,7 @@ function serverPanel(ui, c) {
   return panel.child(activityBar(ui, c)).child(row().h(48).px(16).gap(10).border_b_1().border_color(c.border)
     .child(button(c, "server-back", "← " + (ui.scope ? "Parent" : "Projects"), cx => ui.serverBack(cx)))
     .child(text(scene.title).font_semibold().flex_1().text_size(15))
+    .when(!!scene.goalURL, d => d.child(button(c, "group-goal", "Open goal ↗", cx => ui.openServerURL(scene.goalURL, cx), true)))
     .when(!!scene.linked, d => d.child(button(c, "linked", "Open " + scene.linked, cx => ui.readServer(cx, scene.linked), false, "graph")))
     .when(!!scene.archived, d => d.child(button(c, "server-done", (ui.showDone ? "Hide " : "Show ") + scene.archived + " done",
       cx => { ui.showDone = !ui.showDone; ui.serverScope(ui.scope, cx); }, !!ui.showDone)))
@@ -648,11 +680,12 @@ function serverPanel(ui, c) {
     }, !!ui.canvasPanel)))
     .child(button(c, "server-web", "Open in Amythest ↗", cx => ui.openServerURL(scene.graphURL, cx))))
     .child(h_flex().flex_1().min_h(0).items_stretch()
-      .when((!ui.activityKind && !ui.canvasPanel) || ui.width > 580, d => d.child(scene.nodes.length ? canvas(ui, c) :
+      .when((!ui.activityKind && !ui.canvasPanel && !ui.beadPanel) || ui.width > 580, d => d.child(scene.nodes.length ? canvas(ui, c) :
         text(scene.archived ? "All cards are done." : "No beads in this Strand.").m(20).flex_1()))
       .when(!!ui.activityKind, d => d.child(activityRail(ui, c)))
       .when(!!ui.canvasPanel, d => d.child(drawingRail(ui, c)))
-      .when(!ui.canvasPanel && !ui.activityKind && !!files.length && ui.width > 850, d => d.child(v_flex().id("server-files").w(280).min_h(0).overflow_y_scrollbar().gap(10).p(14)
+      .when(!!ui.beadPanel, d => d.child(beadRail(ui, c)))
+      .when(!ui.beadPanel && !ui.canvasPanel && !ui.activityKind && !!files.length && ui.width > 850, d => d.child(v_flex().id("server-files").w(280).min_h(0).overflow_y_scrollbar().gap(10).p(14)
         .child(text("Outputs · " + files.length).font_semibold().text_size(15))
         .children(files.map((file, i) => row().id("file-" + i).h(38).gap(8).cursor_pointer().tooltip(file.target)
           .on_click((_, cx) => ui.openFile(file, cx)).child(icon(file.kind, c.blue, 17)).child(text(file.title).flex_1()).child(text("↗")))))))
@@ -660,7 +693,7 @@ function serverPanel(ui, c) {
       .child(button(c, "out", "", () => ui.zoom(0.82), false, "minus"))
       .child(button(c, "fit", "Fit", () => ui.fit(true)))
       .child(button(c, "in", "", () => ui.zoom(1.22), false, "plus"))
-      .child(text(ui.error || "Working reflects bead status in Amythest. Choose Local Beads for live sessions.").text_color(c.muted)));
+      .child(text(ui.error || "Select a bead to see its local sessions and artifacts.").text_color(c.muted)));
 }
 
 export function render(ui, c) {
@@ -672,6 +705,7 @@ export function render(ui, c) {
       if (ui.page === "server") {
         if (e.key !== "escape") return;
         if (ui.activityKind) ui.activityKind = null;
+        else if (ui.beadPanel) ui.beadPanel = null;
         else if (ui.canvasPanel) ui.canvasPanel = null;
         else ui.serverBack(cx);
       } else if (e.keystroke === "cmd-f" && ui.page !== "home") ui.input.focus();

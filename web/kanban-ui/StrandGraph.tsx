@@ -5,8 +5,8 @@ import { waitSummary, type Bead, type Drafts, type Hierarchy } from './strandVie
 
 const statuses = { ready: 'Ready', in_progress: 'Working', done: 'Done', verify: 'Verify', triage: 'Triage', backlog: 'Backlog' }
 
-export function StrandGraph({ project, zoom, beads, selection, drafts, onSelect, tree, onDrill }: {
-  project: string; zoom: number; beads: Bead[]; selection: string; drafts: Drafts; onSelect: (id: string) => void
+export function StrandGraph({ project, zoom, scope, beads, selection, drafts, onSelect, tree, onDrill }: {
+  project: string; zoom: number; scope: string; beads: Bead[]; selection: string; drafts: Drafts; onSelect: (id: string) => void
   tree: Hierarchy; onDrill: (id: string) => void
 }) {
   const stage = useRef<HTMLDivElement>(null)
@@ -59,7 +59,8 @@ export function StrandGraph({ project, zoom, beads, selection, drafts, onSelect,
       {beads.map(n => {
         const { x, y } = graph.positions.get(n.id)!
         const wait = waitSummary(n, nodes)
-        const drill = n.workgraph && tree.children.has(n.id)
+        // A flat graph also draws its own scope. That one is already open.
+        const drill = tree.children.has(n.id) && n.id !== scope
         const count = n.childProgress
         const { waiting, working } = tree.activity.get(n.id) || { waiting: 0, working: 0 }
         const state = wait || waiting ? 'waiting' : working ? 'in_progress' : count && count.completed === count.total ? 'done' : n.column
@@ -67,17 +68,23 @@ export function StrandGraph({ project, zoom, beads, selection, drafts, onSelect,
         const upstream = (n.dependencies?.length || 0) + (n.inputs?.length || 0)
         const hint = wait || (count ? count.completed + '/' + count.total + ' done' : upstream ? upstream + ' upstream' : n.assignee || '')
         return <div key={n.id} className="strand-point" style={{ left: x, top: y, width: graph.width, height: graph.height }}>
-          <button type="button" className="strand-node" aria-pressed={n.id === selection}
-            data-card-id={n.id} data-selected={n.id === selection} data-branch={!!drill} data-provider={n.provider}
-            title={[n.title, wait].filter(Boolean).join('\n')} onClick={() => onSelect(n.id)}>
+          <button type="button" className="strand-node" aria-pressed={drill ? undefined : n.id === selection}
+            aria-label={drill ? ['Open ' + (n.title || n.id), label, hint].filter(Boolean).join(', ') : undefined}
+            data-card-id={n.id} data-selected={n.id === selection} data-branch={drill} data-provider={n.provider}
+            title={[n.title, wait].filter(Boolean).join('\n')} onClick={event => {
+              // The second click of a double-click lands on the level just opened.
+              if (event.detail > 1) return
+              if (drill) onDrill(n.id)
+              else onSelect(n.id)
+            }}>
             <span><span>{drafts.has(n.id) ? 'Draft' : n.workgraph ? 'Strand' : n.card ? 'Card' : [n.provider || n.type, n.role].filter(Boolean).join(' · ')}</span>
               <span className="strand-lamp" data-state={state}>{label}</span>
             </span>
             <strong>{n.title || n.id}</strong>
-            <span className={wait ? 'strand-wait' : ''}><span>{hint}</span></span>
+            <span className={wait ? 'strand-wait' : ''}><span>{hint}</span>{drill && <span className="strand-open">Open ›</span>}</span>
           </button>
-          {drill && <button type="button" className="strand-enter" aria-label={'Open ' + n.title}
-            onClick={() => onDrill(n.id)}>Open ›</button>}
+          {drill && <button type="button" className="strand-inspect" aria-label={'Inspect ' + (n.title || n.id)}
+            aria-pressed={n.id === selection} onClick={() => onSelect(n.id)}>Inspect</button>}
         </div>
       })}
     </div>

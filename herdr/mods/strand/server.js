@@ -54,6 +54,88 @@ export function serverActivity(data, scope = "") {
     total:seen.size, done:buckets.done.length };
 }
 
+// Last known chip counts. Storage holds only amy's opaque project keys and
+// four numbers each, never a project name, title, account or session.
+const COUNTS = "strand:counts", kinds = ["review", "working", "outstanding", "done"];
+const validKey = key => typeof key === "string" && /^[0-9a-f]{32}$/.test(key);
+const validCounts = v => Array.isArray(v) && v.length === kinds.length && v.every(n => Number.isSafeInteger(n) && n >= 0);
+
+export function countCache(storage) {
+  // Read before each write, since another Strand window shares the storage.
+  function read() {
+    try {
+      return new Map(Object.entries(JSON.parse(storage.getItem(COUNTS) || "{}") || {})
+        .filter(([key, v]) => validKey(key) && validCounts(v)));
+    } catch { return new Map(); }
+  }
+  function write(entries) {
+    try { storage.setItem(COUNTS, JSON.stringify(Object.fromEntries(entries))); } catch { /* Caching is optional. */ }
+  }
+  return {
+    // Call only with a list the server just returned. Entries outside it
+    // belong to a removed project or another source, so discard them.
+    open(list) {
+      const found = new Map(), kept = new Map(), entries = read();
+      if (!list.keys) return found;
+      for (const name of list.projects || []) {
+        const key = list.keys[name], v = entries.get(key);
+        if (!v) continue;
+        kept.set(key, v);
+        found.set(name, {cached: true, counts: Object.fromEntries(kinds.map((kind, i) => [kind, v[i]])), total: v[2] + v[3]});
+      }
+      if (kept.size !== entries.size) write(kept);
+      return found;
+    },
+    save(key, activity) {
+      if (validKey(key)) write(read().set(key, kinds.map(kind => activity.buckets[kind].length)));
+    },
+    drop(key) {
+      const entries = read();
+      if (entries.delete(key)) write(entries);
+    },
+  };
+}
+
+// The endpoint or account can change while a list refreshes. An unconfirmed
+// account has no key: its authenticated read is shown, but never cached.
+export function sameSource(list, name, data) {
+  const before = list.keys?.[name], now = data.keys?.[name];
+  return data.base === list.base && (!before || !now || before === now);
+}
+
+// Share one limiter per view, so quick navigation cannot multiply reads.
+export function limiter(max) {
+  let active = 0;
+  const waiting = [];
+  return async task => {
+    if (active < max) active++;
+    else await new Promise(resolve => waiting.push(resolve));
+    try { return await task(); }
+    finally {
+      // Hand the slot to the next task directly.
+      if (waiting.length) waiting.shift()();
+      else active--;
+    }
+  };
+}
+
+export function beadFiles(data, node, related = true) {
+  const files = (node.outputs || []).map(f => ({...f, project:data.project, bead:node.id}));
+  for (const ref of (related && node.related) || []) {
+    for (const f of ref.outputs || []) files.push({...f, project:ref.project, bead:ref.bead});
+  }
+  return files.map(f => ({
+    target: f.path, title: basename(f.path), owners: [node.id],
+    kind: /\.(png|gif|jpe?g|mov|mp4|webm)$/i.test(f.path) ? "media" : "doc",
+    href: outputURL({base:data.base, project:f.project}, f.bead, f),
+  }));
+}
+
+function outputURL(data, id, file) {
+  return data.base + "/api/strand/artifact?view=" + (file.goal === true ? "goal" : "preview") +
+    "&project=" + enc(data.project) + "&bead=" + enc(id) + "&path=" + enc(file.path);
+}
+
 export function serverScene(data, scope, size, showDone = false) {
   const {all, byID, roots, root, parent} = hierarchy(data, scope);
   const activity = serverActivity(data, scope);
@@ -66,6 +148,8 @@ export function serverScene(data, scope, size, showDone = false) {
   const ids = new Set(visible.map(n => n.id));
   const href = data.base + "/_strand?view=graph&project=" + enc(data.project);
   const graphURL = href + (scope ? "&scope=" + enc(scope) : "");
+  const goal = parent?.outputs?.find(f => f.goal === true);
+  const goalURL = goal ? outputURL(data, parent.id, goal) : "";
   const nodes = visible.map(n => ({
     id: n.id, title: n.title || n.id, provider: children.has(n.id) ? "Strand" : n.provider || (n.type === "task" ? "Task" : "Bead"),
     remoteKind: taskKind(n), remoteState: taskKind(n) === "review" ? "Needs review" :
@@ -73,11 +157,9 @@ export function serverScene(data, scope, size, showDone = false) {
     child: children.has(n.id), href: graphURL + "&bead=" + enc(n.id), beadStatus: n.column === "done" ? "closed" : n.column,
     time: n.outputs?.length && !n.role ? 1 : 0,
   }));
-  const results = visible.flatMap(n => (n.outputs || []).map(f => ({
-    target: f.path, title: basename(f.path), owners: [n.id],
-    kind: /\.(png|gif|jpe?g|mov|mp4|webm)$/i.test(f.path) ? "media" : "doc",
-    href: data.base + "/api/strand/artifact?view=preview&project=" + enc(data.project) + "&bead=" + enc(n.id) + "&path=" + enc(f.path),
-  })));
+  // Related outputs belong in the card inspector only. They must not
+  // introduce graph edges between otherwise independent board cards.
+  const results = visible.flatMap(n => beadFiles(data, n, false));
   // Collapse endpoints to their visible branch, including cross-branch
   // handoffs. Skip cyclic context links that cannot be ranked in the DAG.
   const branches = new Map(), outgoing = new Map(), edges = [];
@@ -125,7 +207,7 @@ export function serverScene(data, scope, size, showDone = false) {
     view.scene.width = (cols-1)*DX+W;
     view.scene.height = (Math.ceil(nodes.length/cols)-1)*DY+H;
   }
-  return { ...view, results, nodes, archived, graphURL, activity, id:data.project,
+  return { ...view, results, nodes, archived, graphURL, goalURL, activity, id:data.project,
     linked: linked.size === 1 ? [...linked][0] : "",
     title: parent?.title || data.project, previous: parent?.parent === root?.id ? "" : parent?.parent || "" };
 }

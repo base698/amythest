@@ -4,16 +4,22 @@ const width = 242, height = 112, gapX = 72, gapY = 28, margin = 24
 type Point = { x: number; y: number }
 type Edge = { from: string; to: string; kind: 'blocks' | 'related' | 'handoff'; type: string }
 
+// The bead whose children a workgraph draws, or undefined for a flat graph.
+// A selection deeper than the scope shows the level that contains it.
+export function levelOwner({ nodes, root }: Hierarchy, scope: string, selected: string) {
+  const focus = scope ? nodes.get(scope) : root
+  if (!focus || !ancestors(nodes, focus.id).some(n => n.workgraph)) return undefined
+  const path = ancestors(nodes, selected)
+  const at = path.indexOf(focus)
+  return at === -1 || at === path.length - 1 ? focus : path.at(-2)!
+}
+
 // A Herdr workgraph draws one level at a time. Project cross-branch inputs
 // onto those branches, leaving the underlying task links intact for drill-in.
 export function workgraphScene(tree: Hierarchy, scope: string, selected: string, list: Bead[], searching: boolean) {
-  const { nodes, root, children } = tree
-  const focus = nodes.get(scope) || root
-  if (!focus?.workgraph || searching) return { beads: list, scope }
-  const path = ancestors(nodes, selected)
-  const at = path.findIndex(n => n === focus)
-  const owner = at === -1 ? focus : path.slice(at, -1).filter(n => n.workgraph).at(-1) || focus
-  const branches = children.get(owner.id) || []
+  const owner = levelOwner(tree, scope, selected)
+  if (!owner || searching) return { beads: list, scope }
+  const branches = tree.children.get(owner.id) || []
   const branch = new Map<string, string>()
   const cards = new Map(branches.map(n => [n.id, { ...n, dependencies: [] as NonNullable<Bead['dependencies']>, inputs: [] as string[] }]))
   for (const n of list) {

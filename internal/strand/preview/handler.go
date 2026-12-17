@@ -28,6 +28,9 @@ type Handler struct {
 	Policy        *access.Policy
 	Stores        map[string]storage.Store // keyed by verified project ID
 	SessionCookie string                   // empty disables browser sessions
+	// Goal is an explicitly trusted HTML pin for this single-bead handler.
+	// Ordinary HTML previews remain inert even for the same file.
+	Goal *artifact.Pointer
 }
 
 const (
@@ -78,6 +81,17 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable)
 		return
 	}
+	if q.view == "goal" {
+		if h.Goal == nil || q.asset != "" || pin.Path != h.Goal.Path || pin.OID != h.Goal.OID ||
+			pin.Size != h.Goal.Size || extension(pin.Path) != ".html" {
+			fail(w, r, http.StatusNotFound)
+			return
+		}
+		if pin.Size > 12<<20 {
+			fail(w, r, http.StatusRequestEntityTooLarge)
+			return
+		}
+	}
 	render := q.view == "preview" && document(pin.Path)
 	if render && pin.Size > maxDocument {
 		fail(w, r, http.StatusRequestEntityTooLarge)
@@ -96,6 +110,14 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer src.Close()
+	if q.view == "goal" {
+		// Isolate interactive reports from the session, same-origin storage
+		// and network. Only the report's embedded resources are available.
+		header.Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		header.Set("Content-Type", "text/html; charset=utf-8")
+		http.ServeContent(w, r, "", time.Time{}, src)
+		return
+	}
 	if render {
 		serveDocument(w, r, q.ref, pin, src)
 		return
@@ -146,7 +168,7 @@ func parse(raw string) (request, bool) {
 		name: values.Get("path"), asset: values.Get("asset"), view: values.Get("view"),
 	}
 	return q, q.ref.Project != "" && q.ref.Bead != "" && q.name != "" &&
-		(q.view == "raw" || q.view == "preview")
+		(q.view == "raw" || q.view == "preview" || q.view == "goal")
 }
 
 // ValidName checks a decoded project, bead or path. Disallow ambiguous URL

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cardCanvases } from './CardCanvasData.ts'
-import { layoutGraph, workgraphScene } from './strandLayout.ts'
+import { layoutGraph, levelOwner, workgraphScene } from './strandLayout.ts'
 import {
   ancestors, asCard, draftConflict, linkedGraph, linkError, projectBeads, reaches, strandPath, strandRoute, visibleBeads, waitSummary,
   type Bead, type Drafts, type StrandRoute,
@@ -150,6 +150,27 @@ test('workgraph handoffs fold onto immediate branches and drill back to their ta
   assert.equal(tree.activity.get('root')?.waiting, 1)
   assert.equal(workgraphScene(tree, '', '', [last], true).beads[0].id, 'last')
   assert.deepEqual(tree.nodes.get('last')!.inputs, ['build'])
+})
+
+test('a workgraph shows one level for any parent and follows a deeper selection', () => {
+  const tree = projectBeads([
+    task('root', { type: 'epic', workgraph: true }), task('epic', { type: 'epic', parent: 'root' }),
+    task('step', { parent: 'epic' }), task('part', { parent: 'step' }), task('leaf', { parent: 'root' }),
+  ], new Map())
+  const owner = (scope: string, selected = '') => levelOwner(tree, scope, selected)?.id
+  assert.equal(owner(''), 'root')
+  assert.equal(owner('', 'epic'), 'root')
+  assert.equal(owner('', 'part'), 'step')
+  assert.equal(owner('epic'), 'epic')
+  assert.equal(owner('epic', 'epic'), 'epic')
+  assert.equal(owner('epic', 'leaf'), 'epic')
+  assert.equal(owner('missing'), undefined)
+  const list = visibleBeads(tree, 'epic', '')
+  assert.deepEqual(workgraphScene(tree, 'epic', '', list, false).beads.map(n => n.id), ['step'])
+  // Projects without a workgraph keep the whole branch on one graph.
+  const flat = projectBeads(fixture, new Map())
+  assert.equal(levelOwner(flat, 'inner', 'child'), undefined)
+  assert.deepEqual(workgraphScene(flat, 'inner', '', visibleBeads(flat, 'inner', ''), false).beads.map(n => n.id), ['inner', 'one', 'child'])
 })
 
 test('session lineage fans out without blocking or counting documents as tasks', () => {

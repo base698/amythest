@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BoardView } from './BoardView'
 import { CardIcon } from './CardSignals'
-import { workgraphScene } from './strandLayout.ts'
-import { StrandArtifact } from './StrandArtifacts'
+import { levelOwner, workgraphScene } from './strandLayout.ts'
+import { artifactHref, StrandArtifact } from './StrandArtifacts'
 import { StrandGraph } from './StrandGraph'
 import { StrandPickerWorkspace } from './StrandPickerWorkspace'
 import { StrandInspector } from './StrandInspector'
@@ -165,7 +165,7 @@ type ProjectProps = SharedProps & {
 }
 
 function Project({ shell, route: input, go, csrf, previews, updateProject, state, linked, paired, filters, positions }: ProjectProps) {
-  const { view, scope, bead } = input
+  const { view, bead } = input
   const project = paired ? linked! : input.project
   const route = { ...input, source: view === 'graph' && linked ? project : undefined }
   const preview = previews.get(project)
@@ -203,14 +203,21 @@ function Project({ shell, route: input, go, csrf, previews, updateProject, state
   const hierarchy = useMemo(() => projectBeads(snapshot?.nodes || [], drafts), [snapshot, drafts])
   const { nodes, children } = hierarchy
   const selected = nodes.get(bead)
-  const scoped = nodes.get(scope)
   const { root } = hierarchy
+  // Counts, breadcrumbs and closing the inspector follow the level on screen,
+  // including when a link to a nested bead did not name its scope.
+  const level = view === 'graph' ? levelOwner(hierarchy, input.scope, bead) : undefined
+  const scope = !level || filter.trim() || waitingOnly ? input.scope : level === root ? '' : level.id
+  const scoped = nodes.get(scope)
+  const group = scoped || (!scope ? root : undefined)
+  const goal = group?.outputs?.find(file => file.goal === true)
+  const goalURL = group && goal && artifactHref({ project, bead: group.id, ...goal }, 'preview')
   const all = visibleBeads(hierarchy, scope, filter)
   const native = view === 'board' && !scope && shell?.board
   const boardCards = all.length > 0 && all.every(n => n.card && !n.inputs?.length && !n.dependencies?.length)
   const flat = view === 'graph' && boardCards
   const done = all.filter(n => n.column === 'done').length
-  const tasks = all.filter(n => n.type !== 'epic' && n.type !== 'gate')
+  const tasks = all.filter(n => n.type !== 'epic' && n.type !== 'gate' && n.id !== scope)
   const waiting = all.filter(n => n.blocked && n.column !== 'done').length
   const onlyWaiting = waitingOnly && waiting > 0
   const hideDone = flat && !showDone && !filter && selected?.column !== 'done'
@@ -236,7 +243,7 @@ function Project({ shell, route: input, go, csrf, previews, updateProject, state
   function drill(id: string) {
     setWaitingOnly(false)
     query('')
-    go({ ...route, scope: id, bead: view === 'graph' && nodes.get(id)?.workgraph ? '' : id })
+    go({ ...route, scope: id, bead: view === 'graph' && levelOwner(hierarchy, id, '') ? '' : id })
   }
   function edit(patch?: Draft) {
     const next = new Map(drafts)
@@ -253,7 +260,7 @@ function Project({ shell, route: input, go, csrf, previews, updateProject, state
     }
   }
   function crumb(id: string, label: string) {
-    const next = { ...route, scope: id, bead: view === 'graph' && root?.workgraph ? '' : id || bead }
+    const next = { ...route, scope: id, bead: view === 'graph' && levelOwner(hierarchy, id, '') ? '' : id || bead }
     return <a href={strandPath(next)} aria-current={scope === id ? 'location' : undefined}
       onClick={e => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -283,8 +290,11 @@ function Project({ shell, route: input, go, csrf, previews, updateProject, state
         {crumb('', root?.title || 'All roots')}
         {crumbs.filter(n => n !== root).map(n => <Fragment key={n.id}><span> / </span>{crumb(n.id, n.title || n.id)}</Fragment>)}
       </nav>
+      {goalURL && <a className="strand-goal" href={goalURL} target="_blank" rel="noopener noreferrer">
+        <strong>Goal</strong> <bdi>{goal!.path.split('/').pop()?.replace(/\.html$/i, '').replace(/[-_]+/g, ' ')}</bdi> ↗
+      </a>}
       <span>{flat ? 'Independent cards · No dependencies' :
-        root?.workgraph ? tasks.filter(n => n.column === 'done').length + '/' + tasks.length + ' done' : list.length + (list.length === 1 ? ' bead' : ' beads')}
+        root?.workgraph || level ? tasks.filter(n => n.column === 'done').length + '/' + tasks.length + ' done' : list.length + (list.length === 1 ? ' bead' : ' beads')}
         {' · '}{snapshot?.canEdit ? 'Editable' : paired || root?.workgraph ? 'Snapshot' : 'Read-only'}</span>
       {waiting > 0 && <button type="button" className="strand-count" aria-pressed={onlyWaiting}
         onClick={() => setWaitingOnly(!onlyWaiting)}>{waiting} waiting</button>}
@@ -315,7 +325,7 @@ function Project({ shell, route: input, go, csrf, previews, updateProject, state
           selected?.column === 'done' ? bead : selected?.card?.id || '', select)
           : scope && !scoped ? <p>This subgraph is unavailable. {crumb('', 'Show all roots')}</p>
           : !scene.beads.length ? <p>{hideDone && done ? 'All cards are done.' : filter ? <>No matching beads. <button className="quiet" type="button" onClick={() => query('')}>Clear filter</button></> : 'No beads in this project.'}</p>
-          : view === 'graph' ? <StrandGraph project={project} zoom={zoom} beads={scene.beads} selection={bead} tree={hierarchy} onDrill={drill} onSelect={select} drafts={drafts} />
+          : view === 'graph' ? <StrandGraph project={project} zoom={zoom} scope={scope} beads={scene.beads} selection={bead} tree={hierarchy} onDrill={drill} onSelect={select} drafts={drafts} />
           : <BoardView cards={list.map(asCard)} readOnly onOpen={card => select(card.id)}
               onMove={noop} onFocus={noop} onBlockedChange={noop}
               strand={{

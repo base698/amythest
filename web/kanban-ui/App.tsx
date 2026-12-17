@@ -38,6 +38,8 @@ import {
 } from './focusExperience.ts'
 import { CardFacts, CardIcon, CardProgress } from './CardSignals'
 import { CardCanvas } from './CardCanvas'
+import { ArtifactArea, ArtifactJump, useCardArtifacts } from './StrandArtifacts'
+import { boardProject } from './strandArtifactSources.ts'
 import { cardDraft, cardPatch, checklistPatch, replaceCard, saveCardPatch, type CardPatch } from './cardEdits.ts'
 import { CardSections, type CardSection } from './CardSections'
 import './styles.css'
@@ -752,6 +754,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
           agents={agents}
           onClose={() => { if (!busy) { setFocusEditor(null); setError('') } }}
           onGraph={strand.fromCard}
+          strandProject={boardProject(strand.bindings, strand.projects, focusEditor.board)}
           openOnBoardHref={`${boardPath(focusEditor.board)}#card-${encodeURIComponent(focusEditor.card.id)}`}
           onClearError={() => setError('')}
           onCardChange={applyCard}
@@ -813,6 +816,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
           agents={agents}
           readOnly={Boolean(board?.archived)}
           onGraph={strand.fromCard}
+          strandProject={boardProject(strand.bindings, strand.projects, activeBoard)}
           onClose={closeCard}
           onClearError={() => setError('')}
           onCardChange={applyCard}
@@ -1226,10 +1230,10 @@ function Login({ onLogin }: { onLogin: (session: Session) => Promise<void> }) {
   )
 }
 
-export function CardEditor({ card, board, boardTitle, error, workspace, busy, agents, readOnly = false, openOnBoardHref,
+export function CardEditor({ card, board, boardTitle, error, workspace, busy, agents, readOnly = false, openOnBoardHref, strandProject,
   onGraph, onClose, onClearError, onCardChange, onSave, onDelete, onComment, onUpload, onDeleteAttachment, moveBoards, onMoveBoard }: {
   card?: Card; board: string; boardTitle?: string; error: string; workspace?: string; busy: boolean; agents: AgentCatalog
-  onGraph?: () => void; readOnly?: boolean; openOnBoardHref?: string; onClose: () => void; onClearError: () => void; onCardChange: (card: Card) => void
+  onGraph?: () => void; readOnly?: boolean; openOnBoardHref?: string; strandProject?: string; onClose: () => void; onClearError: () => void; onCardChange: (card: Card) => void
   onSave: (input: CardPatch) => Promise<boolean>; onDelete?: () => Promise<void>; onComment?: (body: string) => Promise<boolean>
   onUpload?: (file: File) => Promise<Attachment>; onDeleteAttachment?: (attachment: Attachment) => Promise<void>
   moveBoards: BoardSummary[]; onMoveBoard?: (destinationBoard: string) => Promise<void>
@@ -1270,6 +1274,7 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
   const [visibleCommentCount, setVisibleCommentCount] = useState(COMMENT_PAGE_SIZE)
   const newestComments = [...(card?.comments || [])].reverse().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
   useEffect(() => setVisibleCommentCount(COMMENT_PAGE_SIZE), [board, card?.id])
+  const artifacts = useCardArtifacts(strandProject, board, card?.id)
   const attachments = card?.attachments || []
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null)
@@ -1531,10 +1536,12 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
               }}
             />
             <div className="card-story">
+              <ArtifactJump catalog={artifacts} />
               <CardProgress card={card} />
               {card.description.trim() ?
                 <Markdown text={card.description} onToggleTask={readOnly || operationBusy ? undefined : toggleChecklist} />
               : <p className="muted">No description yet.</p>}
+              {!editing && editorTab === 'details' && <ArtifactArea catalog={artifacts} />}
               <section tabIndex={-1} className="attachments" aria-labelledby="attachments-title">
                 <div className="attachment-heading">
                   <h3 id="attachments-title">Attachments ({attachments.length})</h3>
