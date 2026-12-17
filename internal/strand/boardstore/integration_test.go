@@ -82,6 +82,13 @@ func TestEmbeddedBoardStore(t *testing.T) {
 	makeCard("past", "Held by archive", board.Ready)
 	must(old.PatchBoardSettings("past", board.BoardSettingsPatch{Archived: &enabled}))(t)
 	makeCard("inbox", "Incoming", board.Triage)
+	first := makeCard("inbox", "First", board.Ready)
+	last := makeCard("inbox", "Last", board.Ready)
+	must(old.AddComment("inbox", last.ID, "alex", "Keep this comment"))(t)
+	must(old.CreateBoard("stacks"))(t)
+	makeCard("stacks", "Already ready", board.Ready)
+	imported := makeCard("stacks", "Originally archived", board.Ready)
+	must(old.MoveCard("stacks", imported.ID, board.Done, ""))(t)
 
 	names := old.BoardNames()
 	summaries := must(old.ListBoards())(t)
@@ -254,6 +261,53 @@ func TestEmbeddedBoardStore(t *testing.T) {
 		}
 		if _, err := fresh.UpdateCardIf(ctx, fresh.Revision(), "library", b.ID, patch); !errors.Is(err, store.ErrStale) {
 			t.Fatalf("accepted stale clear: %v", err)
+		}
+	})
+	t.Run("guarded archive and restore", func(t *testing.T) {
+		base := must(s.Read(ctx))(t)
+		if _, err := base.ArchiveCardIf(ctx, base.Revision(), "library", b.ID); !errors.Is(err, boardstore.ErrUnsupported) {
+			t.Fatalf("focused: %v", err)
+		}
+		if _, err := base.ArchiveCardIf(ctx, base.Revision(), "library", last.ID); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("wrong board: %v", err)
+		}
+		if _, err := base.ArchiveCardIf(ctx, "", "inbox", last.ID); !errors.Is(err, store.ErrStale) {
+			t.Fatalf("no revision: %v", err)
+		}
+		orig := must(base.ResolveCard(last.ID))(t)
+		saved := must(base.ArchiveCardIf(ctx, base.Revision(), "inbox", last.ID))(t)
+		if saved.Status != board.Done || saved.DoneAt == nil {
+			t.Fatalf("close: %+v", saved)
+		}
+		if _, err := base.ArchiveCardIf(ctx, base.Revision(), "inbox", last.ID); !errors.Is(err, store.ErrStale) {
+			t.Fatalf("replay: %v", err)
+		}
+		archived := must(s.Read(ctx))(t)
+		assertOnce(t, archived, last.ID, "inbox", board.Done)
+		equalWire(t, must(archived.ListArchived("inbox", "", 10))(t), []board.Card{saved})
+		if _, err := archived.ArchiveCardIf(ctx, archived.Revision(), "inbox", first.ID); !errors.Is(err, boardstore.ErrUnsupported) {
+			t.Fatalf("cannot prepend: %v", err)
+		}
+		if _, err := archived.RestoreCardIf(ctx, archived.Revision(), "inbox", last.ID, board.InProgress); !errors.Is(err, boardstore.ErrUnsupported) {
+			t.Fatalf("start through restore: %v", err)
+		}
+		got := must(archived.RestoreCardIf(ctx, archived.Revision(), "inbox", last.ID, board.Ready))(t)
+		if _, err := archived.RestoreCardIf(ctx, archived.Revision(), "inbox", last.ID, board.Ready); !errors.Is(err, store.ErrStale) {
+			t.Fatalf("replayed restore: %v", err)
+		}
+		orig.Card.UpdatedAt = got.UpdatedAt
+		equalWire(t, got, orig.Card)
+		restored := must(s.Read(ctx))(t)
+		assertOnce(t, restored, last.ID, "inbox", board.Ready)
+		equalWire(t, must(restored.ResolveCard(last.ID))(t), orig)
+		want := must(base.Load("inbox"))(t)
+		want.Cards[len(want.Cards)-1].UpdatedAt = got.UpdatedAt
+		equalWire(t, must(restored.Load("inbox"))(t), want)
+		must(restored.RestoreCardIf(ctx, restored.Revision(), "stacks", imported.ID, board.Ready))(t)
+		reopened := must(s.Read(ctx))(t)
+		cards := must(reopened.Load("stacks"))(t).Cards
+		if len(cards) != 2 || cards[1].ID != imported.ID || cards[1].Status != board.Ready || cards[1].DoneAt != nil {
+			t.Fatalf("wrong restored order: %+v", cards)
 		}
 	})
 	// An independent native writer acts between requests. No importer is

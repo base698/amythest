@@ -119,6 +119,29 @@ not every possible comment-body change or attachment byte.
   Kanban failed. Inspect a fresh read before deciding what to do. Never
   replay a write automatically.
 
+## Guarded archive and restore
+
+`ArchiveCardIf(ctx, revision, name, id)` moves a claimable Ready task
+to Done. `RestoreCardIf(ctx, revision, name, id, board.Ready)` reopens a
+Done task, including an imported Done card, at the end of Ready. Pass
+the revision from the displayed board. Both operations use one guarded
+native status write and verify the full returned card, including comment
+history and attachment references.
+
+These methods support a subset of the board workflow. They return
+`ErrUnsupported` when completing or reopening work would require other
+changes.
+
+- The card must be independent, on an active board with dispatch disabled.
+  It must have no links except its board parent. Focused cards need a
+  separate focus update. A stale focus pointer also prevents a restore.
+- Archive requires an empty archive. The existing client prepends Done
+  cards, whereas the native status change would append one. Cards originally
+  imported as Done cannot be re-archived through this path.
+- A restore must land after all existing Ready cards under the original
+  placement rules. A restore into another column or one that would
+  resurrect a blocked assignment remains unsupported.
+
 ## Integration still needed
 
 1. Replace concrete store dependencies in the HTTP API, MCP and server with
@@ -131,7 +154,7 @@ not every possible comment-body change or attachment byte.
    settings. This package neither launches jobs nor changes their history.
    Verify offline queues and retries separately.
 3. Implement guarded create, delete, settings, comments, labels, agent,
-   status, reorder, archive, restore, task moves and attachment mutations.
+   remaining status and archive transitions, reorder, task moves and attachment mutations.
    Transfers need one recoverable operation covering placement, audit, focus
    and payload references. Keep a single authoritative writer. Never retry an
    unsupported mutation against Markdown.
@@ -159,6 +182,7 @@ is absent. It removes its synthetic vault and rehearsal exports before opening
 the adapter. It compares the original wire JSON, checks native edits and
 attachment bytes, and races two edits on one revision. It checks that all
 four fields come from one writer and verifies clearing the assignment.
-The existing
-compatibility suite exercises the unchanged server and clients. It cannot
+It also covers a guarded archive and restore, stale requests, preserved
+order and a reopened imported Done card. The existing compatibility
+suite exercises the unchanged server and clients. It cannot
 establish cross-client Beads parity until they use this adapter.

@@ -59,9 +59,13 @@ func (v *View) UpdateCardIf(ctx context.Context, revision, name, id string, patc
 	if patch.ExpectedDescription != nil && *patch.ExpectedDescription != before.Description {
 		return board.Card{}, board.ErrDescriptionChanged
 	}
+	return v.apply(ctx, loc, id, edit)
+}
+
+func (v *View) apply(ctx context.Context, loc location, id string, edit store.Edit) (board.Card, error) {
 	// Store.Update rechecks the project revision under strand.lock, passes
 	// --if-revision to bd and reconciles its journal. Never retry on error.
-	if err := v.source.project.Update(ctx, revision, loc.ref, edit); err != nil {
+	if err := v.source.project.Update(ctx, v.revision, loc.ref, edit); err != nil {
 		return board.Card{}, err
 	}
 	next, err := v.source.Read(ctx)
@@ -70,7 +74,8 @@ func (v *View) UpdateCardIf(ctx context.Context, revision, name, id string, patc
 		return board.Card{}, fmt.Errorf("%w: %v", ErrReadback, err)
 	}
 	got, err := next.ResolveCard(id)
-	if err != nil || got.Ref != loc.ref || got.Board != name ||
+	if err != nil || got.Ref != loc.ref || got.Board != loc.board ||
+		edit.Status != nil && next.cards[id].node.Status != *edit.Status ||
 		edit.Title != nil && got.Card.Title != *edit.Title ||
 		edit.Description != nil && got.Card.Description != *edit.Description ||
 		edit.Assignee != nil && got.Card.Assignee != *edit.Assignee ||

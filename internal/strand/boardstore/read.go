@@ -42,11 +42,13 @@ type View struct {
 }
 
 type location struct {
-	board    string
-	index    int
-	ref      strand.BeadRef
-	node     *strand.Node
-	editable bool
+	board       string
+	index       int
+	ref         strand.BeadRef
+	node        *strand.Node
+	editable    bool
+	independent bool
+	placement   placement
 }
 
 // Revision is the Strand project revision, not a timestamp or bd show token.
@@ -78,7 +80,13 @@ func (s *Store) index(boards []board.Board, native store.Snapshot) (*View, error
 	v := &View{source: s, revision: native.Revision, boards: map[string]board.Board{}, cards: map[string]location{}}
 	refs := map[string]*strand.Node{}
 	ready := strand.Evaluate(native.Graph, nil)
+	// Closing a prerequisite can release work. Reopening can invalidate it.
+	// Leave linked beads and parents to the workflow-aware client.
+	referenced := map[string]bool{}
 	for _, n := range native.Nodes {
+		for _, edge := range n.Dependencies {
+			referenced[edge.Target] = true
+		}
 		if !strings.HasPrefix(n.ExternalRef, migration.Ref("board", "")) && !strings.HasPrefix(n.ExternalRef, migration.Ref("card", "")) {
 			continue
 		}
@@ -106,9 +114,15 @@ func (s *Store) index(boards []board.Board, native store.Snapshot) (*View, error
 			if c.ID == b.FocusCardID && c.Status != board.Done {
 				activeFocus = true
 			}
+			plainTask := canEdit && n.Type == "task" && plain(n, native.Metadata[n.ID])
 			v.cards[c.ID] = location{
 				board: b.Name, index: i, ref: strand.BeadRef{Project: native.ProjectID, Bead: n.ID}, node: n,
-				editable: canEdit && n.Type == "task" && c.Status == board.Ready && !c.Blocked && ready[n.ID].Claimable && plain(n, native.Metadata[n.ID]),
+				editable: plainTask && c.Status == board.Ready && !c.Blocked && ready[n.ID].Claimable,
+				// Use the original focus before suppressing stale pointers below.
+				independent: plainTask && b.FocusCardID != c.ID && !b.DispatchEnabled && !c.Blocked &&
+					!referenced[n.ID] && len(n.Dependencies) == 1 && n.Dependencies[0].Type == "parent-child" &&
+					len(root.Dependencies) == 0 && !ready[root.ID].Blocked,
+				placement: originalPlacement(native.Metadata[n.ID]),
 			}
 		}
 		// A native close or transfer does not rewrite the old epic.
