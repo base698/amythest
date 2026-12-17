@@ -421,9 +421,10 @@ test('App wires identity-guarded Focus mutations to a data-only refresh path', (
 
 test('App wires focus cards as an overlay without board URL navigation', () => {
   const source = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8')
+  const editorSource = readFileSync(new URL('./CardEditor.tsx', import.meta.url), 'utf8')
   assert.match(source, /onOpen=\{\(name, card\) => \{ if \(!focusBusy && !busy\) setFocusEditor\(\{ board: name, card \}\) \}\}/)
   assert.match(source, /openOnBoardHref=\{`\$\{boardPath\(focusEditor\.board\)\}#card-/)
-  assert.match(source, /useDialogFocus\(editing && card \? cancelEdit : close, operationBusy\)/)
+  assert.match(editorSource, /useDialogFocus\(editing && card \? cancelEdit : close, operationBusy\)/)
   assert.doesNotMatch(source, /onOpen=\{async \(name, card\) => \{\s*if \(await selectBoard/)
 })
 
@@ -440,7 +441,7 @@ test('App gives background Focus refreshes a token separate from navigation', ()
 
 test('Card editor disables every competing mutation control during attachment work', () => {
   const source = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8')
-  const editor = source.slice(source.indexOf('function CardEditor'), source.indexOf('function displayName'))
+  const editor = readFileSync(new URL('./CardEditor.tsx', import.meta.url), 'utf8')
   assert.match(editor, /const operationBusy = isEditorOperationBusy\(busy \|\| canvasBusy, attachmentBusy\)/)
   assert.match(editor, /fieldset className="editor-fields" disabled=\{readOnly \|\| operationBusy\}/)
   assert.match(editor, /textarea aria-label="Add comment" disabled=\{operationBusy\}/)

@@ -32,7 +32,7 @@ func TestHandleTaskRecurrenceSetsAndClearsRule(t *testing.T) {
 	post := func(body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/api/tasks/recurrence", strings.NewReader(body))
-		s.handleTaskRecurrence(rec, auth(req))
+		s.taskAPI.HandleRecurrence(rec, auth(req))
 		return rec
 	}
 	version := tasks.FileVersion(content)

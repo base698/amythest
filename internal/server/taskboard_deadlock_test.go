@@ -63,7 +63,7 @@ func TestMoveToBoardDoesNotDeadlockAgainstRendererBoardLookup(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		rec := httptest.NewRecorder()
-		s.handleTaskMoveToBoard(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/move-to-board", bytes.NewBufferString(body))))
+		s.taskAPI.HandleMoveToBoard(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/move-to-board", bytes.NewBufferString(body))))
 		done <- rec.Code
 	}()
 	select {

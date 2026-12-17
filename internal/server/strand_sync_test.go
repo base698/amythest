@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,8 +24,8 @@ import (
 	"github.com/base698/amythest/internal/strand/store"
 )
 
-func (s *Server) strandSyncHandler(projects map[string]strandEditProject) http.Handler {
-	return s.serveStrandSync(syncProjectsByID(projects))
+func (s *Server) strandSyncHandler(projects map[string]strandapi.EditProject) http.Handler {
+	return s.strand().ServeSync(strandapi.SyncProjectsByID(projects))
 }
 
 func syncMust(t *testing.T, err error) {
@@ -36,20 +37,20 @@ func syncMust(t *testing.T, err error) {
 
 // Exercise the same mount sequence as the private board. The existing edit
 // fixture uses an isolated persistent auth manager and a disposable session.
-func mountSyncFixture(t *testing.T, f editFixture, src strandEditSource) strandEditProject {
+func mountSyncFixture(t *testing.T, f editFixture, src strandapi.EditSource) strandapi.EditProject {
 	t.Helper()
 	t.Setenv("AMYTHEST_STRAND_HISTORY", "")
 	views := map[string]string{"fixture": f.view}
 	viewJSON, err := json.Marshal(views)
 	syncMust(t, err)
-	raw, err := json.Marshal(map[string]strandEditSource{"fixture": src})
+	raw, err := json.Marshal(map[string]strandapi.EditSource{"fixture": src})
 	syncMust(t, err)
 	t.Setenv("AMYTHEST_STRAND_EDITS", string(raw))
 	s := f.server
 	s.mux = http.NewServeMux()
-	s.mountStrandViews(string(viewJSON))
+	s.strand().MountViews(string(viewJSON))
 	s.handler = s.privateGuard(s.mux)
-	return s.strandEditProjects(string(raw), views)["fixture"]
+	return s.strand().EditProjects(string(raw), views)["fixture"]
 }
 
 func syncRequest(t *testing.T, h http.Handler, project, body string, want int, set func(*http.Request)) []byte {
@@ -170,14 +171,14 @@ func TestStrandSyncToEditableWeb(t *testing.T) {
 	browser := syncBrowser(f)
 	syncRequest(t, f.server.handler, id, "", 403, browser) // Never enroll from HTTP.
 	rule := review.Rule{Scope: review.Bead, Target: "wg-a", At: review.Complete}
-	syncMust(t, base.ForRequest(project.authority, access.Proof{}).EnableGates(ctx, initial.Revision, []review.Rule{rule}))
+	syncMust(t, base.ForRequest(project.Authority, access.Proof{}).EnableGates(ctx, initial.Revision, []review.Rule{rule}))
 
 	// The mounted route stays behind privateGuard. Swap only the verifier
 	// on a test copy of the checked binding, never the production guard.
-	agent := &syncTestVerifier{Verifier: project.authority.Verifier}
+	agent := &syncTestVerifier{Verifier: project.Authority.Verifier}
 	testProject := project
-	testProject.authority.Verifier = agent
-	inner := f.server.strandSyncHandler(map[string]strandEditProject{"fixture": testProject})
+	testProject.Authority.Verifier = agent
+	inner := f.server.strandSyncHandler(map[string]strandapi.EditProject{"fixture": testProject})
 	bearer := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+syncTestToken) }
 	syncRequest(t, f.server.handler, id, "", 401, bearer)
 	link := &syncTestTransport{handler: inner}
@@ -208,7 +209,7 @@ func TestStrandSyncToEditableWeb(t *testing.T) {
 
 	// This is the browser's existing editable route through the real private
 	// guard, using its alias and session. The export is deliberately invalid.
-	var web strandEditResponse
+	var web strandapi.EditResponse
 	syncMust(t, json.Unmarshal([]byte(f.call(t, "GET", "", 200)), &web))
 	if web.ProjectID != id || web.Revision != push.ServerRevision || !editContainsTitle(web, "From bd") || web.Nodes[0].Priority != 0 {
 		t.Fatalf("web did not observe push: %+v", web)
@@ -241,7 +242,7 @@ func TestStrandSyncToEditableWeb(t *testing.T) {
 	agent.revoked = true
 	syncOp("push", access.ErrUnauthenticated)
 	syncRequest(t, inner, id, patch, 401, bearer)
-	reviews, err := base.ForRequest(project.authority, access.Proof{Cookie: f.cookie.Value}).Reviews(ctx)
+	reviews, err := base.ForRequest(project.Authority, access.Proof{Cookie: f.cookie.Value}).Reviews(ctx)
 	syncMust(t, err)
 	if reviews.Revision != web.Revision || len(reviews.Tasks["wg-a"].Pending) != 1 || len(reviews.Records) != 0 {
 		t.Fatal("sync changed the human gate or applied a rejected write")
@@ -258,7 +259,7 @@ func TestStrandSyncPrivateOptIn(t *testing.T) {
 	s := f.server
 	views := map[string]string{"fixture": f.view}
 	s.mux = http.NewServeMux()
-	s.mountStrandSync(views)
+	s.strand().MountSync(views)
 	absent := func(path string) {
 		t.Helper()
 		if _, pattern := s.mux.Handler(httptest.NewRequest("GET", path, nil)); pattern != "" {
@@ -276,14 +277,14 @@ func TestStrandSyncPrivateOptIn(t *testing.T) {
 	absent("/mcp")
 	// The exact same checked source loader rejects export overlap, unknown
 	// aliases and invalid signing keys. Never recover by opening the export.
-	for _, bad := range []strandEditSource{
+	for _, bad := range []strandapi.EditSource{
 		editSource(f.view, "p"), editSource("relative", "p"),
 		{Repo: src.Repo, ProjectID: "p", KeyHex: strings.Repeat("00", 32), Grants: src.Grants},
 	} {
 		mountSyncFixture(t, f, bad)
 		syncRequest(t, s.handler, "p", "", 503, syncBrowser(f))
 	}
-	for _, aliases := range []map[string]strandEditSource{
+	for _, aliases := range []map[string]strandapi.EditSource{
 		{"unknown": src},
 		{"fixture": src, "duplicate": editSource(t.TempDir(), "p")},
 	} {
@@ -291,7 +292,7 @@ func TestStrandSyncPrivateOptIn(t *testing.T) {
 		syncMust(t, err)
 		t.Setenv("AMYTHEST_STRAND_EDITS", string(data))
 		s.mux = http.NewServeMux()
-		s.mountStrandSync(map[string]string{"fixture": f.view, "duplicate": f.view})
+		s.strand().MountSync(map[string]string{"fixture": f.view, "duplicate": f.view})
 		syncRequest(t, s.privateGuard(s.mux), "p", "", 503, syncBrowser(f))
 		if s.strandSyncEnabled {
 			t.Fatal("broken binding offers sync credentials")
@@ -324,11 +325,11 @@ func TestStrandSyncRejectsBroadCredentials(t *testing.T) {
 	for _, caps := range [][]access.Capability{{}, {access.Edit}, {access.Read}} {
 		src.Grants[access.Client("workstation")] = caps
 		p := mountSyncFixture(t, f, src)
-		if p.id != "p" {
+		if p.ID != "p" {
 			t.Fatal("missing test binding")
 		}
-		p.authority.Verifier = &syncTestVerifier{Verifier: p.authority.Verifier}
-		inner := s.strandSyncHandler(map[string]strandEditProject{"fixture": p})
+		p.Authority.Verifier = &syncTestVerifier{Verifier: p.Authority.Verifier}
+		inner := s.strandSyncHandler(map[string]strandapi.EditProject{"fixture": p})
 		token := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+syncTestToken) }
 		syncRequest(t, inner, "p", body, 403, token)
 		syncRequest(t, inner, "other", body, 403, token)

@@ -2,9 +2,13 @@ package server
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,9 +67,9 @@ func (l inboxLogin) Credential(token string, now time.Time) (auth.Credential, er
 
 type inboxFixture struct {
 	editFixture
-	src  strandEditSource
+	src  strandapi.EditSource
 	root string
-	opts strandInboxOptions
+	opts strandapi.InboxOptions
 }
 
 func newInboxFixture(t *testing.T, repo, id string) *inboxFixture {
@@ -84,13 +88,13 @@ func newInboxFixture(t *testing.T, repo, id string) *inboxFixture {
 
 func (f *inboxFixture) mount(t *testing.T) {
 	t.Helper()
-	data, err := json.Marshal(map[string]strandEditSource{"fixture": f.src})
+	data, err := json.Marshal(map[string]strandapi.EditSource{"fixture": f.src})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("AMYTHEST_STRAND_EDITS", string(data))
 	f.server.mux = http.NewServeMux()
-	f.server.mountStrandInbox(map[string]string{"fixture": f.view}, f.opts)
+	f.server.strand().MountInbox(map[string]string{"fixture": f.view}, f.opts)
 	f.server.handler = f.server.privateGuard(f.server.mux)
 }
 
@@ -131,7 +135,7 @@ func TestStrandInboxGuards(t *testing.T) {
 	f.opts.Ceremony = &inboxPerson{asked: map[string]gates.Challenge{}}
 	f.mount(t)
 	valid := map[string]string{"project_id": "expected", "revision": "r", "review": "x", "action": "approve"}
-	for _, tc := range [][2]string{{"GET", strandInboxPath}, {"POST", strandInboxPath}, {"POST", strandInboxConfirm}} {
+	for _, tc := range [][2]string{{"GET", strandapi.InboxPath}, {"POST", strandapi.InboxPath}, {"POST", strandapi.InboxConfirmPath}} {
 		method, path := tc[0], tc[1]
 		f.call(t, method, path, valid, 401, func(r *http.Request) { r.Header.Del("Cookie") })
 		f.call(t, method, path, valid, 403, func(r *http.Request) { r.AddCookie(f.cookie) })
@@ -171,19 +175,19 @@ func TestStrandInboxGuards(t *testing.T) {
 			f.call(t, method, path, partial+suffix, 400)
 		}
 	}
-	f.call(t, "PUT", strandInboxPath, valid, 405)
-	f.call(t, "GET", strandInboxConfirm, "", 405)
+	f.call(t, "PUT", strandapi.InboxPath, valid, 405)
+	f.call(t, "GET", strandapi.InboxConfirmPath, "", 405)
 	for _, caps := range [][]access.Capability{{access.Read}, {access.Review}, {access.Read, access.Edit, access.Run}} {
 		f.src.Grants[access.User("writer")] = caps
 		f.mount(t)
-		f.call(t, "GET", strandInboxPath, "", 403)
-		f.call(t, "POST", strandInboxPath, valid, 403)
+		f.call(t, "GET", strandapi.InboxPath, "", 403)
+		f.call(t, "POST", strandapi.InboxPath, valid, 403)
 	}
 	if err := f.server.kanbanAuth.RevokeSession(f.cookie.Value); err != nil {
 		t.Fatal(err)
 	}
-	f.call(t, "GET", strandInboxPath, "", 401)
-	f.call(t, "POST", strandInboxPath, valid, 401)
+	f.call(t, "GET", strandapi.InboxPath, "", 401)
+	f.call(t, "POST", strandapi.InboxPath, valid, 401)
 	if files, err := os.ReadDir(f.root); err != nil || len(files) != 0 {
 		t.Fatal("a refused request wrote to the log", err)
 	}
@@ -194,7 +198,7 @@ func TestStrandInboxOptIn(t *testing.T) {
 	f := newInboxFixture(t, repo, "expected")
 	mounted := func() bool {
 		f.mount(t)
-		_, path := f.server.mux.Handler(httptest.NewRequest("GET", strandInboxPath, nil))
+		_, path := f.server.mux.Handler(httptest.NewRequest("GET", strandapi.InboxPath, nil))
 		return path != ""
 	}
 	if !mounted() {
@@ -296,9 +300,9 @@ func TestStrandInboxEnrolled(t *testing.T) {
 	agent := access.Client("maker")
 	f.src.Grants[agent] = []access.Capability{access.Read, access.Edit, access.Run}
 	var starts []inbox.Release
-	f.opts = strandInboxOptions{Start: func(_ context.Context, r inbox.Release) error { starts = append(starts, r); return nil }}
+	f.opts = strandapi.InboxOptions{Start: func(_ context.Context, r inbox.Release) error { starts = append(starts, r); return nil }}
 	f.mount(t)
-	f.call(t, "GET", strandInboxPath, "", 403) // not enrolled
+	f.call(t, "GET", strandapi.InboxPath, "", 403) // not enrolled
 
 	// The agent's token kind can't be issued yet, so a fixture verifies it.
 	key, _ := hex.DecodeString(f.src.KeyHex)
@@ -336,28 +340,28 @@ func TestStrandInboxEnrolled(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	view := func() strandInboxView {
+	view := func() strandapi.InboxView {
 		t.Helper()
-		var v strandInboxView
-		if err := json.Unmarshal(f.call(t, "GET", strandInboxPath, "", 200), &v); err != nil {
+		var v strandapi.InboxView
+		if err := json.Unmarshal(f.call(t, "GET", strandapi.InboxPath, "", 200), &v); err != nil {
 			t.Fatal(err)
 		}
 		return v
 	}
-	item := func(v strandInboxView, bead string) inbox.Item {
+	item := func(v strandapi.InboxView, bead string) inbox.Item {
 		i := slices.IndexFunc(v.Items, func(it inbox.Item) bool { return it.Bead == bead })
 		if i < 0 {
 			return inbox.Item{}
 		}
 		return v.Items[i]
 	}
-	request := func(v strandInboxView, bead string, a inbox.Action, note string) inbox.Request {
+	request := func(v strandapi.InboxView, bead string, a inbox.Action, note string) inbox.Request {
 		return inbox.Request{ProjectID: v.ProjectID, Revision: v.Revision, Review: item(v, bead).Review, Action: a, Note: note}
 	}
 	confirm := func(req inbox.Request) inbox.Request {
 		t.Helper()
 		var out struct{ Prompt string }
-		if err := json.Unmarshal(f.call(t, "POST", strandInboxConfirm, req, 200), &out); err != nil {
+		if err := json.Unmarshal(f.call(t, "POST", strandapi.InboxConfirmPath, req, 200), &out); err != nil {
 			t.Fatal(err)
 		}
 		req.Confirmation = out.Prompt
@@ -366,7 +370,7 @@ func TestStrandInboxEnrolled(t *testing.T) {
 	decide := func(req inbox.Request) inbox.Result {
 		t.Helper()
 		var out inbox.Result
-		if err := json.Unmarshal(f.call(t, "POST", strandInboxPath, req, 200), &out); err != nil {
+		if err := json.Unmarshal(f.call(t, "POST", strandapi.InboxPath, req, 200), &out); err != nil {
 			t.Fatal(err)
 		}
 		return out
@@ -382,9 +386,9 @@ func TestStrandInboxEnrolled(t *testing.T) {
 		t.Fatalf("%+v", it)
 	}
 	forged := request(v, "wg-use", inbox.Approve, "")
-	f.call(t, "POST", strandInboxConfirm, forged, 403)
+	f.call(t, "POST", strandapi.InboxConfirmPath, forged, 403)
 	forged.Confirmation = "true"
-	f.call(t, "POST", strandInboxPath, forged, 403)
+	f.call(t, "POST", strandapi.InboxPath, forged, 403)
 	if revision() != v.Revision {
 		t.Fatal("changed without a ceremony")
 	}
@@ -400,7 +404,7 @@ func TestStrandInboxEnrolled(t *testing.T) {
 	if !strings.Contains(req.Confirmation, `"userVerification":"required"`) {
 		t.Fatal("expected a user-verified passkey prompt")
 	}
-	f.call(t, "POST", strandInboxPath, req, 403)
+	f.call(t, "POST", strandapi.InboxPath, req, 403)
 	registrations.Reviewers[0].User = "another-reviewer"
 	otherConfig, err := json.Marshal(registrations)
 	syncMust(t, err)
@@ -410,13 +414,13 @@ func TestStrandInboxEnrolled(t *testing.T) {
 		if it := item(view(), "wg-use"); len(it.Actions) != 0 || it.Unavailable[inbox.Approve] != inbox.NoConfirmation {
 			t.Fatal("unregistered reviewer was offered a decision")
 		}
-		f.call(t, "POST", strandInboxConfirm, request(v, "wg-use", inbox.Approve, ""), 403)
+		f.call(t, "POST", strandapi.InboxConfirmPath, request(v, "wg-use", inbox.Approve, ""), 403)
 	}
 	t.Setenv("AMYTHEST_STRAND_PASSKEYS", "")
 	f.opts.Ceremony = &inboxPerson{asked: map[string]gates.Challenge{}}
 	f.mount(t)
-	f.call(t, "POST", strandInboxPath, request(v, "wg-use", inbox.Approve, ""), 403)
-	f.call(t, "POST", strandInboxPath, forged, 403)
+	f.call(t, "POST", strandapi.InboxPath, request(v, "wg-use", inbox.Approve, ""), 403)
+	f.call(t, "POST", strandapi.InboxPath, forged, 403)
 	stale := request(v, "wg-other", inbox.Approve, "")
 	if out := decide(confirm(request(v, "wg-use", inbox.RequestChanges, "Show the totals"))); out.Decision.Action != inbox.RequestChanges || len(out.Released) != 0 || out.Started != nil {
 		t.Fatalf("%+v", out)
@@ -425,7 +429,7 @@ func TestStrandInboxEnrolled(t *testing.T) {
 		t.Fatal("a request for changes released the bead")
 	}
 	publish("b")
-	f.call(t, "POST", strandInboxConfirm, stale, 409)
+	f.call(t, "POST", strandapi.InboxConfirmPath, stale, 409)
 	v = view()
 	it := item(v, "wg-use")
 	if c := it.Changes; c.Basis != inbox.LastReview || c.Since.Note != "Show the totals" || len(c.Beads) != 1 || c.Beads[0].Bead != "wg-made" ||
@@ -437,7 +441,7 @@ func TestStrandInboxEnrolled(t *testing.T) {
 	}
 	// A fresh revision can't carry an old version along.
 	stale.Revision, stale.Confirmation = v.Revision, "x"
-	f.call(t, "POST", strandInboxPath, stale, 409)
+	f.call(t, "POST", strandapi.InboxPath, stale, 409)
 	approve := confirm(request(v, "wg-use", inbox.Approve, ""))
 	out := decide(approve)
 	if !out.Decision.Current || !slices.Equal(out.Released, []string{"wg-use"}) || out.Started == nil || len(starts) != 1 || starts[0].Bead.Bead != "wg-use" {
@@ -447,7 +451,7 @@ func TestStrandInboxEnrolled(t *testing.T) {
 		t.Fatalf("%+v", again)
 	}
 	approve.Action = inbox.Reject
-	f.call(t, "POST", strandInboxPath, approve, 409)
+	f.call(t, "POST", strandapi.InboxPath, approve, 409)
 	if s, _ := status("wg-use"); s != "open" {
 		t.Fatal(s)
 	}
@@ -501,7 +505,7 @@ func TestStrandInboxEnrolled(t *testing.T) {
 	if err := f.server.kanbanAuth.RevokeSession(f.cookie.Value); err != nil {
 		t.Fatal(err)
 	}
-	f.call(t, "POST", strandInboxPath, last, 401)
+	f.call(t, "POST", strandapi.InboxPath, last, 401)
 	if len(starts) != 1 {
 		t.Fatal(starts)
 	}
@@ -520,7 +524,7 @@ func TestStrandInboxClientLeaves(t *testing.T) {
 	f := newInboxFixture(t, dir, initial.ProjectID)
 	f.src.Grants[access.User("second")] = []access.Capability{access.Read, access.Review}
 	var starts atomic.Int32
-	f.opts = strandInboxOptions{Ceremony: &inboxPerson{asked: map[string]gates.Challenge{}},
+	f.opts = strandapi.InboxOptions{Ceremony: &inboxPerson{asked: map[string]gates.Challenge{}},
 		Start: func(context.Context, inbox.Release) error { starts.Add(1); return nil }}
 	f.mount(t)
 	key, err := hex.DecodeString(f.src.KeyHex)
@@ -531,12 +535,12 @@ func TestStrandInboxClientLeaves(t *testing.T) {
 		{Scope: review.Bead, Target: "wg-a", At: review.Start}, {Scope: review.Bead, Target: "wg-b", At: review.Spawn}}))
 	bd := pauseBD(t)
 
-	view := func() (v strandInboxView) {
+	view := func() (v strandapi.InboxView) {
 		t.Helper()
-		syncMust(t, json.Unmarshal(f.call(t, "GET", strandInboxPath, "", 200), &v))
+		syncMust(t, json.Unmarshal(f.call(t, "GET", strandapi.InboxPath, "", 200), &v))
 		return v
 	}
-	request := func(v strandInboxView, bead string, a inbox.Action) inbox.Request {
+	request := func(v strandapi.InboxView, bead string, a inbox.Action) inbox.Request {
 		t.Helper()
 		i := slices.IndexFunc(v.Items, func(it inbox.Item) bool { return it.Bead == bead })
 		if i < 0 {
@@ -560,12 +564,12 @@ func TestStrandInboxClientLeaves(t *testing.T) {
 	// Listing reviews and asking for a prompt record nothing, so both stop with
 	// their client. Nothing releases bd here until the handler is done.
 	start := view()
-	waitClosed(t, "the abandoned list", bd.leave(t, f.editFixture, "list", "GET", strandInboxPath, ""))
+	waitClosed(t, "the abandoned list", bd.leave(t, f.editFixture, "list", "GET", strandapi.InboxPath, ""))
 	bd.release(t)
 	approve := request(start, "wg-a", inbox.Approve)
-	waitClosed(t, "the abandoned prompt", bd.leave(t, f.editFixture, "list", "POST", strandInboxConfirm, text(approve)))
+	waitClosed(t, "the abandoned prompt", bd.leave(t, f.editFixture, "list", "POST", strandapi.InboxConfirmPath, text(approve)))
 	bd.release(t)
-	waitClosed(t, "the decision that never began", bd.leave(t, f.editFixture, "context", "POST", strandInboxPath, text(approve)))
+	waitClosed(t, "the decision that never began", bd.leave(t, f.editFixture, "context", "POST", strandapi.InboxPath, text(approve)))
 	bd.release(t)
 	if v := view(); v.Revision != start.Revision || len(v.History) != 0 || bd.writes(t) != 0 {
 		t.Fatalf("an abandoned request changed the project: %+v", v)
@@ -574,7 +578,7 @@ func TestStrandInboxClientLeaves(t *testing.T) {
 	confirm := func(req inbox.Request) inbox.Request {
 		t.Helper()
 		var out struct{ Prompt string }
-		syncMust(t, json.Unmarshal(f.call(t, "POST", strandInboxConfirm, req, 200), &out))
+		syncMust(t, json.Unmarshal(f.call(t, "POST", strandapi.InboxConfirmPath, req, 200), &out))
 		req.Confirmation = out.Prompt
 		return req
 	}
@@ -583,10 +587,10 @@ func TestStrandInboxClientLeaves(t *testing.T) {
 	twice := func(req inbox.Request) inbox.Result {
 		t.Helper()
 		body := text(req)
-		done := bd.leave(t, f.editFixture, "update", "POST", strandInboxPath, body)
+		done := bd.leave(t, f.editFixture, "update", "POST", strandapi.InboxPath, body)
 		again := make(chan *httptest.ResponseRecorder, 1)
 		go func() {
-			r := httptest.NewRequest("POST", strandInboxPath+"?project=fixture", strings.NewReader(body))
+			r := httptest.NewRequest("POST", strandapi.InboxPath+"?project=fixture", strings.NewReader(body))
 			r.Header.Set("Content-Type", "application/json")
 			syncBrowser(f.editFixture)(r)
 			w := httptest.NewRecorder()
@@ -614,9 +618,9 @@ func TestStrandInboxClientLeaves(t *testing.T) {
 		t.Fatalf("%+v", out)
 	}
 	var later inbox.Result
-	syncMust(t, json.Unmarshal(f.call(t, "POST", strandInboxPath, approve, 200), &later))
+	syncMust(t, json.Unmarshal(f.call(t, "POST", strandapi.InboxPath, approve, 200), &later))
 	approve.Action = inbox.Reject
-	f.call(t, "POST", strandInboxPath, approve, 409)
+	f.call(t, "POST", strandapi.InboxPath, approve, 409)
 	v := view()
 	if !later.Replayed || starts.Load() != 1 || bd.writes(t) != 1 || len(v.History) != 1 || v.History[0].Action != inbox.Approve || node("wg-a").Status != "open" {
 		t.Fatalf("%d starts, %d writes: %+v", starts.Load(), bd.writes(t), v.History)
@@ -630,4 +634,11 @@ func TestStrandInboxClientLeaves(t *testing.T) {
 	if v := view(); len(v.History) != 2 || v.History[1].Action != inbox.TakeOver {
 		t.Fatalf("%+v", v.History)
 	}
+}
+
+func passkeyFixture(t *testing.T) (*ecdsa.PrivateKey, strandapi.PasskeyConfig) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	syncMust(t, err)
+	return key, strandapi.PasskeyConfig{Origin: reviewerOrigin, Reviewers: []strandapi.PasskeyRecord{testPasskeyRecord(t, key)}}
 }

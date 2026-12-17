@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,7 +33,7 @@ type syncLab struct {
 	editFixture
 	id, replica string
 	bd          func(...string) string
-	project     strandEditProject
+	project     strandapi.EditProject
 	agent       *countdown
 	token       string
 	credential  auth.Credential
@@ -69,13 +70,13 @@ func newSyncLab(t *testing.T, realClient bool) *syncLab {
 		src.Grants[access.Client("workstation")] = []access.Capability{access.Read, access.Edit}
 	}
 	l.project = mountSyncFixture(t, l.editFixture, src)
-	syncMust(t, base.ForRequest(l.project.authority, access.Proof{}).EnableGates(t.Context(), v.Revision, nil))
+	syncMust(t, base.ForRequest(l.project.Authority, access.Proof{}).EnableGates(t.Context(), v.Revision, nil))
 	l.inner = l.server.handler
 	if !realClient {
-		l.agent = newCountdown(&syncTestVerifier{Verifier: l.project.authority.Verifier}, -1)
+		l.agent = newCountdown(&syncTestVerifier{Verifier: l.project.Authority.Verifier}, -1)
 		p := l.project
-		p.authority.Verifier = l.agent
-		l.inner = l.server.strandSyncHandler(map[string]strandEditProject{"fixture": p})
+		p.Authority.Verifier = l.agent
+		l.inner = l.server.strandSyncHandler(map[string]strandapi.EditProject{"fixture": p})
 	}
 	// Give only the server a bd that logs updates and can pause before one.
 	// The client keeps the original PATH.
@@ -177,15 +178,15 @@ func (l *syncLab) updates(t *testing.T) int {
 }
 
 // web reads the browser's editable route through the real private guard.
-func (l *syncLab) web(t *testing.T, patch string) (string, map[string]strandViewNode) {
+func (l *syncLab) web(t *testing.T, patch string) (string, map[string]strandapi.ViewNode) {
 	t.Helper()
 	method := "GET"
 	if patch != "" {
 		method = "PATCH"
 	}
-	var view strandEditResponse
+	var view strandapi.EditResponse
 	syncMust(t, json.Unmarshal([]byte(l.call(t, method, patch, 200)), &view))
-	nodes := map[string]strandViewNode{}
+	nodes := map[string]strandapi.ViewNode{}
 	for _, n := range view.Nodes {
 		nodes[n.ID] = n
 	}
@@ -342,8 +343,8 @@ func TestStrandSyncGuardedWrites(t *testing.T) {
 		if checks == 20 {
 			t.Fatal("write never ran")
 		}
-		p.authority.Verifier = newCountdown(l.agent, checks)
-		h := l.server.strandSyncHandler(map[string]strandEditProject{"fixture": p})
+		p.Authority.Verifier = newCountdown(l.agent, checks)
+		h := l.server.strandSyncHandler(map[string]strandapi.EditProject{"fixture": p})
 		syncRequest(t, h, l.id, patch("Revoked midway"), 401, bearer)
 	}
 	if checks < 4 || l.updates(t) != 1 {
@@ -359,16 +360,16 @@ func TestStrandSyncGuardedWrites(t *testing.T) {
 
 	// Remove the Edit grant after the handler's first lookup instead.
 	p = l.project
-	p.authority.Verifier = l.agent
-	grants, lookups := p.authority.Grants, 0
-	p.authority.Grants = func(id string) map[access.Identity][]access.Capability {
+	p.Authority.Verifier = l.agent
+	grants, lookups := p.Authority.Grants, 0
+	p.Authority.Grants = func(id string) map[access.Identity][]access.Capability {
 		out := grants(id)
 		if lookups++; lookups > 1 {
 			out[access.Client("workstation")] = []access.Capability{access.Read}
 		}
 		return out
 	}
-	h := l.server.strandSyncHandler(map[string]strandEditProject{"fixture": p})
+	h := l.server.strandSyncHandler(map[string]strandapi.EditProject{"fixture": p})
 	syncRequest(t, h, l.id, patch("Read only"), 403, bearer)
 
 	// Identical pushes race from the same revision. Exactly one commits.
@@ -392,7 +393,7 @@ func TestStrandSyncGuardedWrites(t *testing.T) {
 
 	// A binding whose pinned ID differs from its database serves nothing,
 	// even to an identity granted on the pinned ID.
-	src := editSource(l.project.repo, "another-project")
+	src := editSource(l.project.Repo, "another-project")
 	mountSyncFixture(t, l.editFixture, src)
 	body := strings.Replace(patch("Misbound"), start, "r", 1)
 	for _, b := range []string{"", body} {
@@ -421,7 +422,7 @@ func TestStrandSyncServerSurfaces(t *testing.T) {
 	mine.Grants = map[access.Identity][]access.Capability{access.User("owner"): {access.Read, access.Edit}}
 	// The session user has no grant here. A same-named client is not a user.
 	theirs.Grants = map[access.Identity][]access.Capability{access.Client("owner"): {access.Read, access.Edit}}
-	raw, err := json.Marshal(map[string]strandEditSource{"lab": mine, "other": theirs})
+	raw, err := json.Marshal(map[string]strandapi.EditSource{"lab": mine, "other": theirs})
 	syncMust(t, err)
 	t.Setenv("AMYTHEST_STRAND_EDITS", string(raw))
 	viewJSON, err := json.Marshal(views)
@@ -461,18 +462,18 @@ func TestStrandSyncServerSurfaces(t *testing.T) {
 		return fmt.Sprintf(`{"project_id":%q,"bead":"wg-test","revision":"r","title":"new"}`, id)
 	}
 	lab, other := remote.SyncPath+"?project=p-lab", remote.SyncPath+"?project=p-other"
-	file := strandArtifactFile + artifactQuery + "&path=review/report.html&view=raw"
+	file := strandapi.ArtifactFilePath + artifactQuery + "&path=review/report.html&view=raw"
 
 	expect(503, "GET", lab, "", browser)
 	expect(503, "PATCH", lab, patch, browser)
-	expect(503, "GET", strandEditsPath+"?project=lab", "", browser)
+	expect(503, "GET", strandapi.EditsPath+"?project=lab", "", browser)
 	expect(200, "GET", file, "", browser)
 	// The same session, pointed at the other bound project on each surface.
 	expect(403, "GET", other, "", browser)
 	expect(403, "PATCH", other, patch, browser)
-	expect(403, "GET", strandEditsPath+"?project=other", "", browser)
-	expect(403, "PATCH", strandEditsPath+"?project=other", edit("p-other"), browser)
-	expect(403, "PATCH", strandEditsPath+"?project=lab", edit("p-other"), browser)
+	expect(403, "GET", strandapi.EditsPath+"?project=other", "", browser)
+	expect(403, "PATCH", strandapi.EditsPath+"?project=other", edit("p-other"), browser)
+	expect(403, "PATCH", strandapi.EditsPath+"?project=lab", edit("p-other"), browser)
 	expect(404, "GET", strings.Replace(file, "project=lab", "project=other", 1), "", browser)
 	expect(403, "POST", "/mcp", list, browser)
 	// The remote library's own artifact and MCP endpoints are not mounted.
@@ -486,7 +487,7 @@ func TestStrandSyncServerSurfaces(t *testing.T) {
 	if tools := expect(200, "POST", "/mcp", list, bearer); !strings.Contains(tools, "search_notes") || strings.Contains(strings.ToLower(tools), "strand") {
 		t.Fatalf("unexpected MCP tools: %.300s", tools)
 	}
-	for _, target := range []string{lab, strandEditsPath + "?project=lab", file} {
+	for _, target := range []string{lab, strandapi.EditsPath + "?project=lab", file} {
 		expect(403, "GET", target, "", bearer)
 	}
 	expect(403, "PATCH", lab, patch, bearer)
@@ -497,7 +498,7 @@ func TestStrandSyncServerSurfaces(t *testing.T) {
 	syncMust(t, err)
 	client := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+secret) }
 	expect(400, "GET", remote.SyncPath, "", client)
-	for _, target := range []string{lab, other, file, strandEditsPath + "?project=lab"} {
+	for _, target := range []string{lab, other, file, strandapi.EditsPath + "?project=lab"} {
 		expect(403, "GET", target, "", client)
 	}
 	expect(403, "POST", "/mcp", list, client)
@@ -508,10 +509,10 @@ func TestStrandSyncServerSurfaces(t *testing.T) {
 	syncMust(t, s.kanbanAuth.Revoke(reader.ID, time.Now()))
 	syncMust(t, s.kanbanAuth.RevokeSession(cookie))
 	expect(401, "POST", "/mcp", list, bearer)
-	for _, target := range []string{lab, strandEditsPath + "?project=lab", file} {
+	for _, target := range []string{lab, strandapi.EditsPath + "?project=lab", file} {
 		expect(401, "GET", target, "", bearer)
 		expect(401, "GET", target, "", browser)
 	}
 	expect(401, "PATCH", lab, patch, browser)
-	expect(401, "PATCH", strandEditsPath+"?project=lab", edit("p-lab"), browser)
+	expect(401, "PATCH", strandapi.EditsPath+"?project=lab", edit("p-lab"), browser)
 }

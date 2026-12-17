@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -34,7 +35,7 @@ func checkArtifact(t *testing.T, err error) {
 	}
 }
 
-func artifactSettings(t *testing.T, grants ...strandPublication) string {
+func artifactSettings(t *testing.T, grants ...strandapi.Publication) string {
 	t.Helper()
 	raw, err := json.Marshal(grants)
 	checkArtifact(t, err)
@@ -43,7 +44,7 @@ func artifactSettings(t *testing.T, grants ...strandPublication) string {
 
 // Generate a content-addressed bundle, including a file outside the selected
 // handoff. Publish to a temporary local store only.
-func artifactFixture(t *testing.T, data, bead string) (strandPublication, string) {
+func artifactFixture(t *testing.T, data, bead string) (strandapi.Publication, string) {
 	t.Helper()
 	root := filepath.Join(data, "strand-objects")
 	store, err := storage.NewLocal(root)
@@ -74,7 +75,7 @@ func artifactFixture(t *testing.T, data, bead string) (strandPublication, string
 	}
 	p, err := gcs.Publish(t.Context(), store, dir, m, "fixture")
 	checkArtifact(t, err)
-	return strandPublication{Project: "lab", Bead: m.Bead, Reader: "owner", OID: p.OID, Size: p.Size}, media
+	return strandapi.Publication{Project: "lab", Bead: m.Bead, Reader: "owner", OID: p.OID, Size: p.Size}, media
 }
 
 func artifactServer(t *testing.T, data, mode, setting string) (*Server, string) {
@@ -126,8 +127,8 @@ func TestStrandArtifactRoutes(t *testing.T) {
 	denied := grant
 	denied.Project, denied.Reader = "other", "someone-else"
 	s, session := artifactServer(t, data, "private", artifactSettings(t, grant, denied, sibling))
-	list := strandArtifactList + artifactQuery
-	base := strandArtifactFile + artifactQuery + "&path=" + url.QueryEscape(artifactNote)
+	list := strandapi.ArtifactListPath + artifactQuery
+	base := strandapi.ArtifactFilePath + artifactQuery + "&path=" + url.QueryEscape(artifactNote)
 	// Optional in-memory replay for the web test. Only synthetic bytes and
 	// explicitly selected response headers cross the process boundary.
 	type replay struct {
@@ -148,16 +149,16 @@ func TestStrandArtifactRoutes(t *testing.T) {
 		return w
 	}
 	catalog := get(list)
-	want, _ := json.Marshal([]strandArtifactEntry{{Path: artifactNote, Size: int64(len(artifactText))}, {Path: "review/report.html", Size: int64(len(artifactReport))}})
+	want, _ := json.Marshal([]strandapi.ArtifactEntry{{Path: artifactNote, Size: int64(len(artifactText))}, {Path: "review/report.html", Size: int64(len(artifactReport))}})
 	if strings.TrimSpace(catalog.Body.String()) != string(want) {
 		t.Fatalf("unexpected list %s", catalog.Body)
 	}
 	// A link pinned during review must keep its publication when
 	// fetching a document’s assets. No grant or object ID is sent.
-	bundles := s.strandBundles(artifactSettings(t, grant))
+	bundles := s.strand().Bundles(artifactSettings(t, grant))
 	var publication string
 	for _, b := range bundles {
-		publication = b.handler.Publication
+		publication = b.Handler.Publication
 	}
 	if len(publication) != 64 || strings.Contains(grant.OID, publication) {
 		t.Fatal("expected opaque version")
@@ -175,7 +176,7 @@ func TestStrandArtifactRoutes(t *testing.T) {
 
 	var asset string
 	for _, name := range []string{artifactNote, "review/report.html"} {
-		u := strandArtifactFile + artifactQuery + "&path=" + url.QueryEscape(name)
+		u := strandapi.ArtifactFilePath + artifactQuery + "&path=" + url.QueryEscape(name)
 		for _, view := range []string{"raw", "preview"} {
 			w := get(u + "&view=" + view)
 			csp := w.Header().Get("Content-Security-Policy")
@@ -196,7 +197,7 @@ func TestStrandArtifactRoutes(t *testing.T) {
 			if match == nil {
 				t.Fatal("missing relative image")
 			}
-			asset = strandArtifactFile + html.UnescapeString(match[1])
+			asset = strandapi.ArtifactFilePath + html.UnescapeString(match[1])
 			image := get(asset)
 			if image.Header().Get("Content-Type") != "image/gif" || !strings.HasPrefix(image.Header().Get("Content-Security-Policy"), "sandbox;") ||
 				!strings.HasPrefix(image.Body.String(), "GIF89a") {
@@ -230,7 +231,7 @@ func TestStrandArtifactRoutes(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"forged.txt", "review/other.txt", "manifest.json"} {
-		artifactGet(t, s, session, strandArtifactFile+artifactQuery+"&view=raw&path="+name, 404)
+		artifactGet(t, s, session, strandapi.ArtifactFilePath+artifactQuery+"&view=raw&path="+name, 404)
 	}
 	artifactGet(t, s, session, base+"&view=raw&asset=other.txt", 404)
 	artifactGet(t, s, session, base+"&view=preview&asset=%252e%252e%252fsecret", 400)
@@ -281,8 +282,8 @@ func TestStrandArtifactsRequirePrivateGrant(t *testing.T) {
 				setting = artifactSettings(t, g)
 			}
 			s, session := artifactServer(t, data, auth, setting)
-			artifactGet(t, s, session, strandArtifactList+"?project=lab&bead="+g.Bead, 404)
-			artifactGet(t, s, session, strandArtifactFile+artifactQuery+"&path="+url.QueryEscape(artifactNote)+"&view=raw", 404)
+			artifactGet(t, s, session, strandapi.ArtifactListPath+"?project=lab&bead="+g.Bead, 404)
+			artifactGet(t, s, session, strandapi.ArtifactFilePath+artifactQuery+"&path="+url.QueryEscape(artifactNote)+"&view=raw", 404)
 		})
 	}
 }
@@ -295,7 +296,7 @@ func TestStrandGraphOutputVisibility(t *testing.T) {
 			grant.Reader = reader
 			s, token := artifactServer(t, data, "private", artifactSettings(t, grant))
 			res := artifactGet(t, s, token, strandURL+"?project=lab", 200)
-			var view strandView
+			var view strandapi.View
 			checkArtifact(t, json.Unmarshal(res.Body.Bytes(), &view))
 			if len(view.Nodes) != 1 || (len(view.Nodes[0].Outputs) > 0) != (reader == "owner") {
 				t.Fatal("wrong output scope")
@@ -308,7 +309,7 @@ func TestStrandGraphOutputVisibility(t *testing.T) {
 			req := httptest.NewRequest("GET", strandURL+"?project=lab", nil)
 			req.AddCookie(&http.Cookie{Name: kanbanSessionCookie, Value: token})
 			req.Header.Set("Authorization", "Bearer test")
-			if s.strandOutputs(req, "lab", "wg-test") != nil {
+			if s.strand().Outputs(req, "lab", "wg-test") != nil {
 				t.Fatal("mixed credentials reveal files")
 			}
 		})
@@ -318,7 +319,7 @@ func TestStrandGraphOutputVisibility(t *testing.T) {
 func TestStrandExplicitGoal(t *testing.T) {
 	data := t.TempDir()
 	g, _ := artifactFixture(t, data, "wg-test")
-	target := strandArtifactFile + artifactQuery + "&path=review/report.html&view=goal"
+	target := strandapi.ArtifactFilePath + artifactQuery + "&path=review/report.html&view=goal"
 	s, cookie := artifactServer(t, data, "private", artifactSettings(t, g))
 	artifactGet(t, s, cookie, target, 404)
 	g.Goal = "review/report.html"
@@ -326,18 +327,18 @@ func TestStrandExplicitGoal(t *testing.T) {
 	artifactGet(t, s, "", target, 401)
 	artifactGet(t, s, cookie, target+"&view=goal", 400)
 	artifactGet(t, s, cookie, target+"&asset=plots/trace+1.gif", 404)
-	artifactGet(t, s, cookie, strandArtifactFile+artifactQuery+"&path="+url.QueryEscape(artifactNote)+"&view=goal", 404)
+	artifactGet(t, s, cookie, strandapi.ArtifactFilePath+artifactQuery+"&path="+url.QueryEscape(artifactNote)+"&view=goal", 404)
 	res := artifactGet(t, s, cookie, target, 200)
 	csp := res.Header().Get("Content-Security-Policy")
 	if !strings.HasPrefix(csp, "sandbox allow-scripts; default-src 'none'") || strings.Contains(csp, "allow-same-origin") || res.Body.String() != artifactReport {
 		t.Fatalf("expected isolated HTML, got %s", csp)
 	}
-	list := artifactGet(t, s, cookie, strandArtifactList+artifactQuery, 200)
+	list := artifactGet(t, s, cookie, strandapi.ArtifactListPath+artifactQuery, 200)
 	if strings.Count(list.Body.String(), `"goal":true`) != 1 {
 		t.Fatal(list.Body.String())
 	}
 	g.Goal = "other.html"
-	if s.strandBundles(artifactSettings(t, g)) != nil {
+	if s.strand().Bundles(artifactSettings(t, g)) != nil {
 		t.Fatal("accepted unselected goal")
 	}
 }

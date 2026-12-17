@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,7 +64,7 @@ func TestStrandCanvasMigratedBoards(t *testing.T) {
 		t.Helper()
 		w := read("GET", "?project="+alias+"&canvases=am-"+m.Card)
 		var reply struct {
-			Items []strandCanvasItem
+			Items []strandapi.CanvasItem
 		}
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.Items) != 1 || reply.Items[0].ID != m.ID {
 			t.Fatalf("%s drawings: %d %s", alias, w.Code, w.Body)
@@ -95,16 +96,16 @@ func TestStrandCanvasMigratedBoards(t *testing.T) {
 	// Enrolled projects resolve a historical card link with the same rules.
 	n := &strand.Node{ID: "wg-a", ExternalRef: "amythest:card:" + card.ID}
 	g := strand.Graph{ProjectID: "verified", Nodes: []*strand.Node{n}}
-	resolve := func() strandCanvasCard {
-		return s.strandCanvasCard(t.Context(), nil, "", access.Proof{}, g, n)
+	resolve := func() strandapi.CanvasCard {
+		return s.strand().ResolveCanvasCard(t.Context(), nil, "", access.Proof{}, g, n)
 	}
-	if got := resolve(); got.current != "history" || !got.contains(drawing) {
+	if got := resolve(); got.Current != "history" || !got.Contains(drawing) {
 		t.Fatalf("lost enrolled card: %+v", got)
 	}
 	if err := os.Remove(filepath.Join(dir, "CURRENT")); err != nil {
 		t.Fatal(err)
 	}
-	if got := resolve(); got.card != "" {
+	if got := resolve(); got.Card != "" {
 		t.Fatal("used retired board after storage failure")
 	}
 }
@@ -114,7 +115,7 @@ func TestStrandCanvasRejectsBrokenHistory(t *testing.T) {
 		{Action: "moved_board", FromBoard: "outside", ToBoard: "other"},
 		{Action: "moved_archived_board", FromBoard: "first", ToBoard: "last"},
 	}}
-	if got := canvasCardHistory("last", card); got.card != "" {
+	if got := strandapi.CanvasCardHistory("last", card); got.Card != "" {
 		t.Fatal("accepted a discontinuous move history")
 	}
 }

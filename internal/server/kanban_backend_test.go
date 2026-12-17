@@ -132,7 +132,7 @@ func TestStrandBoardsServeEveryClient(t *testing.T) {
 	if !s.workCardExists(card.ID) || s.workCardExists(stale.ID) {
 		t.Fatal("Work resolves cards from the wrong boards")
 	}
-	if view, err := s.strandBoardView("Studio", "studio"); err != nil || len(view.Nodes) != 2 {
+	if view, err := s.strand().BoardView("Studio", "studio"); err != nil || len(view.Nodes) != 2 {
 		t.Fatal(view, err)
 	}
 	if names := s.boardNames(); len(names) != 1 || names[0] != "studio" {

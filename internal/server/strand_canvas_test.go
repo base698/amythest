@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -47,16 +48,16 @@ func canvasFixture(t *testing.T) editFixture {
 	return f
 }
 
-func mountCanvasFixture(t *testing.T, f editFixture, src strandEditSource) string {
+func mountCanvasFixture(t *testing.T, f editFixture, src strandapi.EditSource) string {
 	t.Helper()
-	config, _ := json.Marshal(map[string]strandEditSource{"fixture": src})
+	config, _ := json.Marshal(map[string]strandapi.EditSource{"fixture": src})
 	t.Setenv("AMYTHEST_STRAND_EDITS", string(config))
 	views, _ := json.Marshal(map[string]string{"fixture": f.view})
 	f.server.mux = http.NewServeMux()
-	f.server.mountStrandViews(string(views))
+	f.server.strand().MountViews(string(views))
 	f.server.mountCanvas()
 	f.server.handler = f.server.privateGuard(f.server.mux)
-	return strandCanvasPath + "?project=fixture&project_id=" + url.QueryEscape(src.ProjectID) + "&bead=wg-a"
+	return strandapi.CanvasPath + "?project=fixture&project_id=" + url.QueryEscape(src.ProjectID) + "&bead=wg-a"
 }
 
 func strandCanvasCall(t *testing.T, f editFixture, path, body string, want int, customize ...func(*http.Request)) []byte {
@@ -145,38 +146,38 @@ func TestStrandCanvasMigration(t *testing.T) {
 	draw := canvas.Meta{ID: "abcdefghijkl", Board: "first", Card: card.ID, Workspace: "Old"}
 	n := &strand.Node{ID: card.ID}
 	g := strand.Graph{ProjectID: "verified", Nodes: []*strand.Node{n}}
-	resolve := func() strandCanvasCard {
-		return f.server.strandCanvasCard(t.Context(), nil, "", access.Proof{}, g, n)
+	resolve := func() strandapi.CanvasCard {
+		return f.server.strand().ResolveCanvasCard(t.Context(), nil, "", access.Proof{}, g, n)
 	}
-	if resolve().contains(draw) {
+	if resolve().Contains(draw) {
 		t.Fatal("matched on bead ID alone")
 	}
 	n.ID = "wg-a"
 	n.ExternalRef = "amythest:card:k_123"
-	if !resolve().contains(draw) {
+	if !resolve().Contains(draw) {
 		t.Fatal("lost moved card")
 	}
 	n.Parent = "other"
 	n.Workgraph = &strand.Workgraph{Space: "different"}
 	n.ExternalRef = f.server.cfg.AuthPublicURL + "/kanban/first#card-k_123"
-	if !resolve().contains(draw) {
+	if !resolve().Contains(draw) {
 		t.Fatal("lost canonical prior-board URL")
 	}
-	if resolve().contains(canvas.Meta{Board: "outside", Card: card.ID}) {
+	if resolve().Contains(canvas.Meta{Board: "outside", Card: card.ID}) {
 		t.Fatal("unrelated board")
 	}
 	n.ExternalRef = f.server.cfg.AuthPublicURL + "/kanban/outside#card-k_123"
-	if resolve().contains(draw) {
+	if resolve().Contains(draw) {
 		t.Fatal("unrelated URL")
 	}
 	n.ExternalRef = "amythest:card:k_123"
 	g.Nodes = append(g.Nodes, &strand.Node{ID: "other", ExternalRef: n.ExternalRef})
-	if resolve().contains(draw) {
+	if resolve().Contains(draw) {
 		t.Fatal("ambiguous reference")
 	}
 	g.Nodes = g.Nodes[:1]
 	save("another", "board", card)
-	if resolve().contains(draw) {
+	if resolve().Contains(draw) {
 		t.Fatal("duplicate archived card")
 	}
 	if _, err := os.Stat(filepath.Join(root, "now", "board.md")); !errors.Is(err, os.ErrNotExist) {
@@ -192,18 +193,18 @@ func TestStrandCanvasPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := strandCanvasLink{strand.BeadRef{Project: "one", Bead: "wg-a"}, meta.ID}
-	old := strandCanvasObject("report.txt", "author", []byte("report"))
+	l := strandapi.CanvasLink{BeadRef: strand.BeadRef{Project: "one", Bead: "wg-a"}, ID: meta.ID}
+	old := strandapi.CanvasObject("report.txt", "author", []byte("report"))
 	m := artifact.Manifest{Version: 1, Bead: l.Bead, Graph: "demo", Artifacts: []artifact.Pointer{old}, Inputs: []string{old.Path}}
 	objects, err := storage.NewLocal(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err = l.attach(ctx, objects, objects, m, "writer", 0, nil)
+	m, err = l.Attach(ctx, objects, objects, m, "writer", 0, nil)
 	if err != nil || len(m.Inputs) != 1 {
 		t.Fatalf("link: %v", err)
 	}
-	if _, _, err := strandCanvasIndex(strand.BeadRef{Project: "two", Bead: l.Bead}, m); err == nil {
+	if _, _, err := strandapi.CanvasIndex(strand.BeadRef{Project: "two", Bead: l.Bead}, m); err == nil {
 		t.Fatal("wrong project")
 	}
 	for i := int64(1); i <= 2; i++ {
@@ -213,24 +214,24 @@ func TestStrandCanvasPins(t *testing.T) {
 		}
 		previous := meta
 		previous.Rev--
-		if _, err := strandCanvasScene(c, previous); !errors.Is(err, store.ErrStale) {
+		if _, err := strandapi.CanvasScene(c, previous); !errors.Is(err, store.ErrStale) {
 			t.Fatal("stale save")
 		}
-		raw, err := strandCanvasScene(c, meta)
+		raw, err := strandapi.CanvasScene(c, meta)
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, err = l.attach(ctx, objects, objects, m, "writer", meta.Rev, raw)
+		m, err = l.Attach(ctx, objects, objects, m, "writer", meta.Rev, raw)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = l.attach(ctx, objects, objects, m, "writer", meta.Rev, raw); !errors.Is(err, store.ErrStale) {
+		if _, err = l.Attach(ctx, objects, objects, m, "writer", meta.Rev, raw); !errors.Is(err, store.ErrStale) {
 			t.Fatal("duplicate revision")
 		}
 	}
-	linked, pins, err := strandCanvasIndex(l.BeadRef, m)
+	linked, pins, err := strandapi.CanvasIndex(l.BeadRef, m)
 	if err != nil || !linked[l.ID] || len(pins) != 2 || pins[0].Selected || !pins[1].Selected || pins[0].OID == pins[1].OID ||
-		m.Graph != "demo" || !slices.Equal(m.Inputs, []string{old.Path, l.scenePath(2)}) || m.Artifacts[0].OID != old.OID {
+		m.Graph != "demo" || !slices.Equal(m.Inputs, []string{old.Path, l.ScenePath(2)}) || m.Artifacts[0].OID != old.OID {
 		t.Fatalf("manifest: %+v %v", m, err)
 	}
 	// A decision on exactly the first scene cannot authorize the second.
@@ -252,7 +253,7 @@ func TestStrandCanvasPins(t *testing.T) {
 	}
 	before := m
 	before.Artifacts = before.Artifacts[:3]
-	before.Inputs = []string{old.Path, l.scenePath(1)}
+	before.Inputs = []string{old.Path, l.ScenePath(1)}
 	first := task(before)
 	state.Records = []gates.Record{{By: access.User("reviewer"), Decision: gates.Decision{Gate: first.Pending[0], Seen: first.Version, Verdict: strand.VerdictApproved}}}
 	if len(task(before).Pending) != 0 || len(task(m).Pending) != 1 {
@@ -305,16 +306,16 @@ func TestStrandCanvasEnrolled(t *testing.T) {
 	src := editSource(dir, initial.ProjectID)
 	path := mountCanvasFixture(t, f, src)
 	strandCanvasCall(t, f, path, "", 403)
-	p, ok := f.server.strandEditProject(src, map[string]string{"fixture": f.view})
+	p, ok := f.server.strand().ResolveEditProject(src, map[string]string{"fixture": f.view})
 	if !ok {
 		t.Fatal("bad test config")
 	}
-	if err := base.ForRequest(p.authority, access.Proof{}).EnableGates(t.Context(), initial.Revision, nil); err != nil {
+	if err := base.ForRequest(p.Authority, access.Proof{}).EnableGates(t.Context(), initial.Revision, nil); err != nil {
 		t.Fatal(err)
 	}
-	read := func(path string) strandCanvasView {
+	read := func(path string) strandapi.CanvasView {
 		t.Helper()
-		var v strandCanvasView
+		var v strandapi.CanvasView
 		if err := json.Unmarshal(strandCanvasCall(t, f, path, "", 200), &v); err != nil {
 			t.Fatal(err)
 		}

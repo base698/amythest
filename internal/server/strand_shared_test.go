@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ func TestStrandArtifactShared(t *testing.T) {
 	g, _ := artifactFixture(t, data, "wg-test")
 	local, err := storage.NewLocal(filepath.Join(data, "strand-objects"))
 	checkArtifact(t, err)
-	m, ok := g.manifest(local)
+	m, ok := g.Manifest(local)
 	if !ok {
 		t.Fatal("fixture")
 	}
@@ -32,11 +33,11 @@ func TestStrandArtifactShared(t *testing.T) {
 	checkArtifact(t, os.WriteFile(filepath.Join(share, "recipient"), []byte(id.Recipient().String()+"\n"), 0600))
 	t.Setenv("AMYTHEST_STRAND_SHARED_DIR", share)
 	t.Setenv("AMYTHEST_STRAND_IDENTITY", "")
-	if _, err := strandPayloads(local); err == nil {
+	if _, err := strandapi.Payloads(local); err == nil {
 		t.Fatal("incomplete configuration silently fell back")
 	}
 	t.Setenv("AMYTHEST_STRAND_IDENTITY", key)
-	payloads, err := strandPayloads(local)
+	payloads, err := strandapi.Payloads(local)
 	checkArtifact(t, err)
 	p := m.Artifacts[0]
 	if p.Path != artifactNote {
@@ -44,7 +45,7 @@ func TestStrandArtifactShared(t *testing.T) {
 	}
 	setting := artifactSettings(t, g)
 	s, token := artifactServer(t, data, "private", setting)
-	target := strandArtifactFile + artifactQuery + "&path=" + url.QueryEscape(p.Path) + "&view=raw"
+	target := strandapi.ArtifactFilePath + artifactQuery + "&path=" + url.QueryEscape(p.Path) + "&view=raw"
 	// Local rollback data is present but cannot mask an incomplete move.
 	artifactGet(t, s, token, target, 404)
 	checkArtifact(t, payloads.Put(t.Context(), p, strings.NewReader(artifactText)))
@@ -56,7 +57,7 @@ func TestStrandArtifactShared(t *testing.T) {
 	}
 	checkArtifact(t, os.Remove(filepath.Join(share, "recipient")))
 	artifactGet(t, s, token, target, 503)
-	artifactGet(t, s, token, strandArtifactList+artifactQuery, 200)
+	artifactGet(t, s, token, strandapi.ArtifactListPath+artifactQuery, 200)
 	// Restore local-only mode without changing the pin or the URL.
 	checkArtifact(t, local.Put(t.Context(), p, bytes.NewBufferString(artifactText)))
 	checkArtifact(t, os.Unsetenv("AMYTHEST_STRAND_SHARED_DIR"))

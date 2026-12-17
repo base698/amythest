@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,7 +64,7 @@ func TestStrandNotesIntegration(t *testing.T) {
 		{"document":{"key":"lab:other","run_id":"run","kind":"chat","title":"private-secret","body":"Visible private-secret"},"grants":` + noGrant + `}],
 		"messages":[{"message":{"id":"m","conversation":"room","sender":"A","body":"Visible inbox text"},"grants":` + grants + `}]}`
 		digest := write(publication, data)
-		pins, _ := json.Marshal(map[string]notesPin{"desk": {ProjectID: "verified", Path: publication, SHA256: digest}})
+		pins, _ := json.Marshal(map[string]strandapi.NotesPin{"desk": {ProjectID: "verified", Path: publication, SHA256: digest}})
 		t.Setenv("AMYTHEST_STRAND_NOTES", string(pins))
 		return data
 	}
@@ -114,11 +115,11 @@ func TestStrandNotesIntegration(t *testing.T) {
 		}
 		return w
 	}
-	const bead = strandNotesPath + "?project=desk&project_id=verified&bead=wg-1&revision=r7"
+	const bead = strandapi.NotesPath + "?project=desk&project_id=verified&bead=wg-1&revision=r7"
 	const source = `{"key":"lab:d","run_id":"run"}`
 	const msg = `{"conversation":"room","message":"m"}`
-	const doc = strandNotesPath + "?run_id=run&key=lab:d"
-	const search = strandNotesPath + "?q=Visible"
+	const doc = strandapi.NotesPath + "?run_id=run&key=lab:d"
+	const search = strandapi.NotesPath + "?q=Visible"
 	start()
 	if strings.Contains(call("/Plan", "", "", 200).Body.String(), "data-strand-version") {
 		t.Fatal("enabled without opt-in")
@@ -131,25 +132,25 @@ func TestStrandNotesIntegration(t *testing.T) {
 		t.Fatal(html)
 	}
 	var page notelinks.Page
-	resp := call(strandNotesPath+"?slug=Plan&version="+noteHash, "", "", 200)
+	resp := call(strandapi.NotesPath+"?slug=Plan&version="+noteHash, "", "", 200)
 	if err := json.Unmarshal(resp.Body.Bytes(), &page); err != nil || page.Version != noteHash || len(page.Forward) != 1 || len(page.Backlinks) != 1 || len(page.Inline) != 2 || page.Inline[0].URL != page.Inline[1].URL {
 		t.Fatal(page, err)
 	}
-	call(strandNotesPath+"?slug=Hidden", "", "", 404)
-	call(strandNotesPath+"?slug=Plan&version=stale", "", "", 409)
+	call(strandapi.NotesPath+"?slug=Hidden", "", "", 404)
+	call(strandapi.NotesPath+"?slug=Plan&version=stale", "", "", 409)
 	call(strings.Replace(bead, "revision=r7", "revision=r6", 1), "", "", 409)
 	call(strings.Replace(bead, "project=desk", "project=wrong", 1), "", "", 409)
 	// The unmodified export-only board response carries no project ID.
 	// Its complete displayed projection must match the private pin.
 	projectJSON := call("/kanban/api/strand?project=desk", "", "", 200).Body.Bytes()
 	sum := sha256.Sum256(projectJSON)
-	lookup := strandNotesPath + "?project=desk&bead=wg-1&view_hash="
+	lookup := strandapi.NotesPath + "?project=desk&bead=wg-1&view_hash="
 	call(lookup+"wrong", "", "", 409)
 	bound := call(lookup+hex.EncodeToString(sum[:]), "", "", 200)
 	if got := bound.Body.String(); !strings.Contains(got, `"project_id":"verified"`) || !strings.Contains(got, `"revision":"r7"`) {
 		t.Fatal(got)
 	}
-	past := strandNotesPath + "?q=Past"
+	past := strandapi.NotesPath + "?q=Past"
 	if got := call(past, "", "", 200).Body.String(); strings.TrimSpace(got) != "[]" {
 		t.Fatal(got)
 	}
@@ -227,12 +228,12 @@ func TestStrandNotesIntegration(t *testing.T) {
 	}
 	// Enrollment can narrow the publication. No live store is opened.
 	publish(grants, grants)
-	enrollment := strandEditSource{
+	enrollment := strandapi.EditSource{
 		Repo: t.TempDir(), ProjectID: "verified", KeyHex: strings.Repeat("ab", 32),
 		Grants: map[access.Identity][]access.Capability{"user:alice": {access.Read}},
 	}
 	setEnrollment := func(alias string) {
-		data, err := json.Marshal(map[string]strandEditSource{alias: enrollment})
+		data, err := json.Marshal(map[string]strandapi.EditSource{alias: enrollment})
 		if err != nil {
 			t.Fatal(err)
 		}

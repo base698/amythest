@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -123,7 +124,7 @@ func TestStrandViewsSessionAndProjection(t *testing.T) {
 			strandFixture(t, wg, strings.Replace(data, "in_progress", "closed", 1))
 		}
 		w := read("GET", "?project=wg")
-		var got strandView
+		var got strandapi.View
 		if w.Code != 200 || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Nodes) != 4 {
 			t.Fatal(w.Code, w.Body)
 		}
@@ -207,7 +208,7 @@ func TestStrandViewsPlainBD(t *testing.T) {
 				}
 				strandFixture(t, path, buf.String())
 				w := read("GET", "?project=test")
-				var got strandView
+				var got strandapi.View
 				if json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Nodes) != 2 || got.Nodes[1].Parent != root || got.Nodes[1].Title != title {
 					t.Fatal(w.Body)
 				}
@@ -227,21 +228,21 @@ func TestStrandViewHandoffsAndWaits(t *testing.T) {
 {"id":"next","issue_type":"task","status":"open","parent":"root","metadata":{"workgraph":{"member":{"id":"private-next"}}},"dependencies":[{"type":"blocks","depends_on_id":"start"}]}`)
 	t.Setenv("AMYTHEST_STRAND_VIEWS", `{"Demo":"`+path+`"}`)
 	w := strandRequest(t, privateTestServer(t))("GET", "?project=Demo")
-	var v strandView
+	var v strandapi.View
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || strings.Contains(w.Body.String(), "private-") {
 		t.Fatal("unexpected response or exposed metadata", w.Code)
 	}
-	nodes := map[string]strandViewNode{}
+	nodes := map[string]strandapi.ViewNode{}
 	for _, n := range v.Nodes {
 		nodes[n.ID] = n
 	}
 	a, b := nodes["start"], nodes["next"]
 	if !nodes["root"].Workgraph || !a.Blocked || len(a.Inputs) != 1 || a.Inputs[0] != "source" ||
-		len(a.Waiting) != 1 || a.Waiting[0] != (strandWait{"approval", "source"}) {
+		len(a.Waiting) != 1 || a.Waiting[0] != (strandapi.Wait{Kind: "approval", Bead: "source"}) {
 		t.Fatal(a)
 	}
 	if !b.Blocked || len(b.Inputs) != 1 || b.Inputs[0] != "prior" || len(b.Waiting) != 2 ||
-		b.Waiting[0] != (strandWait{"prerequisite", "start"}) || b.Waiting[1].Kind != "handoff" {
+		b.Waiting[0] != (strandapi.Wait{Kind: "prerequisite", Bead: "start"}) || b.Waiting[1].Kind != "handoff" {
 		t.Fatal(b)
 	}
 }
@@ -262,11 +263,11 @@ func TestStrandSessionLabelsOmitIdentities(t *testing.T) {
 	if w.Code != 200 || strings.Contains(w.Body.String(), "secret") {
 		t.Fatal("unsafe session projection", w.Code)
 	}
-	var view strandView
+	var view strandapi.View
 	if err := json.Unmarshal(w.Body.Bytes(), &view); err != nil {
 		t.Fatal(err)
 	}
-	byID := map[string]strandViewNode{}
+	byID := map[string]strandapi.ViewNode{}
 	for _, n := range view.Nodes {
 		byID[n.ID] = n
 	}

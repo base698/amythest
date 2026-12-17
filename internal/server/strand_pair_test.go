@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,8 +22,8 @@ import (
 type pairFixture struct {
 	editFixture
 	root  string
-	owner pairOwner
-	src   map[string]strandEditSource
+	owner strandapi.PairOwner
+	src   map[string]strandapi.EditSource
 	views map[string]string
 }
 
@@ -35,9 +36,9 @@ func pairJSON(t *testing.T, v any) string {
 	return string(b)
 }
 
-func (f pairFixture) catalog(t *testing.T, owners ...pairOwner) {
+func (f pairFixture) catalog(t *testing.T, owners ...strandapi.PairOwner) {
 	t.Helper()
-	strandFixture(t, filepath.Join(f.root, "catalog.json"), pairJSON(t, pairCatalog{owners}))
+	strandFixture(t, filepath.Join(f.root, "catalog.json"), pairJSON(t, strandapi.PairCatalog{Owners: owners}))
 }
 
 func (f pairFixture) mount(t *testing.T) {
@@ -45,13 +46,13 @@ func (f pairFixture) mount(t *testing.T) {
 	t.Setenv("AMYTHEST_STRAND_EDITS", pairJSON(t, f.src))
 	s := f.server
 	s.mux = http.NewServeMux()
-	s.mountStrandViews(pairJSON(t, f.views))
+	s.strand().MountViews(pairJSON(t, f.views))
 	s.handler = s.privateGuard(s.mux)
 }
 
 func makePairFixture(t *testing.T) pairFixture {
 	t.Helper()
-	f := pairFixture{editFixture: newEditFixture(t), root: filepath.Join(t.TempDir(), "picker"), src: map[string]strandEditSource{}, views: map[string]string{}}
+	f := pairFixture{editFixture: newEditFixture(t), root: filepath.Join(t.TempDir(), "picker"), src: map[string]strandapi.EditSource{}, views: map[string]string{}}
 	if err := os.Mkdir(f.root, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	f.owner = pairOwner{User: "writer", Spaces: []pairing.Destination{
+	f.owner = strandapi.PairOwner{User: "writer", Spaces: []pairing.Destination{
 		{Space: routing.Space{Machine: "desk", ID: "studio"}, Online: true},
 		{Space: routing.Space{Machine: "lab", ID: "studio"}, Online: true},
 	}}
@@ -97,11 +98,11 @@ esac
 		src.Grants = map[access.Identity][]access.Capability{access.User("writer"): {access.Read}, access.User("other"): {access.Read}}
 		f.src[alias] = src
 		f.views[alias] = filepath.Join(t.TempDir(), "unverified.jsonl")
-		f.owner.Projects = append(f.owner.Projects, pairProject{alias, id})
+		f.owner.Projects = append(f.owner.Projects, strandapi.PairProject{Alias: alias, ID: id})
 	}
 	f.catalog(t, f.owner)
 	f.mount(t)
-	projects := f.server.strandEditProjects(pairJSON(t, f.src), f.views)
+	projects := f.server.strand().EditProjects(pairJSON(t, f.src), f.views)
 	for alias, src := range f.src {
 		base, err := store.Open(t.Context(), src.Repo)
 		if err != nil {
@@ -111,7 +112,7 @@ esac
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := base.ForRequest(projects[alias].authority, access.Proof{}).EnableGates(t.Context(), snap.Revision, nil); err != nil {
+		if err := base.ForRequest(projects[alias].Authority, access.Proof{}).EnableGates(t.Context(), snap.Revision, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,7 +121,7 @@ esac
 
 func (f pairFixture) send(t *testing.T, method, path, body string, want int, opts ...func(*http.Request)) string {
 	t.Helper()
-	r := httptest.NewRequest(method, strandPairPath+path, strings.NewReader(body))
+	r := httptest.NewRequest(method, strandapi.PairPath+path, strings.NewReader(body))
 	r.AddCookie(f.cookie)
 	r.Header.Set("X-CSRF-Token", f.csrf)
 	r.Header.Set("Content-Type", "application/json")
@@ -148,7 +149,7 @@ func (f pairFixture) viewOf(t *testing.T, path string, c *pairing.Change) *pairi
 	if c != nil {
 		method, body = "PATCH", pairJSON(t, c)
 	}
-	var result pairResponse
+	var result strandapi.PairResponse
 	if err := json.Unmarshal([]byte(f.send(t, method, path, body, 200)), &result); err != nil {
 		t.Fatal(err)
 	}

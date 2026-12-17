@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -49,7 +50,7 @@ const historyData = `{
  "filings":[{"kind":"commit","id":"patch","run_id":"paused","by":"owner","version":1,"bead":{"project_id":"verified-id","bead":"wg-7"}}]
 }`
 
-func historyFixture(t *testing.T, snapshot, export string) (string, strandHistorySource) {
+func historyFixture(t *testing.T, snapshot, export string) (string, strandapi.HistorySource) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("KANBAN_ROOT", t.TempDir())
@@ -57,16 +58,16 @@ func historyFixture(t *testing.T, snapshot, export string) (string, strandHistor
 	export = strings.ReplaceAll(export, "DIGEST", fmt.Sprintf("%x", sha256.Sum256([]byte(snapshot))))
 	strandFixture(t, view, snapshot)
 	strandFixture(t, source, export)
-	src := strandHistorySource{ProjectID: "verified-id", Path: source, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(export)))}
+	src := strandapi.HistorySource{ProjectID: "verified-id", Path: source, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(export)))}
 	t.Setenv("AMYTHEST_STRAND_SNAPSHOT", view)
 	t.Setenv("AMYTHEST_STRAND_VIEWS", fmt.Sprintf(`{"desk":%q,"second":%q}`, view, view))
 	configureHistory(t, src)
 	return view, src
 }
 
-func configureHistory(t *testing.T, src strandHistorySource) {
+func configureHistory(t *testing.T, src strandapi.HistorySource) {
 	t.Helper()
-	b, err := json.Marshal(map[string]strandHistorySource{"desk": src})
+	b, err := json.Marshal(map[string]strandapi.HistorySource{"desk": src})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestStrandHistoryPrivateAndReadOnly(t *testing.T) {
 			t.Fatal(forbidden, w.Body)
 		}
 	}
-	var got strandHistoryResponse
+	var got strandapi.HistoryResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/base698/amythest/internal/server/taskapi"
 	"github.com/base698/amythest/internal/tasks"
 )
 
@@ -158,11 +159,11 @@ func (s *Server) handleTasksTriagePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	showAll := r.URL.Query().Get("scope") == "all"
-	opts := taskTriageOptions{IncludeBacklog: showAll, IncludeIgnored: showAll}
-	candidates := taskTriageCandidates(all, opts)
-	selectedPath := selectedTaskTriagePath(candidates, r.URL.Query().Get("path"))
-	opts.Contexts, opts.Versions = loadTaskTriageContexts(s.cfg.Vault, candidates, selectedPath)
-	html := renderTaskTriage(all, selectedPath, opts, s.base())
+	opts := taskapi.TriageOptions{IncludeBacklog: showAll, IncludeIgnored: showAll}
+	candidates := taskapi.TriageCandidates(all, opts)
+	selectedPath := taskapi.SelectedTriagePath(candidates, r.URL.Query().Get("path"))
+	opts.Contexts, opts.Versions = taskapi.LoadTriageContexts(s.cfg.Vault, candidates, selectedPath)
+	html := taskapi.RenderTriage(all, selectedPath, opts, s.base())
 	s.renderPage(w, pageData{
 		SiteName:    s.cfg.SiteName,
 		Base:        s.base(),

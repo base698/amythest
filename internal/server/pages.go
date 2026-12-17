@@ -156,7 +156,7 @@ func (s *Server) handleNote(w http.ResponseWriter, r *http.Request) {
 		Slug:        n.Slug,
 		Backlinks:   backlinks,
 
-		StrandVersion: s.strandNoteVersion(n.Hash),
+		StrandVersion: s.strand().NoteVersion(n.Hash),
 		CanLinkBead:   canLink,
 	})
 }

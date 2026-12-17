@@ -17,6 +17,7 @@ import (
 	"github.com/base698/amythest/internal/kanban/auth"
 	"github.com/base698/amythest/internal/kanban/board"
 	"github.com/base698/amythest/internal/kanban/httpapi"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"github.com/base698/amythest/internal/strand/boardstore"
 	"github.com/base698/amythest/web"
 )
@@ -118,12 +119,12 @@ func (s *Server) mountKanban() error {
 		Assets:       assets,
 		Now:          time.Now,
 		CookieSecure: os.Getenv("KANBAN_COOKIE_SECURE") == "true",
-		Progress:     strandProgress(os.Getenv("AMYTHEST_STRAND_SNAPSHOT"), s.cfg.AuthPublicURL),
+		Progress:     strandapi.Progress(os.Getenv("AMYTHEST_STRAND_SNAPSHOT"), s.cfg.AuthPublicURL),
 	})
 	s.kanban = store
 	s.kanbanAuth = manager
-	s.mountStrandViews(os.Getenv("AMYTHEST_STRAND_VIEWS"))
-	s.mountStrandArtifacts(os.Getenv("AMYTHEST_STRAND_ARTIFACTS"))
+	s.strand().MountViews(os.Getenv("AMYTHEST_STRAND_VIEWS"))
+	s.strand().MountArtifacts(os.Getenv("AMYTHEST_STRAND_ARTIFACTS"))
 	// Task lines inside notes offer move-to-board, so the renderer needs the
 	// board list (and re-renders when it changes — see Engine.RenderSalt).
 	s.engine.SetBoards(s.boardNames)
@@ -154,7 +155,7 @@ func (s *Server) mountKanban() error {
 // that a missing mount can't become an empty set of boards, and nothing else
 // may serve, index, export or write what is in it.
 func (s *Server) strandBoardsDir(raw, legacy string) (string, error) {
-	if !filepath.IsAbs(raw) || !privatePairDir(raw) {
+	if !filepath.IsAbs(raw) || !strandapi.PrivatePairDir(raw) {
 		return "", errors.New("AMYTHEST_STRAND_BOARDS must be the absolute path of an existing directory that only its owner can access")
 	}
 	dir, err := filepath.EvalSymlinks(raw)
@@ -171,14 +172,14 @@ func (s *Server) strandBoardsDir(raw, legacy string) (string, error) {
 			}
 		}
 	}
-	var edits map[string]strandEditSource
+	var edits map[string]strandapi.EditSource
 	if json.Unmarshal([]byte(os.Getenv("AMYTHEST_STRAND_EDITS")), &edits) == nil {
 		for _, source := range edits {
 			repos = append(repos, source.Repo)
 		}
 	}
 	var library struct {
-		Source strandEditSource `json:"source"`
+		Source strandapi.EditSource `json:"source"`
 	}
 	if json.Unmarshal([]byte(os.Getenv("AMYTHEST_STRAND_LIBRARY")), &library) == nil {
 		libraries = append(libraries, library.Source.Repo)
@@ -204,8 +205,8 @@ func (s *Server) strandBoardsDir(raw, legacy string) (string, error) {
 			if path == "" {
 				continue
 			}
-			real, err := strandEditExportPath(path)
-			if err != nil || pairContains(dir, real) || pairContains(real, dir) {
+			real, err := strandapi.EditExportPath(path)
+			if err != nil || strandapi.PairContains(dir, real) || strandapi.PairContains(real, dir) {
 				return "", fmt.Errorf("AMYTHEST_STRAND_BOARDS must be separate from %s", p.name)
 			}
 		}

@@ -66,10 +66,11 @@ test('320px header uses bounded grid geometry and hides only the Notes link', ()
 })
 
 test('board create and settings forms honor the three-favorite limit', () => {
-  const source = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8')
-  assert.match(source, /<NewBoardDialog[^>]*canPin=/s)
-  assert.match(source, /<BoardSettingsDialog[^>]*canPin=/s)
-  assert.match(source, /disabled=\{!canPin && !pinned\}/)
+  const appSource = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8')
+  const dialogSource = readFileSync(new URL('./BoardDialogs.tsx', import.meta.url), 'utf8')
+  assert.match(appSource, /<NewBoardDialog[^>]*canPin=/s)
+  assert.match(appSource, /<BoardSettingsDialog[^>]*canPin=/s)
+  assert.match(dialogSource, /disabled=\{!canPin && !pinned\}/)
 })
 
 test('app persists favorite changes through the existing board settings API', () => {

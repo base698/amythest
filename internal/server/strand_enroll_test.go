@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,10 @@ import (
 	"github.com/base698/amythest/internal/strand/gates"
 )
 
-const enrollCode = "synthetic-setup-code-0001"
+const (
+	enrollCode     = "synthetic-setup-code-0001"
+	reviewerOrigin = "https://review.example.invalid"
+)
 
 func enrollConfig(origin, user, code string) string {
 	return fmt.Sprintf(`{"origin":%q,"user":%q,"code_sha256":"%x"}`, origin, user, sha256.Sum256([]byte(code)))
@@ -113,7 +117,7 @@ func (d *enrollDevice) sign(t *testing.T, prompt string) string {
 type enrollFixture struct {
 	*inboxFixture
 	dir    string
-	enroll *strandEnrollment
+	enroll *strandapi.Enrollment
 }
 
 func newEnrollFixture(t *testing.T) *enrollFixture {
@@ -128,16 +132,16 @@ func newEnrollFixture(t *testing.T) *enrollFixture {
 // start stands in for mountStrandInbox after a server restart.
 func (f *enrollFixture) start(t *testing.T) {
 	t.Helper()
-	data, err := json.Marshal(map[string]strandEditSource{"fixture": f.src})
+	data, err := json.Marshal(map[string]strandapi.EditSource{"fixture": f.src})
 	syncMust(t, err)
 	views := map[string]string{"fixture": f.view}
-	projects := f.server.strandEditProjects(string(data), views)
-	dir, ok := f.server.strandInboxDir(f.root, views, projects)
+	projects := f.server.strand().EditProjects(string(data), views)
+	dir, ok := f.server.strand().InboxDir(f.root, views, projects)
 	if !ok {
 		t.Fatal("inbox unavailable")
 	}
 	f.server.mux = http.NewServeMux()
-	f.dir, f.enroll = dir, f.server.strandEnrollment(dir, projects)
+	f.dir, f.enroll = dir, f.server.strand().ResolveEnrollment(dir, projects)
 	f.server.handler = f.server.privateGuard(f.server.mux)
 }
 
@@ -153,7 +157,7 @@ func (f *enrollFixture) post(t *testing.T, path string, body any, want int, cust
 func (f *enrollFixture) prompt(t *testing.T) string {
 	t.Helper()
 	var out struct{ Prompt string }
-	syncMust(t, json.Unmarshal([]byte(f.post(t, strandEnrollPath, map[string]string{"code": enrollCode}, 200)), &out))
+	syncMust(t, json.Unmarshal([]byte(f.post(t, strandapi.EnrollPath, map[string]string{"code": enrollCode}, 200)), &out))
 	return out.Prompt
 }
 
@@ -172,11 +176,11 @@ func (f *enrollFixture) files(t *testing.T) map[string]string {
 
 func TestStrandEnrollRegistersOnceAndSurvivesRestart(t *testing.T) {
 	f := newEnrollFixture(t)
-	var off *strandEnrollment
-	if off.key("writer") != nil || f.enroll.key("writer") != nil {
+	var off *strandapi.Enrollment
+	if off.Key("writer") != nil || f.enroll.Key("writer") != nil {
 		t.Fatal("key before registration")
 	}
-	if got := string(f.call(t, "GET", strandEnrollPath, "", 200)); strings.TrimSpace(got) != `{"registered":false}` {
+	if got := string(f.call(t, "GET", strandapi.EnrollPath, "", 200)); strings.TrimSpace(got) != `{"registered":false}` {
 		t.Fatal(got)
 	}
 	prompt := f.prompt(t)
@@ -198,7 +202,7 @@ func TestStrandEnrollRegistersOnceAndSurvivesRestart(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
-			r := httptest.NewRequest("POST", strandEnrollFinish+"?project=fixture", strings.NewReader(string(body)))
+			r := httptest.NewRequest("POST", strandapi.EnrollFinishPath+"?project=fixture", strings.NewReader(string(body)))
 			r.AddCookie(f.cookie)
 			r.Header.Set("X-CSRF-Token", f.csrf)
 			r.Header.Set("Content-Type", "application/json")
@@ -213,17 +217,17 @@ func TestStrandEnrollRegistersOnceAndSurvivesRestart(t *testing.T) {
 		t.Fatal(a, b)
 	}
 
-	path := filepath.Join(f.dir, strandEnrollFile)
+	path := filepath.Join(f.dir, strandapi.EnrollFile)
 	info, err := os.Stat(path)
 	syncMust(t, err)
 	saved := f.files(t)
-	if info.Mode().Perm() != 0600 || len(saved) != 1 || strings.Contains(saved[strandEnrollFile], enrollCode) {
+	if info.Mode().Perm() != 0600 || len(saved) != 1 || strings.Contains(saved[strandapi.EnrollFile], enrollCode) {
 		t.Fatal(info.Mode(), saved)
 	}
 	decide := func() {
 		t.Helper()
-		key := f.enroll.key("writer")
-		if key == nil || f.enroll.key("other") != nil || f.enroll.key("") != nil {
+		key := f.enroll.Key("writer")
+		if key == nil || f.enroll.Key("other") != nil || f.enroll.Key("") != nil {
 			t.Fatal("wrong key")
 		}
 		c := gates.Challenge{Who: access.User("writer"), Ref: strand.BeadRef{Project: "fixture", Bead: "one"}, Digest: "d", Snapshot: "r1"}
@@ -238,24 +242,24 @@ func TestStrandEnrollRegistersOnceAndSurvivesRestart(t *testing.T) {
 	}
 	decide() // usable at once
 	for range 2 {
-		if got := string(f.call(t, "GET", strandEnrollPath, "", 200)); strings.TrimSpace(got) != `{"registered":true}` {
+		if got := string(f.call(t, "GET", strandapi.EnrollPath, "", 200)); strings.TrimSpace(got) != `{"registered":true}` {
 			t.Fatal(got)
 		}
-		f.post(t, strandEnrollPath, map[string]string{"code": enrollCode}, 409)
-		f.post(t, strandEnrollFinish, answer, 409)
+		f.post(t, strandapi.EnrollPath, map[string]string{"code": enrollCode}, 409)
+		f.post(t, strandapi.EnrollFinishPath, answer, 409)
 		f.start(t)
 		decide()
 	}
 	// A new code doesn't reopen setup.
 	t.Setenv("AMYTHEST_STRAND_ENROLL", enrollConfig(reviewerOrigin, "writer", "another-synthetic-code-2"))
 	f.start(t)
-	f.post(t, strandEnrollPath, map[string]string{"code": "another-synthetic-code-2"}, 409)
+	f.post(t, strandapi.EnrollPath, map[string]string{"code": "another-synthetic-code-2"}, 409)
 	decide()
-	if f.files(t)[strandEnrollFile] != saved[strandEnrollFile] {
+	if f.files(t)[strandapi.EnrollFile] != saved[strandapi.EnrollFile] {
 		t.Fatal("registration changed")
 	}
 	// The saved file is also a valid pinned registration.
-	if keys, err := strandPasskeys(f.dir, saved[strandEnrollFile], false); err != nil || keys["writer"] == nil {
+	if keys, err := strandapi.Passkeys(f.dir, saved[strandapi.EnrollFile], false); err != nil || keys["writer"] == nil {
 		t.Fatal(err)
 	}
 }
@@ -273,53 +277,53 @@ func TestStrandEnrollRefusesBadAnswers(t *testing.T) {
 			device := newEnrollDevice(t)
 			change(device)
 			prompt := f.prompt(t)
-			f.post(t, strandEnrollFinish, map[string]string{"response": device.create(t, prompt)}, 403)
+			f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": device.create(t, prompt)}, 403)
 			// That prompt is used up, even for a good answer.
-			f.post(t, strandEnrollFinish, map[string]string{"response": newEnrollDevice(t).create(t, prompt)}, 403)
+			f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": newEnrollDevice(t).create(t, prompt)}, 403)
 		})
 	}
 	good := newEnrollDevice(t)
-	f.post(t, strandEnrollFinish, map[string]string{"response": "{}"}, 403)
+	f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": "{}"}, 403)
 	// Only the newest prompt counts. A stale answer doesn't use it up.
 	old, prompt := f.prompt(t), f.prompt(t)
-	f.post(t, strandEnrollFinish, map[string]string{"response": good.create(t, old)}, 403)
+	f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": good.create(t, old)}, 403)
 	// Neither does an answer from another session of the same owner.
 	token, session, err := f.server.kanbanAuth.NewSession(time.Now())
 	syncMust(t, err)
-	f.post(t, strandEnrollFinish, map[string]string{"response": good.create(t, prompt)}, 403, func(r *http.Request) {
+	f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": good.create(t, prompt)}, 403, func(r *http.Request) {
 		r.Header.Set("Cookie", kanbanSessionCookie+"="+token)
 		r.Header.Set("X-CSRF-Token", session.CSRF)
 	})
-	f.enroll.pending.session.Expires = time.Now().Add(-time.Second)
-	f.post(t, strandEnrollFinish, map[string]string{"response": good.create(t, prompt)}, 403)
+	f.enroll.ExpirePending()
+	f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": good.create(t, prompt)}, 403)
 	// A restart forgets prompts.
 	prompt = f.prompt(t)
 	f.start(t)
-	f.post(t, strandEnrollFinish, map[string]string{"response": good.create(t, prompt)}, 403)
-	if f.enroll.key("writer") != nil || len(f.files(t)) != 0 {
+	f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": good.create(t, prompt)}, 403)
+	if f.enroll.Key("writer") != nil || len(f.files(t)) != 0 {
 		t.Fatal("a refused answer was saved")
 	}
 	// A key put there by someone else meanwhile wins and isn't loaded.
 	prompt = f.prompt(t)
-	path := filepath.Join(f.dir, strandEnrollFile)
+	path := filepath.Join(f.dir, strandapi.EnrollFile)
 	syncMust(t, os.WriteFile(path, []byte("theirs"), 0600))
-	f.post(t, strandEnrollFinish, map[string]string{"response": good.create(t, prompt)}, 409)
-	if err := f.enroll.save([]byte("mine")); err != errEnrollTaken {
+	f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": good.create(t, prompt)}, 409)
+	if err := f.enroll.Save([]byte("mine")); err != strandapi.ErrEnrollTaken {
 		t.Fatal(err)
 	}
-	if got := f.files(t); len(got) != 1 || got[strandEnrollFile] != "theirs" || f.enroll.key("writer") != nil {
+	if got := f.files(t); len(got) != 1 || got[strandapi.EnrollFile] != "theirs" || f.enroll.Key("writer") != nil {
 		t.Fatal(got)
 	}
 	syncMust(t, os.Remove(path))
 	// Nothing is accepted unless it was saved.
 	prompt = f.prompt(t)
 	syncMust(t, os.Chmod(f.dir, 0755))
-	f.post(t, strandEnrollFinish, map[string]string{"response": good.create(t, prompt)}, 503)
+	f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": good.create(t, prompt)}, 503)
 	syncMust(t, os.Chmod(f.dir, 0700))
-	if f.enroll.key("writer") != nil || len(f.files(t)) != 0 {
+	if f.enroll.Key("writer") != nil || len(f.files(t)) != 0 {
 		t.Fatal("accepted an unsaved key")
 	}
-	f.post(t, strandEnrollFinish, map[string]string{"response": good.create(t, f.prompt(t))}, 200)
+	f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": good.create(t, f.prompt(t))}, 200)
 }
 
 func TestStrandEnrollGuards(t *testing.T) {
@@ -328,7 +332,7 @@ func TestStrandEnrollGuards(t *testing.T) {
 	for _, tc := range []struct {
 		method, path string
 		body         any
-	}{{"GET", strandEnrollPath, ""}, {"POST", strandEnrollPath, start}, {"POST", strandEnrollFinish, answer}} {
+	}{{"GET", strandapi.EnrollPath, ""}, {"POST", strandapi.EnrollPath, start}, {"POST", strandapi.EnrollFinishPath, answer}} {
 		check := func(want int, set func(*http.Request)) {
 			t.Helper()
 			f.call(t, tc.method, tc.path, tc.body, want, func(r *http.Request) { r.Header.Set("Origin", reviewerOrigin) }, set)
@@ -371,10 +375,10 @@ func TestStrandEnrollGuards(t *testing.T) {
 			f.post(t, tc.path, body, 400)
 		}
 	}
-	f.call(t, "PUT", strandEnrollPath, start, 405)
-	f.call(t, "GET", strandEnrollFinish, "", 405)
+	f.call(t, "PUT", strandapi.EnrollPath, start, 405)
+	f.call(t, "GET", strandapi.EnrollFinishPath, "", 405)
 	for _, code := range []string{"", "wrong-synthetic-code-00001", enrollCode + "\n", " " + enrollCode, strings.ToUpper(enrollCode)} {
-		f.post(t, strandEnrollPath, map[string]string{"code": code}, 403)
+		f.post(t, strandapi.EnrollPath, map[string]string{"code": code}, 403)
 	}
 	// Both grants are needed, on the project that is asked for.
 	for _, caps := range [][]access.Capability{nil, {access.Read}, {access.Review}, {access.Read, access.Edit, access.Run}} {
@@ -383,19 +387,19 @@ func TestStrandEnrollGuards(t *testing.T) {
 			f.src.Grants[access.User("writer")] = caps
 		}
 		f.start(t)
-		f.post(t, strandEnrollPath, start, 403)
-		f.call(t, "GET", strandEnrollPath, "", 403)
+		f.post(t, strandapi.EnrollPath, start, 403)
+		f.call(t, "GET", strandapi.EnrollPath, "", 403)
 	}
 	// So is being the configured owner.
 	f.src.Grants = map[access.Identity][]access.Capability{access.User("writer"): {access.Read, access.Review}}
 	t.Setenv("AMYTHEST_STRAND_ENROLL", enrollConfig(reviewerOrigin, "other", enrollCode))
 	f.start(t)
-	f.post(t, strandEnrollPath, start, 403)
-	f.call(t, "GET", strandEnrollPath, "", 403)
+	f.post(t, strandapi.EnrollPath, start, 403)
+	f.call(t, "GET", strandapi.EnrollPath, "", 403)
 	// A matching digest of a short, guessable code is still refused.
 	t.Setenv("AMYTHEST_STRAND_ENROLL", enrollConfig(reviewerOrigin, "writer", "1234"))
 	f.start(t)
-	f.post(t, strandEnrollPath, map[string]string{"code": "1234"}, 403)
+	f.post(t, strandapi.EnrollPath, map[string]string{"code": "1234"}, 403)
 	if len(f.files(t)) != 0 {
 		t.Fatal("a refused request saved something")
 	}
@@ -406,10 +410,10 @@ func TestStrandEnrollConfigurationFailsClosed(t *testing.T) {
 	off := func(what string) {
 		t.Helper()
 		f.start(t)
-		if f.enroll != nil || f.enroll.key("writer") != nil {
+		if f.enroll != nil || f.enroll.Key("writer") != nil {
 			t.Fatal("setup enabled with " + what)
 		}
-		f.call(t, "GET", strandEnrollPath, "", 404)
+		f.call(t, "GET", strandapi.EnrollPath, "", 404)
 	}
 	valid := enrollConfig(reviewerOrigin, "writer", enrollCode)
 	for _, raw := range []string{
@@ -436,9 +440,9 @@ func TestStrandEnrollConfigurationFailsClosed(t *testing.T) {
 
 	f.start(t)
 	device := newEnrollDevice(t)
-	f.post(t, strandEnrollFinish, map[string]string{"response": device.create(t, f.prompt(t))}, 200)
-	path := filepath.Join(f.dir, strandEnrollFile)
-	saved := f.files(t)[strandEnrollFile]
+	f.post(t, strandapi.EnrollFinishPath, map[string]string{"response": device.create(t, f.prompt(t))}, 200)
+	path := filepath.Join(f.dir, strandapi.EnrollFile)
+	saved := f.files(t)[strandapi.EnrollFile]
 	// A saved key belongs to one origin and user.
 	t.Setenv("AMYTHEST_STRAND_ENROLL", enrollConfig(reviewerOrigin, "other", enrollCode))
 	off("another user")
@@ -452,7 +456,7 @@ func TestStrandEnrollConfigurationFailsClosed(t *testing.T) {
 		strings.Replace(saved, `"reviewers":[`, `"reviewers":[{},`, 1), strings.Repeat(" ", 1<<16) + saved} {
 		syncMust(t, os.WriteFile(path, []byte(bad), 0600))
 		off("a damaged registration")
-		if f.files(t)[strandEnrollFile] != bad {
+		if f.files(t)[strandapi.EnrollFile] != bad {
 			t.Fatal("damaged registration was replaced")
 		}
 	}
@@ -466,12 +470,12 @@ func TestStrandEnrollConfigurationFailsClosed(t *testing.T) {
 	syncMust(t, os.Rename(path+".moved", path))
 	// So does a damaged signature counter.
 	f.start(t)
-	counter := f.enroll.key("writer").path
+	counter := f.enroll.Key("writer").StatePath()
 	syncMust(t, os.WriteFile(counter, []byte("{}"), 0600))
 	off("a damaged counter")
 	syncMust(t, os.Remove(counter))
 	f.start(t)
-	if f.enroll.key("writer") == nil {
+	if f.enroll.Key("writer") == nil {
 		t.Fatal("valid registration was not restored")
 	}
 }
@@ -504,7 +508,7 @@ func enrollInBrowser(t *testing.T, playwright, browsers string, lost bool) {
 	f.start(t)
 	c := gates.Challenge{Who: access.User("writer"), Ref: strand.BeadRef{Project: "fixture", Bead: "one"}, Digest: "d", Snapshot: "r1"}
 	f.server.mux.HandleFunc("GET /test/prompt", func(w http.ResponseWriter, r *http.Request) {
-		prompt, err := f.enroll.key("writer").Begin(r.Context(), c)
+		prompt, err := f.enroll.Key("writer").Begin(r.Context(), c)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
@@ -514,7 +518,7 @@ func enrollInBrowser(t *testing.T, playwright, browsers string, lost bool) {
 	var confirmed atomic.Bool
 	f.server.mux.HandleFunc("POST /test/finish", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		confirmed.Store(f.enroll.key("writer").Finish(r.Context(), c, string(body)) == nil)
+		confirmed.Store(f.enroll.Key("writer").Finish(r.Context(), c, string(body)) == nil)
 	})
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
@@ -532,7 +536,7 @@ func enrollInBrowser(t *testing.T, playwright, browsers string, lost bool) {
 		t.Fatal("the registered passkey did not confirm a decision")
 	}
 	f.start(t)
-	if f.enroll.key("writer") == nil || len(f.files(t)) != 2 { // the key and its counter
+	if f.enroll.Key("writer") == nil || len(f.files(t)) != 2 { // the key and its counter
 		t.Fatal("registration not restored", f.files(t))
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/base698/amythest/internal/server/taskapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -64,7 +65,7 @@ func TestHandleTaskToggleRequiresExpectedVersion(t *testing.T) {
 	s := &Server{}
 	auth := withSession(t, s)
 	rec := httptest.NewRecorder()
-	s.handleTaskToggle(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/toggle", bytes.NewBufferString(
+	s.taskAPI.HandleToggle(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/toggle", bytes.NewBufferString(
 		`{"slug":"Project","line":1,"done":true}`,
 	))))
 	if rec.Code != http.StatusBadRequest {
@@ -91,7 +92,7 @@ func TestHandleTaskToggleRejectsStaleVersionAfterLineShift(t *testing.T) {
 	auth := withSession(t, s)
 	body := fmt.Sprintf(`{"slug":"Project","line":1,"expectedVersion":%q,"done":true}`, tasks.FileVersion(original))
 	rec := httptest.NewRecorder()
-	s.handleTaskToggle(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/toggle", bytes.NewBufferString(body))))
+	s.taskAPI.HandleToggle(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/toggle", bytes.NewBufferString(body))))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -109,7 +110,7 @@ func TestHandleTaskToggleRejectsStaleVersionAfterLineShift(t *testing.T) {
 	// Retrying with the refreshed coordinates completes the intended task.
 	body = fmt.Sprintf(`{"slug":"Project","line":2,"expectedVersion":%q,"done":true}`, tasks.FileVersion(shifted))
 	rec = httptest.NewRecorder()
-	s.handleTaskToggle(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/toggle", bytes.NewBufferString(body))))
+	s.taskAPI.HandleToggle(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/toggle", bytes.NewBufferString(body))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("retry status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -153,7 +154,7 @@ func TestHandleTaskDueChangesAndReindexesVaultTask(t *testing.T) {
 	))))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	s.handleTaskDue(rec, req)
+	s.taskAPI.HandleDue(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -195,7 +196,7 @@ func TestHandleTaskDueClearsDueDate(t *testing.T) {
 		tasks.FileVersion(content),
 	))))
 	rec := httptest.NewRecorder()
-	s.handleTaskDue(rec, req)
+	s.taskAPI.HandleDue(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -212,7 +213,7 @@ func TestHandleTaskDueRequiresExpectedVersion(t *testing.T) {
 	s := &Server{}
 	auth := withSession(t, s)
 	rec := httptest.NewRecorder()
-	s.handleTaskDue(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/due", bytes.NewBufferString(
+	s.taskAPI.HandleDue(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/due", bytes.NewBufferString(
 		`{"slug":"Project","line":1,"expectedText":"Ship release","expectedStatus":"open","expectedDue":"","due":"2026-08-20"}`,
 	))))
 	if rec.Code != http.StatusBadRequest {
@@ -245,7 +246,7 @@ func TestHandleTaskDueRejectsStaleVersionWithoutMutating(t *testing.T) {
 		tasks.FileVersion(original),
 	)
 	rec := httptest.NewRecorder()
-	s.handleTaskDue(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/due", bytes.NewBufferString(body))))
+	s.taskAPI.HandleDue(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/due", bytes.NewBufferString(body))))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -281,7 +282,7 @@ func TestHandleTaskFileHideAddsFrontmatterAndReindexes(t *testing.T) {
 	auth := withSession(t, s)
 	body := fmt.Sprintf(`{"slug":"Project","expectedVersion":%q}`, tasks.FileVersion(content))
 	rec := httptest.NewRecorder()
-	s.handleTaskFileHide(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/file/hide", bytes.NewBufferString(body))))
+	s.taskAPI.HandleFileHide(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/file/hide", bytes.NewBufferString(body))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -329,7 +330,7 @@ func TestHandleTaskFileDispositionArchivesAndReindexes(t *testing.T) {
 	auth := withSession(t, s)
 	body := fmt.Sprintf(`{"slug":"Projects/Old","action":"archive","expectedVersion":%q}`, tasks.FileVersion(content))
 	rec := httptest.NewRecorder()
-	s.handleTaskFileDisposition(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/file", bytes.NewBufferString(body))))
+	s.taskAPI.HandleFileDisposition(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/file", bytes.NewBufferString(body))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -357,7 +358,7 @@ func TestHandleTaskFileDispositionRequiresVersionAndKnownAction(t *testing.T) {
 		s := &Server{}
 		auth := withSession(t, s)
 		rec := httptest.NewRecorder()
-		s.handleTaskFileDisposition(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/file", bytes.NewBufferString(body))))
+		s.taskAPI.HandleFileDisposition(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/file", bytes.NewBufferString(body))))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("body=%s status=%d response=%s", body, rec.Code, rec.Body.String())
 		}
@@ -393,7 +394,7 @@ func TestHandleTaskTriageMutatesAndReindexesVaultTask(t *testing.T) {
 	)))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	s.handleTaskTriage(rec, req)
+	s.taskAPI.HandleTriage(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
@@ -465,7 +466,7 @@ func TestHandleTaskTriageAppliesFileBatch(t *testing.T) {
 	auth := withSession(t, s)
 	body := `{"slug":"Checklist","items":[{"line":2,"action":"reference","expectedText":"First"},{"line":3,"action":"reference","expectedText":"Second"}]}`
 	rec := httptest.NewRecorder()
-	s.handleTaskTriage(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/triage", bytes.NewBufferString(body))))
+	s.taskAPI.HandleTriage(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/triage", bytes.NewBufferString(body))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -483,7 +484,7 @@ func TestHandleTaskTriageRejectsUnknownActionAtContractBoundary(t *testing.T) {
 	auth := withSession(t, s)
 	rec := httptest.NewRecorder()
 	body := `{"slug":"Project","line":1,"action":"delete","expectedText":"Task"}`
-	s.handleTaskTriage(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/triage", bytes.NewBufferString(body))))
+	s.taskAPI.HandleTriage(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/triage", bytes.NewBufferString(body))))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -493,8 +494,8 @@ func TestHandleTaskTriageSupportsFiveThousandRealisticTasks(t *testing.T) {
 	root := t.TempDir()
 	var note strings.Builder
 	note.WriteString("# Large checklist\n")
-	items := make([]map[string]any, 0, taskTriageBatchLimit)
-	for i := 1; i <= taskTriageBatchLimit; i++ {
+	items := make([]map[string]any, 0, taskapi.TriageBatchLimit)
+	for i := 1; i <= taskapi.TriageBatchLimit; i++ {
 		text := fmt.Sprintf("Item %d %s", i, strings.TrimSpace(strings.Repeat("detail ", 22)))
 		note.WriteString("- [ ] " + text + "\n")
 		items = append(items, map[string]any{"line": i + 1, "action": "reference", "expectedText": text})
@@ -527,7 +528,7 @@ func TestHandleTaskTriageSupportsFiveThousandRealisticTasks(t *testing.T) {
 	}
 	auth := withSession(t, s)
 	rec := httptest.NewRecorder()
-	s.handleTaskTriage(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/triage", bytes.NewReader(payload))))
+	s.taskAPI.HandleTriage(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/triage", bytes.NewReader(payload))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -85,7 +86,7 @@ func TestStrandAgentAccess(t *testing.T) {
 		s.handler.ServeHTTP(w, r)
 		return w.Code
 	}
-	for _, path := range []string{"/mcp", "/api/auth/credentials", "/settings/access", "/api/notes", strandEditsPath, strandInboxPath, strandArtifactFile, strandCanvasPath, remote.SyncPath + "/"} {
+	for _, path := range []string{"/mcp", "/api/auth/credentials", "/settings/access", "/api/notes", strandapi.EditsPath, strandapi.InboxPath, strandapi.ArtifactFilePath, strandapi.CanvasPath, remote.SyncPath + "/"} {
 		if status := req("GET", path, nil); status != 403 {
 			t.Fatalf("%s returned %d", path, status)
 		}

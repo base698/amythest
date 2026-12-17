@@ -55,7 +55,7 @@ func (s *Server) mountWork() error {
 	if e != nil {
 		return e
 	}
-	s.ready.register("work", s.work.Ping)
+	s.ready.Register("work", s.work.Ping)
 	for _, pattern := range []string{"POST /api/work/streams", "POST /api/work/events", "POST /api/work/heartbeat", "GET /api/work/bindings", "POST /api/work/bindings/ack", "POST /api/work/bindings", "GET /api/work/snapshot", "GET /api/work/inbox", "GET /api/work/search", "POST /api/work/project", "POST /api/work/file", "POST /api/work/review", "POST /api/work/snooze", "POST /api/work/dismiss", "POST /api/work/reset", "POST /api/work/quarantine", "PUT /api/work/media/{hash}", "GET /api/work/media/{hash}",
 		"GET /api/work/milestones", "POST /api/work/milestones", "POST /api/work/milestones/end", "GET /api/work/milestones/collect",
 		"POST /api/work/milestones/update", "GET /api/work/milestones/links", "POST /api/work/milestones/links", "DELETE /api/work/milestones/links"} {

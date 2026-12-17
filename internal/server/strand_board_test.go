@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -52,10 +53,10 @@ func TestStrandBoardProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	load := func() strandView {
+	load := func() strandapi.View {
 		t.Helper()
 		got := read("GET", query)
-		var v strandView
+		var v strandapi.View
 		if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &v) != nil || len(v.Nodes) != 3 {
 			t.Fatal(got.Code, got.Body.String())
 		}
@@ -99,11 +100,11 @@ func TestStrandBoardLinks(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "graph.jsonl")
 	strandFixture(t, path, `{"id":"w-item","title":"Check","status":"closed","issue_type":"task"}`)
-	m := strandMatch{Board: "Board", Card: c.ID, Project: "Work", Bead: "w-item", Note: "Independent check"}
+	m := strandapi.Match{Board: "Board", Card: c.ID, Project: "Work", Bead: "w-item", Note: "Independent check"}
 	missing := m
 	missing.Card = "no-such-card"
 	links := filepath.Join(t.TempDir(), "links.json")
-	data, err := json.Marshal([]strandMatch{m, m, missing})
+	data, err := json.Marshal([]strandapi.Match{m, m, missing})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,9 +112,9 @@ func TestStrandBoardLinks(t *testing.T) {
 	t.Setenv("AMYTHEST_STRAND_LINKS", links)
 	t.Setenv("AMYTHEST_STRAND_VIEWS", `{"Board":"board:sample","Work":"`+path+`"}`)
 	read := strandRequest(t, privateTestServer(t))
-	node := func(project string) strandViewNode {
+	node := func(project string) strandapi.ViewNode {
 		t.Helper()
-		var v strandView
+		var v strandapi.View
 		w := read("GET", "?project="+project)
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || len(v.Nodes) == 0 {
 			t.Fatal(w.Code, w.Body.String())
@@ -167,7 +168,7 @@ func TestStrandBoardCanvasMoves(t *testing.T) {
 		w := read("GET", "?project="+project+q)
 		var reply struct {
 			Project, Board, Card, Bead string
-			Items                      []strandCanvasItem
+			Items                      []strandapi.CanvasItem
 		}
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Project != project || reply.Board != b ||
 			reply.Card != card.ID || reply.Bead != "am-"+card.ID || len(reply.Items) != 1 || reply.Items[0].ID != attached.ID ||

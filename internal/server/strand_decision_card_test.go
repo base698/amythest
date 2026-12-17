@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -37,13 +38,13 @@ import (
 // Observe successful confirmations from the production verifier. Only
 // Chromium's authenticator and the agent start callback are simulated.
 type cardPasskey struct {
-	*strandPasskey
+	*strandapi.Passkey
 	mu       sync.Mutex
 	accepted []gates.Challenge
 }
 
 func (p *cardPasskey) Finish(ctx context.Context, c gates.Challenge, response string) error {
-	if err := p.strandPasskey.Finish(ctx, c, response); err != nil {
+	if err := p.Passkey.Finish(ctx, c, response); err != nil {
 		return err
 	}
 	p.mu.Lock()
@@ -52,11 +53,11 @@ func (p *cardPasskey) Finish(ctx context.Context, c gates.Challenge, response st
 	return nil
 }
 
-func testPasskeyRecord(t *testing.T, private *ecdsa.PrivateKey) strandPasskeyRecord {
+func testPasskeyRecord(t *testing.T, private *ecdsa.PrivateKey) strandapi.PasskeyRecord {
 	t.Helper()
 	cose, err := webauthncbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: private.X.FillBytes(make([]byte, 32)), -3: private.Y.FillBytes(make([]byte, 32))})
 	syncMust(t, err)
-	return strandPasskeyRecord{User: "writer", Handle: []byte("writer"), ID: []byte("throwaway-passkey"), PublicKey: cose}
+	return strandapi.PasskeyRecord{User: "writer", Handle: []byte("writer"), ID: []byte("throwaway-passkey"), PublicKey: cose}
 }
 
 // The rendered card in a real browser, the guarded private routes on a loopback
@@ -112,7 +113,7 @@ func TestStrandDecisionCard(t *testing.T) {
 	f.server.cfg.DataDir, f.server.cfg.AuthAllowHTTP = t.TempDir(), true // loopback only
 	maker := access.Client("maker")
 	f.src.Grants[maker] = []access.Capability{access.Read, access.Edit, access.Run}
-	edits, err := json.Marshal(map[string]strandEditSource{"fixture": f.src})
+	edits, err := json.Marshal(map[string]strandapi.EditSource{"fixture": f.src})
 	syncMust(t, err)
 	t.Setenv("AMYTHEST_STRAND_EDITS", string(edits))
 	views := map[string]string{"fixture": f.view}
@@ -129,31 +130,31 @@ func TestStrandDecisionCard(t *testing.T) {
 	pkcs8, err := x509.MarshalPKCS8PrivateKey(private)
 	syncMust(t, err)
 	record := testPasskeyRecord(t, private)
-	registrations, err := json.Marshal(strandPasskeyConfig{Origin: origin, Reviewers: []strandPasskeyRecord{record}})
+	registrations, err := json.Marshal(strandapi.PasskeyConfig{Origin: origin, Reviewers: []strandapi.PasskeyRecord{record}})
 	syncMust(t, err)
-	keys, err := strandPasskeys(f.root, string(registrations), true)
+	keys, err := strandapi.Passkeys(f.root, string(registrations), true)
 	syncMust(t, err)
-	person := &cardPasskey{strandPasskey: keys["writer"]}
+	person := &cardPasskey{Passkey: keys["writer"]}
 	var starts struct {
 		sync.Mutex
 		beads []string
 	}
 	pins := ""
-	var opts *strandInboxOptions
+	var opts *strandapi.InboxOptions
 	mount := func() {
 		t.Helper()
-		f.server.mux, f.server.strandOutputs = http.NewServeMux(), nil
+		f.server.mux, f.server.strand().Outputs = http.NewServeMux(), nil
 		root := f.root
 		if opts != nil {
 			root = "" // replace the default inbox mount, as a custom build does
 		}
 		t.Setenv("AMYTHEST_STRAND_INBOX", root)
-		f.server.mountStrandViews(string(viewJSON))
+		f.server.strand().MountViews(string(viewJSON))
 		if opts != nil {
 			t.Setenv("AMYTHEST_STRAND_INBOX", f.root)
-			f.server.mountStrandInbox(views, *opts)
+			f.server.strand().MountInbox(views, *opts)
 		}
-		f.server.mountStrandArtifacts(pins)
+		f.server.strand().MountArtifacts(pins)
 		h := f.server.privateGuard(f.server.mux)
 		handler.Store(&h)
 	}
@@ -188,7 +189,7 @@ func TestStrandDecisionCard(t *testing.T) {
 		syncMust(t, err)
 		syncMust(t, worker.Publish(ctx, now.Revision, made, m))
 		if pin {
-			pins = artifactSettings(t, strandPublication{Project: initial.ProjectID, Bead: made.Bead, Reader: "writer", OID: manifest.OID, Size: manifest.Size})
+			pins = artifactSettings(t, strandapi.Publication{Project: initial.ProjectID, Bead: made.Bead, Reader: "writer", OID: manifest.OID, Size: manifest.Size})
 			mount()
 		}
 	}
@@ -216,11 +217,11 @@ func TestStrandDecisionCard(t *testing.T) {
 			s.Accepted = append(s.Accepted, c.Decision.Seen)
 		}
 		person.mu.Unlock()
-		r := httptest.NewRequest("GET", origin+strandInboxPath+"?project=fixture", nil)
+		r := httptest.NewRequest("GET", origin+strandapi.InboxPath+"?project=fixture", nil)
 		r.AddCookie(f.cookie)
 		w := httptest.NewRecorder()
 		(*handler.Load()).ServeHTTP(w, r)
-		var q strandInboxView
+		var q strandapi.InboxView
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &q) != nil {
 			t.Fatalf("inbox got %d: %s", w.Code, w.Body)
 		}
@@ -262,7 +263,7 @@ func TestStrandDecisionCard(t *testing.T) {
 		case "evidence":
 			publish(msg.Text, msg.Pin)
 		case "ceremony":
-			opts = &strandInboxOptions{Ceremony: person, Start: func(_ context.Context, r inbox.Release) error {
+			opts = &strandapi.InboxOptions{Ceremony: person, Start: func(_ context.Context, r inbox.Release) error {
 				starts.Lock()
 				defer starts.Unlock()
 				starts.beads = append(starts.beads, r.Bead.Bead) // never a real agent

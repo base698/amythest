@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,21 +54,21 @@ func newEditFixture(t *testing.T) editFixture {
 	return editFixture{s, &http.Cookie{Name: kanbanSessionCookie, Value: token}, session.CSRF, path}
 }
 
-func (f editFixture) mount(t *testing.T, src strandEditSource) {
+func (f editFixture) mount(t *testing.T, src strandapi.EditSource) {
 	t.Helper()
-	data, err := json.Marshal(map[string]strandEditSource{"fixture": src})
+	data, err := json.Marshal(map[string]strandapi.EditSource{"fixture": src})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("AMYTHEST_STRAND_EDITS", string(data))
 	f.server.mux = http.NewServeMux()
-	f.server.mountStrandEdits(map[string]string{"fixture": f.view})
+	f.server.strand().MountEdits(map[string]string{"fixture": f.view})
 	f.server.handler = f.server.privateGuard(f.server.mux)
 }
 
 func (f editFixture) call(t *testing.T, method, body string, want int, customize ...func(*http.Request)) string {
 	t.Helper()
-	req := httptest.NewRequest(method, strandEditsPath+"?project=fixture", strings.NewReader(body))
+	req := httptest.NewRequest(method, strandapi.EditsPath+"?project=fixture", strings.NewReader(body))
 	req.AddCookie(f.cookie)
 	req.Header.Set("X-CSRF-Token", f.csrf)
 	req.Header.Set("Content-Type", "application/json")
@@ -87,8 +88,8 @@ func (f editFixture) call(t *testing.T, method, body string, want int, customize
 	return w.Body.String()
 }
 
-func editSource(dir, id string) strandEditSource {
-	return strandEditSource{Repo: dir, ProjectID: id, KeyHex: strings.Repeat("71", 32),
+func editSource(dir, id string) strandapi.EditSource {
+	return strandapi.EditSource{Repo: dir, ProjectID: id, KeyHex: strings.Repeat("71", 32),
 		Grants: map[access.Identity][]access.Capability{access.User("writer"): {access.Read, access.Edit}}}
 }
 
@@ -211,14 +212,14 @@ func TestStrandEditPersistent(t *testing.T) {
 	reader := src
 	reader.Grants = map[access.Identity][]access.Capability{access.User("writer"): {access.Read}}
 	f.mount(t, reader)
-	var readonly strandEditResponse
+	var readonly strandapi.EditResponse
 	get := f.call(t, "GET", "", 200, func(r *http.Request) { r.Header.Del("X-CSRF-Token") })
 	if err := json.Unmarshal([]byte(get), &readonly); err != nil || readonly.CanEdit || readonly.Revision == "" || len(readonly.Nodes) != 3 {
 		t.Fatal("invalid read-only response", err, readonly)
 	}
 	f.call(t, "PATCH", body(readonly.Revision), 403)
 	f.mount(t, src)
-	var before, after strandEditResponse
+	var before, after strandapi.EditResponse
 	if err := json.Unmarshal([]byte(f.call(t, "GET", "", 200)), &before); err != nil || before.Revision == "" || !before.CanEdit || before.ProjectID != initial.ProjectID || len(before.Nodes) != 3 {
 		t.Fatal("invalid view", err, before)
 	}
@@ -268,7 +269,7 @@ func TestStrandEditPersistent(t *testing.T) {
 	}
 }
 
-func editContainsTitle(response strandEditResponse, title string) bool {
+func editContainsTitle(response strandapi.EditResponse, title string) bool {
 	for _, n := range response.Nodes {
 		if n.ID == "wg-a" {
 			return n.Title == title
@@ -301,13 +302,13 @@ func (editRace) Update(context.Context, string, strand.BeadRef, store.Edit) erro
 
 func TestStrandEditRejectsReadRace(t *testing.T) {
 	client := editRace{reviews: store.Reviews{Revision: "one"}, snapshot: store.Snapshot{Graph: strand.Graph{ProjectID: "id"}, Revision: "two"}}
-	for _, patch := range []*strandEditPatch{nil, {ProjectID: "id", Bead: "wg-a", Revision: "one"}} {
-		if _, err := strandEditSync(t.Context(), client, "id", nil, patch); !errors.Is(err, store.ErrStale) {
+	for _, patch := range []*strandapi.EditPatch{nil, {ProjectID: "id", Bead: "wg-a", Revision: "one"}} {
+		if _, err := strandapi.EditSync(t.Context(), client, "id", nil, patch); !errors.Is(err, store.ErrStale) {
 			t.Fatal(err)
 		}
 	}
 	client.denied = true
-	if _, err := readStrandEdit(t.Context(), client, "id"); !errors.Is(err, access.ErrForbidden) {
+	if _, err := strandapi.ReadEdit(t.Context(), client, "id"); !errors.Is(err, access.ErrForbidden) {
 		t.Fatal(err)
 	}
 }
@@ -316,12 +317,12 @@ func TestStrandEditOptIn(t *testing.T) {
 	f := newEditFixture(t)
 	s := f.server
 	s.mux = http.NewServeMux()
-	s.mountStrandEdits(map[string]string{"fixture": f.view})
-	if _, path := s.mux.Handler(httptest.NewRequest("GET", strandEditsPath, nil)); path != "" {
+	s.strand().MountEdits(map[string]string{"fixture": f.view})
+	if _, path := s.mux.Handler(httptest.NewRequest("GET", strandapi.EditsPath, nil)); path != "" {
 		t.Fatal("view configuration alone enabled edits")
 	}
 	src := editSource(t.TempDir(), "verified")
-	for _, bad := range []strandEditSource{
+	for _, bad := range []strandapi.EditSource{
 		editSource(f.view, "verified"), editSource(src.Repo, ""), editSource("relative", "verified"),
 		{Repo: src.Repo, ProjectID: src.ProjectID, Grants: src.Grants, KeyHex: strings.Repeat("00", 32)},
 		{Repo: src.Repo, ProjectID: src.ProjectID, KeyHex: src.KeyHex},
@@ -336,7 +337,7 @@ func TestStrandEditOptIn(t *testing.T) {
 	t.Setenv("AMYTHEST_STRAND_SNAPSHOT", filepath.Join(src.Repo, ".beads", "strand.lock"))
 	f.mount(t, src)
 	f.call(t, "PATCH", "{}", 503)
-	if decodeStrandEdit([]byte(`{"fixture":{"repo":"a","Repo":"b"}}`), &map[string]strandEditSource{}) {
+	if strandapi.DecodeEdit([]byte(`{"fixture":{"repo":"a","Repo":"b"}}`), &map[string]strandapi.EditSource{}) {
 		t.Fatal("ambiguous repository configuration")
 	}
 	f.server.cfg.AuthMode = "off"
@@ -367,7 +368,7 @@ func TestStrandEditMissingExportUnderSymlink(t *testing.T) {
 	}
 	// A future standalone export outside the private directory is safe.
 	f.view = filepath.Join(alias, "exports", "view.jsonl")
-	if _, ok := f.server.strandEditProject(src, map[string]string{"fixture": f.view}); !ok {
+	if _, ok := f.server.strand().ResolveEditProject(src, map[string]string{"fixture": f.view}); !ok {
 		t.Fatal("unrelated missing export disabled the project")
 	}
 }
@@ -380,9 +381,9 @@ func TestStrandEditUnsupportedChanges(t *testing.T) {
 		{Type: "blocks", Target: "a"}, {Type: "blocks", Target: "parent"}, {Type: "discovered-from", Target: "known"},
 		{Type: "blocks", Target: "cycle"}, {Type: "blocks", Target: "external:unknown"}, {Type: "parent-child", Target: "b"},
 	} {
-		patch := strandEditPatch{Title: &title, Add: []strand.Dependency{edge}}
-		edit, err := patch.plan(subject, nodes)
-		if !errors.Is(err, errStrandEditUnsupported) || edit.Title != nil {
+		patch := strandapi.EditPatch{Title: &title, Add: []strand.Dependency{edge}}
+		edit, err := patch.Plan(subject, nodes)
+		if !errors.Is(err, strandapi.ErrEditUnsupported) || edit.Title != nil {
 			t.Fatalf("unsafe plan %v", edge)
 		}
 	}
@@ -501,16 +502,16 @@ func TestStrandEditClientLeaves(t *testing.T) {
 	syncMust(t, err)
 	f, src := newEditFixture(t), editSource(dir, v.ProjectID)
 	f.mount(t, src)
-	a := f.server.strandEditProjects(os.Getenv("AMYTHEST_STRAND_EDITS"), map[string]string{"fixture": f.view})["fixture"].authority
+	a := f.server.strand().EditProjects(os.Getenv("AMYTHEST_STRAND_EDITS"), map[string]string{"fixture": f.view})["fixture"].Authority
 	syncMust(t, base.ForRequest(a, access.Proof{}).EnableGates(t.Context(), v.Revision, nil))
 	bd := pauseBD(t)
-	load := func() (view strandEditResponse) {
+	load := func() (view strandapi.EditResponse) {
 		t.Helper()
 		syncMust(t, json.Unmarshal([]byte(f.call(t, "GET", "", 200)), &view))
 		return view
 	}
 	patch := func(revision, title string, add ...strand.Dependency) string {
-		b, err := json.Marshal(strandEditPatch{ProjectID: v.ProjectID, Revision: revision, Bead: "wg-a", Title: &title, Add: add})
+		b, err := json.Marshal(strandapi.EditPatch{ProjectID: v.ProjectID, Revision: revision, Bead: "wg-a", Title: &title, Add: add})
 		syncMust(t, err)
 		return string(b)
 	}
@@ -518,9 +519,9 @@ func TestStrandEditClientLeaves(t *testing.T) {
 	// Reads still stop with their client, and so does a save that the store
 	// hasn't accepted. Nothing releases bd here until the handler is done.
 	start := load()
-	waitClosed(t, "the abandoned read", bd.leave(t, f, "list", "GET", strandEditsPath, ""))
+	waitClosed(t, "the abandoned read", bd.leave(t, f, "list", "GET", strandapi.EditsPath, ""))
 	bd.release(t)
-	waitClosed(t, "the save that never began", bd.leave(t, f, "context", "PATCH", strandEditsPath, patch(start.Revision, "Too early")))
+	waitClosed(t, "the save that never began", bd.leave(t, f, "context", "PATCH", strandapi.EditsPath, patch(start.Revision, "Too early")))
 	bd.release(t)
 	if next := load(); next.Revision != start.Revision || bd.writes(t) != 0 {
 		t.Fatal("an abandoned request changed the project")
@@ -537,11 +538,11 @@ func TestStrandEditClientLeaves(t *testing.T) {
 	} {
 		before, wrote := load(), bd.writes(t)
 		body := patch(before.Revision, tc.title, tc.add...)
-		done := bd.leave(t, f, tc.command, "PATCH", strandEditsPath, body)
+		done := bd.leave(t, f, tc.command, "PATCH", strandapi.EditsPath, body)
 		// The page comes back and saves again while the first one still runs.
 		again := make(chan int, 1)
 		go func() {
-			r := httptest.NewRequest("PATCH", strandEditsPath+"?project=fixture", strings.NewReader(body))
+			r := httptest.NewRequest("PATCH", strandapi.EditsPath+"?project=fixture", strings.NewReader(body))
 			r.Header.Set("Content-Type", "application/json")
 			syncBrowser(f)(r)
 			w := httptest.NewRecorder()
@@ -569,9 +570,9 @@ func TestStrandWriteContextIsBounded(t *testing.T) {
 	type key struct{}
 	parent, cancel := context.WithCancel(context.WithValue(t.Context(), key{}, "kept"))
 	cancel()
-	ctx, stop := strandWriteContext(parent)
+	ctx, stop := strandapi.WriteContext(parent)
 	end, ok := ctx.Deadline()
-	if left := time.Until(end); ctx.Err() != nil || !ok || left <= 0 || left > strandSyncWriteLimit || ctx.Value(key{}) != "kept" {
+	if left := time.Until(end); ctx.Err() != nil || !ok || left <= 0 || left > strandapi.SyncWriteLimit || ctx.Value(key{}) != "kept" {
 		t.Fatal(ctx.Err(), ok, left)
 	}
 	if stop(); !errors.Is(ctx.Err(), context.Canceled) {

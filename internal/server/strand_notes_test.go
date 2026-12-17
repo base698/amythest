@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/base698/amythest/internal/server/strandapi"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -52,12 +53,12 @@ func TestStrandNotesPrivateJoin(t *testing.T) {
 		Sources: map[notelinks.Ref][]access.Capability{source: {access.Read, access.Edit}}}
 	loads := 0
 	revokeBeforeReply := false
-	handler := s.strandNotesHandler(func(who access.Identity, write bool, check func() error, use func(notesRead) error) error {
+	handler := s.strand().NotesHandler(func(who access.Identity, write bool, check func() error, use func(strandapi.NotesRead) error) error {
 		loads++
 		if who != access.User("alice") {
 			t.Fatal(who)
 		}
-		if err := use(notesRead{catalog: c, grants: g, revision: "fixture", projects: map[string]notesVersion{"verified": {Alias: "view", Revision: "rev"}}}); err != nil {
+		if err := use(strandapi.NotesRead{Catalog: c, Grants: g, Revision: "fixture", Projects: map[string]strandapi.NotesVersion{"verified": {Alias: "view", Revision: "rev"}}}); err != nil {
 			return err
 		}
 		if revokeBeforeReply {
@@ -72,7 +73,7 @@ func TestStrandNotesPrivateJoin(t *testing.T) {
 	const body = `{"run_id":"r","key":"a:b"}`
 	var etag string
 	request := func(method, query, data string) *http.Request {
-		r := httptest.NewRequest(method, strandNotesPath+query, strings.NewReader(data))
+		r := httptest.NewRequest(method, strandapi.NotesPath+query, strings.NewReader(data))
 		r.Header.Set("Content-Type", "application/json")
 		if etag != "" && method == "POST" {
 			r.Header.Set("If-Match", etag)
@@ -98,7 +99,7 @@ func TestStrandNotesPrivateJoin(t *testing.T) {
 	s.cfg.AuthMode = "off"
 	get(bead, 404)
 	s.cfg.AuthMode = "private"
-	call(httptest.NewRequest("GET", strandNotesPath+bead, nil), 401)
+	call(httptest.NewRequest("GET", strandapi.NotesPath+bead, nil), 401)
 	for _, k := range []string{"Authorization", "Origin", "Cookie"} {
 		r := request("GET", bead, "")
 		switch k {
@@ -193,7 +194,7 @@ func TestStrandNotesPrivateJoin(t *testing.T) {
 func TestStrandNotesPublication(t *testing.T) {
 	acl := `"grants":{"user:Alice":["read"]}`
 	base := `{"project_id":"p","revision":"v","snapshot_sha256":"` + strings.Repeat("a", 64) + `",` + acl + `}`
-	if !decodeNotesPublication([]byte(base), new(notesPublication)) {
+	if !strandapi.DecodeNotesPublication([]byte(base), new(strandapi.NotesPublication)) {
 		t.Fatal("case-sensitive browser identity lost")
 	}
 	for _, invalid := range []string{
@@ -204,11 +205,11 @@ func TestStrandNotesPublication(t *testing.T) {
 		strings.Replace(base, "read", "review", 1),
 		base + base,
 	} {
-		if decodeNotesPublication([]byte(invalid), new(notesPublication)) {
+		if strandapi.DecodeNotesPublication([]byte(invalid), new(strandapi.NotesPublication)) {
 			t.Fatal("accepted malformed grant")
 		}
 	}
-	if _, err := notesGraph([]byte(`{"id":"wg-1","project_id":"other"}`), "p"); err == nil {
+	if _, err := strandapi.NotesGraph([]byte(`{"id":"wg-1","project_id":"other"}`), "p"); err == nil {
 		t.Fatal("foreign project accepted")
 	}
 }

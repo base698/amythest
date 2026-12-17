@@ -46,7 +46,7 @@ func TestHandleTaskCancelThenPurgeRemovesTheLine(t *testing.T) {
 	body := fmt.Sprintf(`{"slug":"Project","expectedVersion":%q,"items":[{"line":3,"expectedText":"Obsolete idea"}]}`,
 		tasks.FileVersion(content))
 	rec := httptest.NewRecorder()
-	s.handleTaskCancel(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/cancel", bytes.NewBufferString(body))))
+	s.taskAPI.HandleCancel(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/cancel", bytes.NewBufferString(body))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("cancel status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -58,7 +58,7 @@ func TestHandleTaskCancelThenPurgeRemovesTheLine(t *testing.T) {
 	// A stale purge (old version) must 409 without changing the file.
 	stale := fmt.Sprintf(`{"slug":"Project","expectedVersion":%q,"lines":[3]}`, tasks.FileVersion(content))
 	rec = httptest.NewRecorder()
-	s.handleTaskPurge(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/purge", bytes.NewBufferString(stale))))
+	s.taskAPI.HandlePurge(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/purge", bytes.NewBufferString(stale))))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("stale purge status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -66,7 +66,7 @@ func TestHandleTaskCancelThenPurgeRemovesTheLine(t *testing.T) {
 	// Purge with the current version removes the line.
 	fresh := fmt.Sprintf(`{"slug":"Project","expectedVersion":%q,"lines":[3]}`, tasks.FileVersion(afterCancel))
 	rec = httptest.NewRecorder()
-	s.handleTaskPurge(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/purge", bytes.NewBufferString(fresh))))
+	s.taskAPI.HandlePurge(rec, auth(httptest.NewRequest(http.MethodPost, "/api/tasks/purge", bytes.NewBufferString(fresh))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("purge status=%d body=%s", rec.Code, rec.Body.String())
 	}

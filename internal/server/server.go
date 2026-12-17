@@ -5,12 +5,9 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -33,6 +30,9 @@ import (
 	"github.com/base698/amythest/internal/markdown"
 	"github.com/base698/amythest/internal/mcp"
 	"github.com/base698/amythest/internal/presentation"
+	"github.com/base698/amythest/internal/server/httpx"
+	"github.com/base698/amythest/internal/server/strandapi"
+	"github.com/base698/amythest/internal/server/taskapi"
 	"github.com/base698/amythest/internal/share"
 	"github.com/base698/amythest/internal/tasks"
 	"github.com/base698/amythest/internal/vault"
@@ -54,13 +54,13 @@ type Server struct {
 	rescanMu    sync.Mutex
 	taskWriteMu sync.Mutex
 
-	ready      readiness
+	ready      httpx.Readiness
 	indexReady atomic.Bool
 	handler    http.Handler       // mux, wrapped by the auth guard and gzip
 	baseCtx    context.Context    // lifetime ctx for background workers (JWKS refresh, reconciles)
 	baseCancel context.CancelFunc // cancels baseCtx during Close
 	bgWG       sync.WaitGroup     // tracks background reconcile & share plugin goroutines
-	shareSem   chan struct{}       // bounds concurrent share plugin runs
+	shareSem   chan struct{}      // bounds concurrent share plugin runs
 
 	// Coalescing state for scheduleFullReconcile. reconcileDelay is the quiet
 	// period before a background pass; zero means the default (tests shorten it).
@@ -77,13 +77,15 @@ type Server struct {
 	hasStrandNotes    bool
 	kanban            board.Backend // nil when kanban is not configured
 	strandSyncEnabled bool
-	strandOutputs     func(*http.Request, string, string) []strandArtifactEntry
+	strandOnce        sync.Once
+	strandAPI         *strandapi.Handler
 	kanbanAuth        *auth.Manager  // gates vault writes when set
 	catalog           *bases.Catalog // sqlite tabular data store
 	share             *share.Store
 	presentations     *presentation.Store
 	canvases          *canvas.Store
-	metrics           serverMetrics
+	taskAPI           *taskapi.Handler
+	metrics           httpx.Metrics
 }
 
 // kanbanSessionCookie mirrors httpapi.SessionCookie without importing the
@@ -91,13 +93,11 @@ type Server struct {
 const kanbanSessionCookie = httpapi.SessionCookie
 
 func jsonDecode(r *http.Request, into any) error {
-	return jsonDecodeLimit(r, into, 1<<20)
+	return httpx.DecodeJSON(r, into)
 }
 
 func jsonDecodeLimit(r *http.Request, into any, limit int64) error {
-	defer r.Body.Close()
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit))
-	return dec.Decode(into)
+	return httpx.DecodeJSONLimit(r, into, limit)
 }
 
 func New(cfg config.Config) (*Server, error) {
@@ -176,13 +176,13 @@ func New(cfg config.Config) (*Server, error) {
 		return nil, err
 	}
 	s.indexReady.Store(true)
-	s.ready.register("vault", func() error {
+	s.ready.Register("vault", func() error {
 		if s.vault.Load() == nil {
 			return errors.New("vault not loaded")
 		}
 		return nil
 	})
-	s.ready.register("index", func() error {
+	s.ready.Register("index", func() error {
 		if !s.indexReady.Load() {
 			return errors.New("initial reconcile pending")
 		}
@@ -191,9 +191,9 @@ func New(cfg config.Config) (*Server, error) {
 
 	s.chromaCSS = []byte(markdown.ChromaCSS("github", "") +
 		markdown.ChromaCSS("github-dark", `[data-theme="dark"]`))
-	s.chromaETag = weakETag(s.chromaCSS)
+	s.chromaETag = httpx.WeakETag(s.chromaCSS)
 	s.themesCSS = []byte(themesCSS(cfg.Themes))
-	s.themesETag = weakETag(s.themesCSS)
+	s.themesETag = httpx.WeakETag(s.themesCSS)
 
 	dist, err := fs.Sub(web.FS, "dist")
 	if err != nil {
@@ -229,17 +229,15 @@ func New(cfg config.Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/bases", s.handleBasesList)
 	s.mux.HandleFunc("GET /api/base", s.handleBaseData)
 	s.mux.HandleFunc("GET /api/tasks", s.handleTasksAPI)
-	s.mux.HandleFunc("POST /api/tasks/toggle", s.handleTaskToggle)
-	s.mux.HandleFunc("POST /api/tasks/add", s.handleTaskAdd)
-	s.mux.HandleFunc("POST /api/tasks/due", s.handleTaskDue)
-	s.mux.HandleFunc("POST /api/tasks/recurrence", s.handleTaskRecurrence)
-	s.mux.HandleFunc("POST /api/tasks/triage", s.handleTaskTriage)
-	s.mux.HandleFunc("POST /api/tasks/file", s.handleTaskFileDisposition)
-	s.mux.HandleFunc("POST /api/tasks/file/hide", s.handleTaskFileHide)
-	s.mux.HandleFunc("POST /api/tasks/move-to-board", s.handleTaskMoveToBoard)
-	s.mux.HandleFunc("POST /api/tasks/priority", s.handleTaskPriority)
-	s.mux.HandleFunc("POST /api/tasks/cancel", s.handleTaskCancel)
-	s.mux.HandleFunc("POST /api/tasks/purge", s.handleTaskPurge)
+	s.taskAPI = taskapi.New(taskapi.Host{
+		Vault:                  func() *vault.Vault { return s.vault.Load() },
+		Kanban:                 func() board.Backend { return s.kanban },
+		TaskWriteMu:            &s.taskWriteMu,
+		RequireSession:         s.requireKanbanSession,
+		Rescan:                 s.Rescan,
+		RescanWhileVaultLocked: s.rescanWhileVaultLocked,
+	})
+	s.taskAPI.Register(s.mux)
 	s.mux.HandleFunc("POST /api/notes/property", s.handleNoteProperty)
 	s.mux.HandleFunc("GET /tasks", s.handleTasksPage)
 	s.mux.HandleFunc("GET /tasks/triage", s.handleTasksTriagePage)
@@ -309,17 +307,12 @@ func New(cfg config.Config) (*Server, error) {
 		s.handler = guard(s.mux)
 		slog.Info("auth enabled", "mode", cfg.AuthMode, "protect", cfg.AuthProtect)
 	}
-	s.handler = gzipMiddleware(s.handler)
+	s.handler = httpx.GzipMiddleware(s.handler)
 	initOK = true
 	return s, nil
 }
 
 var hashedAssetRe = regexp.MustCompile(`-[A-Z0-9]{8}\.(js|css|woff2|ttf|png|svg)$`)
-
-func weakETag(data []byte) string {
-	sum := sha256.Sum256(data)
-	return `"` + hex.EncodeToString(sum[:8]) + `"`
-}
 
 func (s *Server) staticAssetHandler(dist fs.FS, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -329,7 +322,7 @@ func (s *Server) staticAssetHandler(dist fs.FS, next http.Handler) http.Handler 
 			if v, ok := s.staticETags.Load(name); ok {
 				etag = v.(string)
 			} else if b, err := fs.ReadFile(dist, name); err == nil {
-				etag = weakETag(b)
+				etag = httpx.WeakETag(b)
 				s.staticETags.Store(name, etag)
 			}
 			if etag != "" {
@@ -387,7 +380,7 @@ func (s *Server) rescanWhileVaultLocked() (err error) {
 	defer s.rescanMu.Unlock()
 	start := time.Now()
 	defer func() {
-		s.metrics.observeRescan(time.Since(start), err)
+		s.metrics.ObserveRescan(time.Since(start), err)
 	}()
 	v, err := vault.Scan(s.cfg.Vault)
 	if err != nil {
@@ -506,8 +499,8 @@ func (s *Server) RunRescanLoop(ctx context.Context) {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	s.metrics.inFlight.Add(1)
-	defer s.metrics.inFlight.Add(-1)
+	s.metrics.InFlight.Add(1)
+	defer s.metrics.InFlight.Add(-1)
 
 	// Correlation id: honor the inbound header, generate otherwise, always
 	// echo back, and attach a request-scoped logger to the context.
@@ -515,7 +508,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if header == "" {
 		header = "X-Request-Id"
 	}
-	requestID := sanitizeRequestID(r.Header.Get(header))
+	requestID := httpx.SanitizeRequestID(r.Header.Get(header))
 	if requestID == "" {
 		requestID = logging.NewRequestID()
 	}
@@ -523,14 +516,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqLogger := slog.Default().With("request_id", requestID)
 	r = r.WithContext(logging.IntoContext(r.Context(), reqLogger))
 
-	mw := &metricsResponseWriter{ResponseWriter: w, status: http.StatusOK}
+	mw := httpx.NewResponseWriter(w)
 	handler := s.handler
 	if handler == nil {
 		handler = s.mux
 	}
 	handler.ServeHTTP(mw, r)
 	duration := time.Since(start)
-	s.metrics.observeRequest(r.Method, mw.status, duration)
+	s.metrics.ObserveRequest(r.Method, mw.Status, duration)
 
 	// One structured access line per request; probes drop to debug so they
 	// don't drown real traffic. Never logs headers, cookies, or tokens.
@@ -545,17 +538,45 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqLogger.Log(r.Context(), level, "request",
 		"method", r.Method,
 		"path", loggedPath,
-		"status", mw.status,
+		"status", mw.Status,
 		"duration_ms", duration.Milliseconds(),
-		"bytes", mw.bytes,
+		"bytes", mw.Bytes,
 	)
 }
 
-func (s *Server) writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		slog.Debug("write json", "err", err)
+// RegisterReadyCheck adds a named readiness dependency. Exported so embedding
+// deployments can attach their own checks.
+func (s *Server) RegisterReadyCheck(name string, fn func() error) {
+	s.ready.Register(name, fn)
+}
+
+func (s *Server) handleLiveness(w http.ResponseWriter, r *http.Request) {
+	httpx.HandleLiveness(w, r)
+}
+
+func (s *Server) handleReadiness(w http.ResponseWriter, r *http.Request) {
+	s.ready.HandleReadiness(w, r)
+}
+
+func (s *Server) handleHealthLegacy(w http.ResponseWriter, r *http.Request) {
+	s.ready.HandleHealthLegacy(w, r)
+}
+
+func (s *Server) isProbePath(path string) bool {
+	return path == s.cfg.LivenessPath || path == s.cfg.ReadinessPath || path == "/health"
+}
+
+func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
+	notes, assets := 0, 0
+	if v := s.vault.Load(); v != nil {
+		notes = len(v.Notes)
+		assets = len(v.Assets)
 	}
+	s.metrics.WritePrometheus(w, notes, assets)
+}
+
+func (s *Server) writeJSON(w http.ResponseWriter, v any) {
+	httpx.WriteJSON(w, v)
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
@@ -586,20 +607,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 // snippetHTML escapes the raw FTS excerpt (note content is untrusted) and
 // only then turns the store's control-character markers into highlights.
 func snippetHTML(excerpt string) string {
-	escaped := html.EscapeString(excerpt)
-	escaped = strings.ReplaceAll(escaped, "\x02", "<b>")
-	return strings.ReplaceAll(escaped, "\x03", "</b>")
+	return httpx.SnippetHTML(excerpt)
 }
 
-// parseBoolParam accepts the common truthy query-string spellings; anything
-// else (including empty/absent) is false, preserving default behavior.
 func parseBoolParam(v string) bool {
-	switch strings.ToLower(v) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
-	}
+	return httpx.ParseBoolParam(v)
 }
 
 func (s *Server) handleContentIndex(w http.ResponseWriter, r *http.Request) {
@@ -612,16 +624,4 @@ func (s *Server) handleContentIndex(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=60")
 	}
 	s.writeJSON(w, ci)
-}
-
-func sanitizeRequestID(v string) string {
-	if len(v) == 0 || len(v) > 128 {
-		return ""
-	}
-	for i := 0; i < len(v); i++ {
-		if v[i] < 0x21 || v[i] > 0x7e {
-			return ""
-		}
-	}
-	return v
 }
