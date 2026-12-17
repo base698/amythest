@@ -95,6 +95,24 @@ try {
   assert.deepEqual(current, { project: 'view-alpha', scope: 'wg-1', bead: 'wg-2', view: 'board' })
   assert.equal(query('.strand-inspector h2').textContent, 'Precedence')
   await draft('left unsent')
+  // The card beside the picker reads a route only on request, for this exact
+  // bead, and leaves the unsaved draft and saved preferences alone.
+  const sent = method => paths.filter(([m]) => m === method).length
+  const card = () => query('.sp-pairing')
+  const before0 = [sent('POST'), sent('PATCH')]
+  assert.match(card().textContent, /studio on desk.*alpha \/ wg-1.*alpha \/ wg-2.*current selection/)
+  assert.ok(!card().textContent.includes('left unsent'))
+  assert.equal(card().querySelector('.sp-route'), null)
+  await click(button('Preview route'))
+  assert.match(card().querySelector('.sp-route').textContent, /alpha \/ wg-2/)
+  await choose('.sp-pairing .sp-route select', 2)
+  assert.match(card().querySelector('.sp-route').textContent, /studio on lab · This launch only/)
+  assert.deepEqual([sent('POST'), sent('PATCH')], [before0[0] + 2, before0[1]])
+  await click(button('Close preview'))
+  await click(button('Preview route'))
+  assert.doesNotMatch(card().querySelector('.sp-route [role=status]').textContent, /This launch only/)
+  await click(button('Close preview'))
+  assert.equal(query('.sp-editor textarea').value, 'left unsent')
   await click(graph('beta'))
   assert.equal(current.project, 'view-beta')
   assert.equal(query('.sp-editor textarea').value, '')
@@ -142,6 +160,7 @@ try {
   await send({ action: 'revoke' })
   await settle(() => window.dispatchEvent(new Event('focus')))
   assert.equal(query('.sp-workspace'), null)
+  assert.equal(query('.sp-pairing'), null)
   assert.ok(!document.body.textContent.includes('winning tab'))
   process.stdout.write('{"action":"done"}\n')
 } finally {

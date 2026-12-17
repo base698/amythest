@@ -48,7 +48,8 @@ export function StrandCanvas({ source, card, bead, title, text, csrf, dirty }: P
   if (!source.projectId && card) return <BoardDrawings key={JSON.stringify([source.project, bead, card.board, card.id])}
     project={source.project} bead={bead} board={card.board} card={card.id} epoch={source.revision} ids={ids} />
   if (!source.projectId) return <>
-    <p>This export only shows editor links from the bead text. Attachments need a verified project.</p>
+    <p>This published snapshot has no live Canvas connection. {ids.length ? 'Drawing links from the bead are below.' : 'There are no drawing links in the bead text.'}</p>
+    <a href={NOTES_BASE + 'canvas/'} target="_blank" rel="noopener noreferrer">Open Canvas library ↗</a>
     <Mentions ids={ids} />
   </>
   const ref = { project: source.project, project_id: source.projectId, bead }

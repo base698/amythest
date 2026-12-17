@@ -171,9 +171,13 @@ const placements = {
   here: 'Opened here', preferred: 'Launch preference', paired: 'Only paired workspace', once: 'This launch only',
 }
 
-function RouteReview({ view, current, onPreview, allowOverride, onUseRoute, locked, perform }: StrandPickerProps & {
-  current: Selection; locked: boolean; perform: (action: () => Promise<void>, failure: string) => Promise<void>
-}) {
+type RouteReviewProps = Pick<StrandPickerProps, 'onPreview' | 'allowOverride' | 'onUseRoute'> & {
+  view: Pick<PickerView, 'spaces'>; current: Selection; locked: boolean
+  perform: (action: () => Promise<void>, failure: string) => Promise<void>
+}
+
+// Reading a route is display-only. Callers key this by the full selection.
+export function RouteReview({ view, current, onPreview, allowOverride, onUseRoute, locked, perform }: RouteReviewProps) {
   const [once, setOnce] = useState<Space>()
   const [preview, setPreview] = useState<Preview>()
   const [failed, setFailed] = useState(false)

@@ -43,7 +43,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
 	if *out != "" {
-		report, err := migration.Rehearse(context.Background(), src, *out, *beads)
+		report, err := migration.Rehearse(context.Background(), src, *out, *beads, checkReader)
 		if len(report.Checks) > 0 {
 			if e := enc.Encode(report); e != nil {
 				return e

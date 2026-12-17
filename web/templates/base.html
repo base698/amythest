@@ -62,6 +62,7 @@
       {{end}}
       <article class="note"{{if .StrandVersion}} data-strand-version="{{.StrandVersion}}"{{end}}>
         <h1 class="article-title">{{.Title}}</h1>
+        {{if .CanLinkBead}}<button type="button" class="note-bead-link" data-link-note="{{.Slug}}">Link bead</button>{{end}}
         {{if .Properties}}
         <details class="note-properties">
           <summary>Properties <span class="count">{{len .Properties}}</span></summary>

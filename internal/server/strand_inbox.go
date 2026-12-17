@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/base698/amythest/internal/strand/access"
@@ -176,6 +177,25 @@ func (s *Server) serveStrandInbox(w http.ResponseWriter, r *http.Request, dir st
 	default:
 		var queue inbox.Queue
 		queue, err = service.Queue(ctx)
+		if err == nil && s.strandOutputs != nil {
+			published := make(map[string][]strandArtifactEntry)
+			for _, item := range queue.Items {
+				for i := range item.Evidence {
+					e := &item.Evidence[i]
+					if len(e.Selection) == 0 {
+						continue
+					}
+					files, checked := published[e.Bead]
+					if !checked {
+						files = s.strandOutputs(r, p.id, e.Bead)
+						published[e.Bead] = files
+					}
+					if len(files) > 0 && reflect.DeepEqual(files[0].selection, e.Selection) {
+						e.Publication = files[0].publication
+					}
+				}
+			}
+		}
 		out = strandInboxView{alias, queue}
 	}
 	if err != nil {

@@ -196,6 +196,16 @@ clears it. Unpair works with a disconnected workspace. Browser access still
 requires an authorized, verifiable project. For a host-side offline unpair
 the Go package also supports an empty world.
 
+## Work and card details
+
+Work shows the most recent authorized workspace selection. A card in
+Strand shows how its exact project and bead relate to that selection.
+Choose **Open picker** to change it. **Preview route** shows the route
+and lets you try a one-time override for the selected bead. Closing the
+preview discards that override. Previewing a route never starts a session
+or assigns a Work run. If access or the card mapping is missing, the card
+cannot offer a route.
+
 ## Remaining host connections
 
 - **Herdr Strand** has the read-only view above. Selecting the open workspace
@@ -215,10 +225,6 @@ the Go package also supports an empty world.
   `internal/tui/workspace.go` for Init, Update and View. Preserve the panel
   models and use the guarded jump instead of a label search. Route preview
   and the one-off override remain in the web picker.
-- **Work and card** can share the owner service in `WorkProject.tsx:WorkProjects`
-  and `App.tsx:CardEditor` or its `Work.tsx:WorkPanel`. Require an independently
-  verified workspace and card mapping. Selecting a graph never assigns a
-  Work session.
 - **Runner** integration would require fresh identity, access, readiness,
   review, live-session and retry-key checks before `Runner.start`. Re-plan
   and compare the expected route. Use `State.Router(recordedRuns).Plan`

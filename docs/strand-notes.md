@@ -1,9 +1,27 @@
 # Strand links in Notes
 
-Private installations can opt in to links between ordinary notes, beads,
-Work documents and Messages. The default is disabled. The adapter reads
-only pinned offline publications and specifically listed native notes. It
-never contacts a collector, opens Work or Messages databases, or runs bd.
+## Link a daily entry or open loop
+
+With private Strand views enabled, choose **Link bead** in a saved note
+or in Focus. Pick a line, then **Choose existing bead** to search by
+project, title or ID. Daily notes also allow appending a new link.
+Open Loops lists unfinished entries first and skips closed sections.
+
+**New backlog bead** creates an unassigned card on a board you select.
+The note is updated only after that exact card resolves to one bead.
+If a concurrent edit prevents saving, check the board before retrying.
+Choose the existing bead to finish a partial save.
+
+This writes a regular Markdown link using the site's base path, project
+and bead ID. Following the link requires access to the destination.
+It does not convert other lines, synchronize completion, or write a backlink.
+
+## Optional cross-source index
+
+Private installations can also opt in to backlinks between ordinary notes,
+beads, Work documents and Messages. The default is disabled. This index
+reads only pinned offline publications and specifically listed native notes.
+It never contacts a collector, opens Work or Messages databases, or runs bd.
 
 ## Link forms
 

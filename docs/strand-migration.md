@@ -71,6 +71,19 @@ Strand's store can't create comments, labels or past times. The importer uses
 `bd import` and `bd export` for those, with a temporary home and none of the
 caller's environment. The store verifies the project and reads the result.
 
+## What the rehearsal verifies
+
+With `-beads`, the final check opens the restored Beads project through
+the [board adapter](strand-boardstore.md). It compares board summaries,
+active and archived cards, ordering, comments, audit records and exact
+card lookups against the restored files. It also opens active attachments
+through the adapter, which checks their hashes. The inventory covers
+archived payloads.
+
+A passing report verifies reads on copies. Keep the current board writer
+until all required client writes, permissions, concurrent edits and rollback
+have been tested through the replacement. Retain the independent backup.
+
 ## Run it
 
 Use copies. The output directory must be new and outside the sources.

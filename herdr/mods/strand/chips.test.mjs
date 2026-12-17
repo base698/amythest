@@ -413,3 +413,52 @@ test("a missing picker leaves the rest of Strand usable and late replies are ign
   assert.deepEqual(pending(), [""]);
   assert.equal(ui.workspacePanel, null);
 });
+
+test("a fresh board click follows its one reciprocal Strand and the controller opens its bead", async () => {
+  const {ui, cx, screen} = await loaded();
+  const board = project("Beta");
+  Object.assign(board.nodes[0], {card:{id:"card"}, related:[{project:"Alpha",bead:"other"}]});
+  const graph = structuredClone(nested);
+  graph.nodes[0].controller_bead = graph.nodes[1].controller_bead = "other";
+  graph.nodes.at(-1).related = [{project:"Beta",bead:"w"}];
+  await tap(ui,cx,"project-1");
+  await reply(find("Beta"),board);
+  await reply(find("Alpha"),graph);
+  assert.equal(ui.remote.project,"Alpha");
+  assert.match(screen(),/Controller · Outside/);
+  ui.serverScope("g",cx);
+  await tap(ui,cx,"server-controller");
+  assert.equal(ui.beadPanel.node.id,"other");
+  await reply(server.calls[0],[]);
+  await tap(ui,cx,"server-cards");
+  await reply(find("Beta"),board);
+  assert.equal(ui.remote.project,"Beta");
+  assert.equal(server.calls.length,0);
+});
+
+test("unavailable linked graph falls back to board cards and multiple links never pick a winner", async () => {
+  const {ui,cx} = await loaded();
+  const board = project("Beta");
+  Object.assign(board.nodes[0], {card:{id:"card"}, related:[{project:"Alpha",bead:"other"}]});
+  await tap(ui,cx,"project-1");
+  await reply(find("Beta"),board);
+  await reply(find("Alpha"));
+  assert.equal(ui.remote.project,"Beta");
+  board.nodes[0].related.push({project:"Gamma",bead:"other"});
+  ui.openProject(cx,"Beta");
+  await reply(find("Beta"),board);
+  assert.equal(ui.serverView.linked,"");
+  assert.equal(server.calls.length,0);
+});
+
+test("snapshots offer the Canvas library without claiming live access", async () => {
+  const {ui,cx,screen} = await loaded();
+  ui.readServer(cx,"Alpha");
+  await reply(find("Alpha"),project("Alpha"));
+  ui.pickDrawing(cx,ui.serverView.nodes[0]);
+  await reply(server.calls[0],{base,project:"Alpha",bead:"w",snapshot:true,items:[]});
+  assert.match(screen(),/Open Canvas library/);
+  assert.doesNotMatch(screen(),/Cannot verify drawings/);
+  await tap(ui,cx,"canvas-library");
+  assert.deepEqual(server.opened,["https://example.invalid/notes/canvas/"]);
+});

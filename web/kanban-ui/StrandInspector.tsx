@@ -1,6 +1,7 @@
 import { Activity, Fragment, isValidElement, useState, type ReactNode } from 'react'
 import { CardIcon, CardProgress } from './CardSignals'
 import { CardSections, type CardSection } from './CardSections'
+import { ExternalIssues } from './ExternalIssues'
 import { StrandCanvas } from './StrandCanvas'
 import { StrandDecisions } from './StrandDecisions'
 import { StrandEdits, type StrandEditsProps } from './StrandEdits.tsx'
@@ -13,6 +14,7 @@ import { beadSources } from './strandArtifactSources.ts'
 import { asCard, waitReasons, isPrerequisite, linkError, reaches, strandPath, type Bead, type Draft, type Hierarchy } from './strandViews.ts'
 
 type Props = {
+  pairing?: ReactNode
   node: Bead; hierarchy: Hierarchy; draft?: Draft; hidden: boolean
   source?: { project: string; projectId?: string; revision: number }
   editable: boolean; saveControl: ReactNode
@@ -20,7 +22,7 @@ type Props = {
   onEdit: (patch?: Draft) => void
 }
 
-export function StrandInspector({ node, hierarchy, draft, hidden, source, editable, saveControl, onSelect, onScope, onEdit, onReveal }: Props) {
+export function StrandInspector({ pairing, node, hierarchy, draft, hidden, source, editable, saveControl, onSelect, onScope, onEdit, onReveal }: Props) {
   const [section, setSection] = useState<CardSection>('details')
   const [editing, setEditing] = useState(!!draft)
   const [target, setTarget] = useState('')
@@ -34,6 +36,7 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
     saveControl.props.bead === node.id ? saveControl.props : undefined
   const canvasCSRF = editable && edits?.current?.canEdit && edits.current.project === source?.project &&
     edits.current.project_id === source.projectId && edits.current.revision ? edits.csrf : undefined
+  const saved = edits?.base?.nodes.find(n => n.id === node.id)?.description ?? (draft ? '' : node.description || '')
   const nested = children.get(node.id) || []
   const links = node.dependencies || []
   const error = target ? linkError(nodes, node, target, kind) : ''
@@ -78,6 +81,7 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
         <p>This snapshot does not include approval decisions. Check the source Strand for the latest review.</p>}
       {node.card && <p>The board records a flag only. Check the original card and its comments for context.</p>}
     </section>}
+    {pairing}
     <CardSections prefix="strand" cardId={node.id} selected={section} workEnabled={false} disabled={false} onSelect={setSection} />
     <div role="tabpanel" id="strand-panel-canvas" aria-labelledby="strand-tab-canvas" hidden={section !== 'canvas'}>
       <Activity mode={section === 'canvas' ? 'visible' : 'hidden'}>
@@ -123,6 +127,13 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
         </select></label>
         {draft && <button className="quiet" type="button" onClick={() => onEdit()}>Discard bead draft</button>}
       </div> : card.description && <div className="card-story"><Markdown text={card.description} /></div>}
+      <ExternalIssues text={node.description || ''} saved={saved} limit={node.card && 10000}
+        readOnly={!editable ? 'This is a read-only snapshot, so links can’t change. You can still open and copy them.'
+          : node.archived || ['closed', 'archived'].includes(node.status) ? 'This bead is closed, so its links can’t change. You can still open and copy them.'
+          : !source ? 'Refresh the project or resolve the draft conflict before changing links.' : undefined}
+        onChange={description => onEdit(description === saved && Object.keys(draft || {}).every(k => k === 'description')
+          ? undefined : { description })}
+        summary={draft ? undefined : { title: card.title, status: node.status.replaceAll('_', ' ') }} />
       {saveControl}
       <ArtifactArea catalog={artifacts} />
       {node.card && <section className="strand-card-comments">

@@ -65,7 +65,7 @@ export function change(view: PickerView, edit: Edit | undefined, op: Change['op'
   return request
 }
 
-export function online(view: PickerView, space: Space) {
+export function online(view: Pick<PickerView, 'spaces'>, space: Space) {
   return view.spaces.some(d => d.online && spaceKey(d.space) === spaceKey(space))
 }
 

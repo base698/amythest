@@ -304,8 +304,8 @@ function EvidenceList(props: EvidenceProps) {
   </details>
 }
 
-// A review names files by path and size only. Link the ones that this reader's
-// own artifact list offers, and never a published copy that clearly differs.
+// Require a server match on the complete selection and the reader’s own
+// catalog. Equal paths and sizes alone cannot identify reviewed bytes.
 function EvidenceFiles({ item: { evidence }, projectId, refresh, name }: EvidenceProps) {
   const sources = evidence.filter(e => e.files?.length).map(e => ({ project: projectId, bead: e.bead, title: e.title || e.bead }))
   const catalog = useStrandArtifacts(sources, refresh)
@@ -315,8 +315,8 @@ function EvidenceFiles({ item: { evidence }, projectId, refresh, name }: Evidenc
       {name(e.bead, e.title)} <small>{e.status.replaceAll('_', ' ')}</small>
       {e.files?.map(file => {
         const found = catalog.files.find(f => f.bead === e.bead && f.path === file.path)
-        return found?.size === file.size ? <StrandArtifact key={file.path} project={projectId} bead={e.bead} {...file} goal={found.goal} />
-          : <p key={file.path}><bdi>{file.path}</bdi>: {found ? 'the published copy differs from the one under review.' : missing}</p>
+        return e.publication && found?.size === file.size ? <StrandArtifact publication={e.publication} key={file.path} project={projectId} bead={e.bead} {...file} goal={found.goal} />
+          : <p key={file.path}><bdi>{file.path}</bdi>: {found ? 'the published copy differs or cannot be verified for this review.' : missing}</p>
       })}
     </li>)}</ul>
     {!!sources.length && <p>Links open the published copy.</p>}

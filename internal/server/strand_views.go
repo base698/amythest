@@ -170,29 +170,30 @@ func (s *Server) mountStrandViews(raw string) {
 // Keep references, raw metadata, session identities, handoff details and
 // credentials out of the wire format. Use resolved containment exactly once.
 type strandViewNode struct {
-	ID            string                `json:"id"`
-	Title         string                `json:"title"`
-	Type          string                `json:"type"`
-	Status        string                `json:"status"`
-	Column        strand.Column         `json:"column"`
-	Blocked       bool                  `json:"blocked,omitempty"`
-	Waiting       []strandWait          `json:"waiting,omitempty"`
-	Inputs        []string              `json:"inputs,omitempty"`
-	Outputs       []strandArtifactEntry `json:"outputs,omitempty"`
-	Provider      string                `json:"provider,omitempty"`
-	Role          string                `json:"role,omitempty"`
-	Workgraph     bool                  `json:"workgraph,omitempty"`
-	Archived      bool                  `json:"archived,omitempty"`
-	Priority      int                   `json:"priority"`
-	Description   string                `json:"description,omitempty"`
-	Acceptance    string                `json:"acceptance,omitempty"`
-	Assignee      string                `json:"assignee,omitempty"`
-	Labels        []string              `json:"labels,omitempty"`
-	Parent        string                `json:"parent,omitempty"`
-	ChildProgress *strand.Progress      `json:"childProgress,omitempty"`
-	Dependencies  []strand.Dependency   `json:"dependencies,omitempty"`
-	Card          *strandBoardCard      `json:"card,omitempty"`
-	Related       []strandRelated       `json:"related,omitempty"`
+	ID             string                `json:"id"`
+	Title          string                `json:"title"`
+	Type           string                `json:"type"`
+	Status         string                `json:"status"`
+	Column         strand.Column         `json:"column"`
+	Blocked        bool                  `json:"blocked,omitempty"`
+	Waiting        []strandWait          `json:"waiting,omitempty"`
+	Inputs         []string              `json:"inputs,omitempty"`
+	Outputs        []strandArtifactEntry `json:"outputs,omitempty"`
+	Provider       string                `json:"provider,omitempty"`
+	Role           string                `json:"role,omitempty"`
+	ControllerBead string                `json:"controller_bead,omitempty"`
+	Workgraph      bool                  `json:"workgraph,omitempty"`
+	Archived       bool                  `json:"archived,omitempty"`
+	Priority       int                   `json:"priority"`
+	Description    string                `json:"description,omitempty"`
+	Acceptance     string                `json:"acceptance,omitempty"`
+	Assignee       string                `json:"assignee,omitempty"`
+	Labels         []string              `json:"labels,omitempty"`
+	Parent         string                `json:"parent,omitempty"`
+	ChildProgress  *strand.Progress      `json:"childProgress,omitempty"`
+	Dependencies   []strand.Dependency   `json:"dependencies,omitempty"`
+	Card           *strandBoardCard      `json:"card,omitempty"`
+	Related        []strandRelated       `json:"related,omitempty"`
 }
 
 type strandView struct {
@@ -250,7 +251,19 @@ func projectViewWithReadiness(project string, g strand.Graph, verified map[strin
 	inputs := strand.HandoffSources(g)
 	refs := map[string]string{}
 	controllers := map[string]string{}
+	parents := map[string]string{}
+	type membership struct{ parent, session string }
+	members := map[membership]string{}
 	for _, n := range g.Nodes {
+		parents[n.ID] = n.Parent
+		if w := n.Workgraph; w != nil && w.Member != nil && w.Member.ID != "" && n.Type != "epic" {
+			key := membership{n.Parent, w.Member.ID}
+			if _, seen := members[key]; seen {
+				members[key] = "" // ambiguous even if a third record follows
+			} else {
+				members[key] = n.ID
+			}
+		}
 		if n.Type == "epic" && n.Workgraph != nil && n.Workgraph.ID != "" {
 			refs["workgraph:"+n.Workgraph.ID] = n.ID
 			if c := n.Workgraph.Controller; c != nil {
@@ -267,6 +280,18 @@ func projectViewWithReadiness(project string, g strand.Graph, verified map[strin
 			Priority: n.Priority, Description: n.Description, Acceptance: n.Acceptance, Assignee: n.Assignee,
 			Labels: n.Labels, Parent: n.Parent, ChildProgress: n.ChildProgress,
 		}
+		// A child Strand can share a controller with an ancestor. Only
+		// expose a bead already in this projection, never a session ID.
+		if id := controllers[n.ID]; id != "" {
+			scope := n.ID
+			for i := 0; scope != "" && i < len(parents); i++ {
+				if bead, ok := members[membership{scope, id}]; ok {
+					node.ControllerBead = bead
+					break
+				}
+				scope = parents[scope]
+			}
+		}
 		if wg := n.Workgraph; wg != nil && wg.Member != nil {
 			member := wg.Member
 			switch strings.ToLower(member.Provider) {
@@ -275,7 +300,7 @@ func projectViewWithReadiness(project string, g strand.Graph, verified map[strin
 			case "codex":
 				node.Provider = "Codex"
 			}
-			if member.ID != "" && controllers[n.Parent] == member.ID {
+			if member.ID != "" && controllers[n.Parent] == member.ID && members[membership{n.Parent, member.ID}] == n.ID {
 				node.Role = "Controller"
 			} else if member.Helper {
 				node.Role = "Helper"

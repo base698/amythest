@@ -21,16 +21,17 @@ type StrandOutput struct {
 }
 
 type StrandNode struct {
-	ID           string   `json:"id"`
-	Title        string   `json:"title"`
-	Parent       string   `json:"parent,omitempty"`
-	Column       string   `json:"column"`
-	Type         string   `json:"type"`
-	Provider     string   `json:"provider,omitempty"`
-	Role         string   `json:"role,omitempty"`
-	Blocked      bool     `json:"blocked,omitempty"`
-	Inputs       []string `json:"inputs,omitempty"`
-	Dependencies []struct {
+	ID             string   `json:"id"`
+	Title          string   `json:"title"`
+	Parent         string   `json:"parent,omitempty"`
+	Column         string   `json:"column"`
+	Type           string   `json:"type"`
+	Provider       string   `json:"provider,omitempty"`
+	Role           string   `json:"role,omitempty"`
+	ControllerBead string   `json:"controller_bead,omitempty"`
+	Blocked        bool     `json:"blocked,omitempty"`
+	Inputs         []string `json:"inputs,omitempty"`
+	Dependencies   []struct {
 		ID   string `json:"depends_on_id"`
 		Type string `json:"type"`
 	} `json:"dependencies,omitempty"`

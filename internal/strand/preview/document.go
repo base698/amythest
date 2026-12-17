@@ -21,9 +21,10 @@ const (
 
 type page struct {
 	strings.Builder
-	ref    strand.BeadRef
-	name   string
-	assets map[string]bool
+	ref         strand.BeadRef
+	name        string
+	assets      map[string]bool
+	publication string
 }
 
 func serveDocument(w http.ResponseWriter, r *http.Request, ref strand.BeadRef, pin artifact.Pointer, src io.Reader) {
@@ -36,7 +37,7 @@ func serveDocument(w http.ResponseWriter, r *http.Request, ref strand.BeadRef, p
 		fail(w, r, http.StatusUnsupportedMediaType)
 		return
 	}
-	p := page{ref: ref, name: pin.Path, assets: make(map[string]bool, len(pin.Assets))}
+	p := page{ref: ref, publication: r.URL.Query().Get("publication"), name: pin.Path, assets: make(map[string]bool, len(pin.Assets))}
 	for _, name := range pin.Assets {
 		p.assets[name] = true
 	}
@@ -95,6 +96,9 @@ func (p *page) destination(raw string) (href, kind string) {
 	}
 	q := url.Values{"project": {p.ref.Project}, "bead": {p.ref.Bead}, "path": {p.name},
 		"asset": {name}, "view": {view}}
+	if p.publication != "" {
+		q.Set("publication", p.publication)
+	}
 	return html.EscapeString("?" + q.Encode()), kind
 }
 

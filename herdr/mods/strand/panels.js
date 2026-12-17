@@ -600,7 +600,7 @@ function board(ui, c) {
 }
 
 function drawingRail(ui, c) {
-  const { node, loading, items, error } = ui.canvasPanel;
+  const { node, loading, items, error, snapshot, related } = ui.canvasPanel;
   const body = v_flex().min_h(0).border_l_1().border_color(c.border).bg(c.surface)
     .when(ui.width > 580, d => d.w(332).flex_none()).when(ui.width <= 580, d => d.flex_1())
     .child(row().px(14).h(46).gap(9).border_b_1().border_color(c.border)
@@ -617,7 +617,11 @@ function drawingRail(ui, c) {
     .child(button(c, "canvas-bead", "View bead ↗", cx => ui.openServerURL(node.href, cx)))
     .when(loading, d => d.child(text("Checking drawings…").text_color(c.muted)))
     .when(!!error, d => d.child(div().child(error).text_color(c.orange)))
-    .when(items?.length === 0 && !error, d => d.child(div().child("No drawings attached to this bead.").text_color(c.muted)))
+    .when(snapshot, d => d.child(div().child("This published snapshot has no live Canvas connection. View the bead for drawing links or open the Canvas library.").text_color(c.muted))
+      .children(related.map((ref, i) => button(c, "canvas-related-" + i, "View card in " + ref.project + " ↗",
+        cx => ui.openServerURL(ref.href, cx))))
+      .child(button(c, "canvas-library", "Open Canvas library ↗", cx => ui.openServerURL(ui.remote.base.slice(0,-"/kanban".length) + "/canvas/", cx))))
+    .when(items?.length === 0 && !error && !snapshot, d => d.child(div().child("No drawings attached to this bead.").text_color(c.muted)))
     .children((items || []).map(item => v_flex().p(10).rounded(8).gap(8).border_1().border_color(c.border)
       .child(text(item.title).font_medium().tooltip(item.title))
       .child(text("Live r" + item.rev).text_color(c.muted).text_size(12))
@@ -723,10 +727,10 @@ function serverPanel(ui, c) {
       .child(text(number(projects.length, "project") + (ui.reading && projects.length ? "   ·   Updating counts…" : "")).text_color(c.muted))
       .children(projects.map((name, i) => row().id("project-" + i).h(ui.width < 690 ? 88 : 62).px(18).gap(14).rounded(9)
         .bg(c.raised).border_1().border_color(c.border).hover(d => d.border_color(c.blue)).cursor_pointer()
-        .on_click((_, cx) => ui.readServer(cx, name))
+        .on_click((_, cx) => ui.openProject(cx, name))
         .child(icon("graph", c.blue, 20))
         .child((ui.width < 690 ? v_flex() : h_flex().items_center()).flex_1().min_w(0).gap(8)
-          .child(text(name).when(ui.width >= 690, d => d.flex_1()).font_semibold().text_size(15))
+          .child(text(name + (ui.summaries.get(name)?.linked ? "  ›  " + ui.summaries.get(name).linked : "")).when(ui.width >= 690, d => d.flex_1()).font_semibold().text_size(15))
           .child(ui.summaries.get(name) ? counts(ui, c, ui.serverCounts(ui.summaries.get(name)), {id:name}) :
             text(ui.summaries.has(name) ? "Counts unavailable" : "Loading…").text_color(c.muted)))
         .child(icon("chevron-right", c.muted)))));
@@ -734,9 +738,16 @@ function serverPanel(ui, c) {
   const files = scene.results;
   return panel.child(activityBar(ui, c)).child(row().h(48).px(16).gap(10).border_b_1().border_color(c.border)
     .child(button(c, "server-back", "← " + (ui.scope ? "Parent" : "Projects"), cx => ui.serverBack(cx)))
-    .child(text(scene.title).font_semibold().flex_1().text_size(15))
+    .child(text(scene.title).font_semibold().flex_1().min_w(0).text_size(15))
+    .when(!!scene.controller, d => d.child(button(c, "server-controller", "Controller · " + scene.controller.title, cx => {
+      const {scope, id} = scene.controller;
+      if (scope !== ui.scope) ui.serverScope(scope, cx);
+      const n = ui.serverView.nodes.find(n => n.id === id);
+      if (n) ui.inspectServer(n, cx);
+    }, false, "terminal").tooltip([scene.controller.provider, scene.controller.title].filter(Boolean).join(" · "))))
     .when(!!scene.goalURL, d => d.child(button(c, "group-goal", "Open goal ↗", cx => ui.openServerURL(scene.goalURL, cx), true)))
     .when(!!scene.linked, d => d.child(button(c, "linked", "Open " + scene.linked, cx => ui.readServer(cx, scene.linked), false, "graph")))
+    .when(!!scene.board, d => d.child(button(c, "server-cards", scene.board + " cards", cx => ui.readServer(cx, scene.board))))
     .when(!!scene.archived, d => d.child(button(c, "server-done", (ui.showDone ? "Hide " : "Show ") + scene.archived + " done",
       cx => { ui.showDone = !ui.showDone; ui.serverScope(ui.scope, cx); }, !!ui.showDone)))
     .when(scene.nodes.some(n => !n.child), d => d.child(button(c, "canvases", "Canvas", cx => {

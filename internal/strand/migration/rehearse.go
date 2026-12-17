@@ -206,10 +206,14 @@ type Check struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// RestoredCheck lets a consumer verify the restored native project against
+// the copied board files, without importing that consumer into migration.
+type RestoredCheck func(ctx context.Context, repo, boards string, inventory Inventory) Check
+
 // Rehearse copies the sources into a new directory and performs the migration,
 // rollback and restore there. It never writes to the sources. With beads, it also
 // runs the migration through a disposable bd project in that directory.
-func Rehearse(ctx context.Context, src Sources, out string, beads bool) (Report, error) {
+func Rehearse(ctx context.Context, src Sources, out string, beads bool, readers ...RestoredCheck) (Report, error) {
 	var report Report
 	if beads {
 		if _, err := exec.LookPath("bd"); err != nil {
@@ -349,6 +353,12 @@ func Rehearse(ctx context.Context, src Sources, out string, beads bool) (Report,
 		check("the Work store opens the restored database", err == nil, fmt.Sprint(err))
 	}
 
+	if beads && !failed {
+		for _, reader := range readers {
+			result := reader(ctx, filepath.Join(out, "beads-restored"), filepath.Join(live, "kanban"), inv)
+			check(result.Name, result.OK, result.Detail)
+		}
+	}
 	if err := writeJSON(filepath.Join(out, "report.json"), report); err != nil {
 		return report, err
 	}

@@ -4,6 +4,8 @@ import { CardIcon } from './CardSignals'
 import { levelOwner, workgraphScene } from './strandLayout.ts'
 import { artifactHref, StrandArtifact } from './StrandArtifacts'
 import { StrandGraph } from './StrandGraph'
+import { StrandPairingCard, type PairingHost } from './StrandPairing.tsx'
+import { cardRef } from './strandPairing.ts'
 import { StrandPickerWorkspace } from './StrandPickerWorkspace'
 import { StrandInspector } from './StrandInspector'
 import { fetchStrandProject, type StrandEditSnapshot, type StrandSaved } from './strandEdits.ts'
@@ -94,6 +96,7 @@ function useSnapshot(project: string, boardData?: unknown) {
 
 export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, shell }: Props) {
   const [previews, setPreviews] = useState(new Map<string, Preview>())
+  const [host, setHost] = useState<PairingHost>()
   const filters = useRef(new Map<string, string>())
   const positions = useRef(new Map<string, Place>())
   const dirty = previews.size > 0
@@ -121,7 +124,7 @@ export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, 
       </select>}
       {shell?.actions}
       {csrf && !!projects?.length &&
-        <StrandPickerWorkspace key={csrf} csrf={csrf} projects={projects} route={route} go={go} />}
+        <StrandPickerWorkspace key={csrf} csrf={csrf} projects={projects} route={route} go={go} onPairing={setHost} />}
     </header>
     {shell?.focus ? <>
       <div className="strand-toolbar">
@@ -130,7 +133,7 @@ export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, 
       <main className="strand-focus" data-dialog-restore tabIndex={-1}>{shell.focus}</main>
     </> : !projects ? <p role="status">Loading projects…</p> : !projects.includes(route.project)
       ? <p role="alert">This Strand project is unavailable.</p>
-      : <ProjectSource shell={shell} key={route.project} route={route} go={go} csrf={csrf} previews={previews} updateProject={update}
+      : <ProjectSource shell={shell} key={route.project} route={route} go={go} csrf={csrf} host={host} previews={previews} updateProject={update}
           filters={filters.current} positions={positions.current} />}
   </div>
 }
@@ -138,6 +141,7 @@ export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, 
 type SharedProps = Navigation & {
   shell?: Shell
   csrf?: string
+  host?: PairingHost
   previews: Map<string, Preview>; updateProject: (project: string, preview?: Preview) => void
   filters: Map<string, string>; positions: Map<string, Place>
 }
@@ -164,7 +168,7 @@ type ProjectProps = SharedProps & {
   state: ReturnType<typeof useSnapshot>; linked?: string; paired?: boolean
 }
 
-function Project({ shell, route: input, go, csrf, previews, updateProject, state, linked, paired, filters, positions }: ProjectProps) {
+function Project({ shell, route: input, go, csrf, host, previews, updateProject, state, linked, paired, filters, positions }: ProjectProps) {
   const { view, bead } = input
   const project = paired ? linked! : input.project
   const route = { ...input, source: view === 'graph' && linked ? project : undefined }
@@ -204,12 +208,16 @@ function Project({ shell, route: input, go, csrf, previews, updateProject, state
   const { nodes, children } = hierarchy
   const selected = nodes.get(bead)
   const { root } = hierarchy
+  // Only a verified project ID that matches the picker's can name a bead.
+  const pairedBead = host && selected && snapshot?.project_id
+    ? cardRef(host.pairing, project, selected.id, snapshot.project_id) : undefined
   // Counts, breadcrumbs and closing the inspector follow the level on screen,
   // including when a link to a nested bead did not name its scope.
   const level = view === 'graph' ? levelOwner(hierarchy, input.scope, bead) : undefined
   const scope = !level || filter.trim() || waitingOnly ? input.scope : level === root ? '' : level.id
   const scoped = nodes.get(scope)
   const group = scoped || (!scope ? root : undefined)
+  const controller = group?.controller_bead && nodes.get(group.controller_bead)
   const goal = group?.outputs?.find(file => file.goal === true)
   const goalURL = group && goal && artifactHref({ project, bead: group.id, ...goal }, 'preview')
   const all = visibleBeads(hierarchy, scope, filter)
@@ -277,6 +285,10 @@ function Project({ shell, route: input, go, csrf, previews, updateProject, state
         go(paired ? { project: input.project, view: mode, scope: '', bead: '' } :
           { ...route, view: mode, source: undefined })
       }} />
+      {linked && view === 'board' && <button type="button" className="strand-count"
+        onClick={() => go({ project: input.project, view: 'graph', scope: '', bead: '', source: linked })}>
+        Open {linked} Strand ›
+      </button>}
       {linked && view === 'graph' && <select aria-label="Graph source" value={project}
         onChange={e => go({ project: input.project, view, scope: '', bead: '', source: e.target.value })}>
         <option value={linked}>{linked} · Strand</option>
@@ -290,6 +302,9 @@ function Project({ shell, route: input, go, csrf, previews, updateProject, state
         {crumb('', root?.title || 'All roots')}
         {crumbs.filter(n => n !== root).map(n => <Fragment key={n.id}><span> / </span>{crumb(n.id, n.title || n.id)}</Fragment>)}
       </nav>
+      {view === 'graph' && controller && <button type="button" className="strand-count strand-controller"
+        title={[controller.provider, controller.title].filter(Boolean).join(' · ')}
+        onClick={() => select(controller.id)}>Controller · {controller.title}</button>}
       {goalURL && <a className="strand-goal" href={goalURL} target="_blank" rel="noopener noreferrer">
         <strong>Goal</strong> <bdi>{goal!.path.split('/').pop()?.replace(/\.html$/i, '').replace(/[-_]+/g, ' ')}</bdi> ↗
       </a>}
@@ -349,6 +364,8 @@ function Project({ shell, route: input, go, csrf, previews, updateProject, state
       </aside>}
       {selected ? <StrandInspector key={bead} node={selected} hierarchy={hierarchy} draft={drafts.get(bead)}
           source={pending || error ? undefined : { project, projectId: snapshot.project_id, revision: historyRevision }}
+          pairing={!pending && !error && host && pairedBead && <StrandPairingCard key={pairedBead.bead}
+            pairing={host.pairing} bead={pairedBead} preview={host.preview} openPicker={host.openPicker} />}
           editable={!!snapshot.canEdit}
           saveControl={<StrandEdits csrf={csrf} base={preview?.base} current={pending || error ? undefined : incoming}
             bead={bead} draft={drafts.get(bead)} onSaved={onSaved} />}

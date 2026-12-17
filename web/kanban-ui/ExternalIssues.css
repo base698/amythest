@@ -1,0 +1,30 @@
+.external-issues { min-width:0; margin:18px 0; font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.card-story .external-issues { border-top:1px solid var(--border); padding-top:18px; }
+.card-writing .external-issues { margin:0; }
+.external-issues header, .strand-inspector .external-issues header {
+  position:static; display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 6px; padding:0; border:0; background:none;
+}
+.external-issues h3, .strand-inspector .external-issues h3 { margin:0 auto 0 0; font-size:13px; }
+.external-issues ul { list-style:none; margin:0; padding:0; }
+.external-issues li { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:7px 0; border-top:1px solid var(--border); }
+.external-issues li > div { flex:1 1 160px; min-width:0; }
+.external-issues a { color:var(--accent-text); font-weight:600; }
+.external-issues small { display:block; color:var(--muted); font-size:12px; }
+.external-issues small b { color:var(--accent-text); font-weight:600; }
+.external-issues .quiet { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:4px 10px; font-size:12px; }
+.external-issues .quiet:disabled { opacity:.55; cursor:default; }
+.external-issues .icon-button { display:grid; place-items:center; width:32px; height:32px; margin:0; }
+.external-issues p, .strand-inspector .external-issues p { margin:4px 0; color:var(--muted); font-size:12px; line-height:1.5; }
+.external-issues p:empty { display:none; }
+.external-issues [role=alert] { color:var(--danger-text); }
+.external-issues textarea { flex:1 0 100%; width:100%; margin:0; font:12px/1.5 var(--font-mono); resize:vertical; }
+.external-issues-add { margin-top:10px; }
+.external-issues-add label { display:block; margin:0 0 5px; color:var(--text-soft); font-size:12px; font-weight:600; }
+.external-issues-add > div { display:flex; gap:8px; }
+.external-issues-add input { flex:1; width:100%; min-width:0; min-height:38px; margin:0; font-size:14px; }
+.external-issues-add .quiet { flex:none; }
+@media (pointer:coarse) {
+  .external-issues .quiet, .external-issues-add input { min-height:44px; }
+  .external-issues .icon-button, .strand-inspector .external-issues .icon-button { width:44px; height:44px; }
+  .external-issues-add input { font-size:16px; }
+}

@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/base698/amythest/internal/strand/artifact"
 	"github.com/base698/amythest/internal/strand/gates"
 	"github.com/base698/amythest/internal/strand/review"
 )
@@ -14,6 +15,10 @@ type Evidence struct {
 	Title  string `json:"title"`
 	Status string `json:"status"`
 	Files  []File `json:"files,omitempty"`
+	// The host may offer a preview only for an exact authorized publication.
+	// Never expose object identifiers, authors or storage settings.
+	Selection   []artifact.Pointer `json:"-"`
+	Publication string             `json:"publication,omitempty"`
 }
 
 type File struct {
@@ -59,6 +64,9 @@ func (p *project) evidence(id string) []Evidence {
 		n := p.nodes[c.id]
 		e := Evidence{Bead: n.ID, Title: n.Title, Status: n.Status}
 		if m := p.tasks[n.ID].Manifest; m != nil {
+			if selected, err := m.Selected(); err == nil {
+				e.Selection = selected
+			}
 			for _, f := range m.Artifacts {
 				e.Files = append(e.Files, File{f.Path, f.Size})
 			}

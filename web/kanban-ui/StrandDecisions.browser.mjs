@@ -43,7 +43,7 @@ const item = fields => ({
   review: 'use-2', bead: 'wg-use', title: 'Publish the package', status: 'blocked', request: 'handoff', source: 'wg-build', version: version(2), state: 'needs_you',
   evidence: [
     { bead: 'wg-use', title: 'Publish the package', status: 'blocked' },
-    { bead: 'wg-build', title: 'Build the package', status: 'closed', files: [
+    { bead: 'wg-build', title: 'Build the package', status: 'closed', publication: 'a'.repeat(64), files: [
       { path: 'reports/totals.html', size: 2048 }, { path: 'reports/old-copy.md', size: 10 }, { path: 'reports/private.md', size: 5 }] },
   ],
   changes: { basis: 'last_review', since: earlier, beads: [{ bead: 'wg-build', title: 'Build the package', what: ['files'], files: [{ path: 'reports/totals.html', what: 'changed' }] }] },
@@ -183,7 +183,7 @@ try {
       // Evidence opens through the private artifact route, only for exact matches.
       const link = card.getByRole('link', { name: 'Preview reports/totals.html' })
       await link.waitFor()
-      assert.equal(await link.getAttribute('href'), base + '/artifact?' + new URLSearchParams({ project: projectId, bead: 'wg-build', path: 'reports/totals.html', view: 'preview' }))
+      assert.equal(await link.getAttribute('href'), base + '/artifact?' + new URLSearchParams({ project: projectId, bead: 'wg-build', path: 'reports/totals.html', publication: 'a'.repeat(64), view: 'preview' }))
       assert.equal(await card.getByRole('link').count(), 2)
       await says('the published copy differs')
       await says('not published to you')

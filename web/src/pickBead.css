@@ -1,0 +1,197 @@
+.pick-bead {
+  box-sizing: border-box;
+  width: min(560px, 100vw - 24px);
+  max-width: none;
+  max-height: min(640px, 80vh);
+  max-height: min(640px, 80dvh);
+  margin: 10vh auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 1rem/1.4 var(--font-body);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+.pick-bead[open] {
+  display: flex;
+  flex-direction: column;
+}
+.pick-bead::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+.pick-bead > * {
+  flex: none;
+}
+.pick-bead [hidden] {
+  display: none;
+}
+.pick-bead header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 0 16px;
+}
+.pick-bead h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.pick-bead button, .pick-bead select {
+  font: inherit;
+  font-size: 0.85rem;
+  color: inherit;
+}
+.pick-bead button {
+  cursor: pointer;
+}
+.pick-bead :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.pick-bead input[type=text] {
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.pick-bead ::placeholder {
+  color: var(--fg-muted);
+  opacity: 1;
+}
+.pick-bead ul {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.pick-bead li {
+  padding: 7px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.pick-bead li:hover {
+  background: var(--bg-alt);
+}
+.pick-bead li[aria-selected=true] {
+  background: var(--highlight);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.pick-bead li strong, .pick-bead li span {
+  display: block;
+}
+.pick-bead li strong {
+  font-weight: 600;
+}
+.pick-bead li span {
+  color: var(--fg-muted);
+  font-size: 0.8rem;
+}
+
+.pick-bead-close {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+}
+.pick-bead-close:hover {
+  background: var(--bg-alt);
+}
+
+.pick-bead .pick-bead-close {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.pick-bead-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.pick-bead-options select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-alt);
+}
+.pick-bead-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.pick-bead-options input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.pick-bead-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-alt);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.pick-bead-error button {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.pick-bead-status {
+  min-height: 1.4em;
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 0.8rem;
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .pick-bead {
+    margin-top: 12px;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+  .pick-bead li {
+    padding-block: 11px;
+  }
+  .pick-bead button, .pick-bead select, .pick-bead label {
+    min-height: 44px;
+  }
+  .pick-bead-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .pick-bead li[aria-selected=true] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

@@ -1,0 +1,21 @@
+.note-bead-dialog {
+  width:min(32rem,calc(100vw - 36px)); max-width:100%; box-sizing:border-box; max-height:88dvh;
+  background:var(--panel,var(--bg)); color:var(--text,var(--fg)); border:1px solid var(--border);
+  border-radius:14px; box-shadow:0 12px 48px #0003; padding:20px; font:14px/1.5 system-ui; overflow-wrap:anywhere
+}
+.note-bead-dialog::backdrop { background:#0c0a1b66 }
+.note-bead-dialog :is(header,div) { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 14px }
+.note-bead-dialog header { justify-content:space-between }
+.note-bead-dialog h2 { font-size:18px; margin:0 }
+.note-bead-dialog :is(label,strong) { display:block; min-width:0; width:100%; font-weight:500 }
+.note-bead-dialog :is(input,select,button), .note-bead-link {
+  background:var(--panel-2,var(--bg-alt)); border:1px solid var(--border); border-radius:8px;
+  color:inherit; padding:8px 10px; font:inherit; box-sizing:border-box
+}
+.note-bead-dialog :is(input,select) { width:100%; margin-top:6px }
+.note-bead-dialog button, .note-bead-link { cursor:pointer; font-size:13px; font-weight:550 }
+.note-bead-dialog button:hover, .note-bead-link:hover { border-color:var(--accent) }
+.note-bead-dialog button:disabled { opacity:.55; cursor:default }
+.note-bead-dialog div button:first-of-type { background:#6045b1; border-color:#6045b1; color:white }
+.note-bead-dialog :is(p,div):empty { display:none }
+.note-bead-preview { max-height:5.5em; overflow:auto }

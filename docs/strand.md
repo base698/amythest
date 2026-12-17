@@ -3,6 +3,30 @@
 Use Strand to inspect a local Beads project or an explicit export. The
 queries below leave issues, sessions and approvals unchanged.
 
+## Boards and their Strands
+
+Open a project in Herdr to enter its linked Strand when there is a single
+reciprocal link to a visible graph. Use the **cards** button to return to
+its board. Board progress chips still open the matching subset of cards.
+In the browser, choose **Graph** or the named **Open** button on the board.
+The graph source menu switches between the Strand and the board cards.
+Choose **Controller** to inspect the owning bead. The controller must
+resolve to one member of this Strand or an ancestor. It may be a saved
+session. Its presence alone does not indicate that an agent is running.
+
+## Notes and issue trackers
+
+From [Notes or Focus](strand-notes.md), choose **Link bead** to connect
+an open loop or daily log entry to a specific card.
+
+To reference a ticket, edit a card or an editable Strand bead. Paste the
+HTTPS address of a GitHub issue, Azure DevOps work item or Jira issue into
+**Issue address**, choose **Add link**, then save the card. The link is
+ordinary Markdown in the description. The original migration reference
+remains intact. Anyone with access to the card can read the address.
+Read-only views can display and copy saved links. Copy a summary to report
+progress manually. There is no automatic posting or tracker synchronization.
+
 ## Choosing a source in Herdr
 
 Install the Strand mod from this checkout. With an existing Herdr installation,

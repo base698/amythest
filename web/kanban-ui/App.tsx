@@ -42,6 +42,7 @@ import { ArtifactArea, ArtifactJump, useCardArtifacts } from './StrandArtifacts'
 import { boardProject } from './strandArtifactSources.ts'
 import { cardDraft, cardPatch, checklistPatch, replaceCard, saveCardPatch, type CardPatch } from './cardEdits.ts'
 import { CardSections, type CardSection } from './CardSections'
+import { ExternalIssues } from './ExternalIssues'
 import './styles.css'
 import './cards.css'
 import './CardEditor.css'
@@ -1475,6 +1476,8 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
                         : <p className="description-empty muted">No description yet — switch to Edit to add one. Markdown and <code>- [ ]</code> task lists are supported.</p>}
                   </div>
                   </div>
+                  <ExternalIssues text={description} saved={card ? base.description : ''} limit={10000}
+                    onChange={description => setDraft({ ...draft, description })} />
                 </div>
                 <aside className="card-properties" aria-label="Card properties">
                   <div className="properties-head"><h3>Properties</h3>
@@ -1541,6 +1544,13 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
               {card.description.trim() ?
                 <Markdown text={card.description} onToggleTask={readOnly || operationBusy ? undefined : toggleChecklist} />
               : <p className="muted">No description yet.</p>}
+              {!editing && <ExternalIssues text={card.description}
+                readOnly={readOnly ? 'This board is archived, so links can’t change. You can still open and copy them.' : undefined}
+                onStart={operationBusy ? undefined : () => {
+                  beginEdit()
+                  requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>('.external-issues-add input')?.focus())
+                }}
+                summary={{ title: card.title, status: statusOptions.find(item => item.value === card.status)?.label || card.status }} />}
               {!editing && editorTab === 'details' && <ArtifactArea catalog={artifacts} />}
               <section tabIndex={-1} className="attachments" aria-labelledby="attachments-title">
                 <div className="attachment-heading">

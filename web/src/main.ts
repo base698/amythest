@@ -8,7 +8,8 @@ import { setupShare } from "./share"
 import { setupTaskToggles, setupTaskTriage } from "./tasks"
 import { setupBaseEditing } from "./bases"
 import { setupStrandNotes } from "./strandNotes"
-import { setupSPA } from "./spa"
+import { setupSPA, refreshCurrent } from "./spa"
+import { linkNote } from "./noteBeadDialog.ts"
 
 function init() {
   setupDarkmode()
@@ -16,6 +17,12 @@ function init() {
   setupSearch()
   setupGraph()
   setupStrandNotes()
+  const link = document.querySelector<HTMLButtonElement>("button[data-link-note]")
+  if (link) link.onclick = async () => {
+    const slug = link.dataset.linkNote
+    if (slug && await linkNote(document.body.dataset.base || "/", slug) && link.dataset.linkNote === slug && link.isConnected)
+      await refreshCurrent()
+  }
   setupPopovers()
   setupTaskToggles()
   setupTaskTriage()

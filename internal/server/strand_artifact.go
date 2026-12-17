@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -68,9 +70,11 @@ func (g *strandPublication) UnmarshalJSON(data []byte) error {
 }
 
 type strandArtifactEntry struct {
-	Path string `json:"path"`
-	Size int64  `json:"size"`
-	Goal bool   `json:"goal,omitempty"`
+	Path        string `json:"path"`
+	Size        int64  `json:"size"`
+	Goal        bool   `json:"goal,omitempty"`
+	selection   []artifact.Pointer
+	publication string
 }
 
 type strandBundle struct {
@@ -205,8 +209,12 @@ func (s *Server) strandBundles(raw string) map[strand.BeadRef]strandBundle {
 		files := make([]strandArtifactEntry, len(m.Inputs))
 		// Selected returns the inputs first, in declaration order.
 		var goal *artifact.Pointer
+		// Bind a review URL to the entire publication, including assets.
+		// This is a version check. The private handler still authorizes every read.
+		digest := sha256.Sum256([]byte(ref.Project + "\x00" + ref.Bead + "\x00" + grant.OID))
+		publication := hex.EncodeToString(digest[:])
 		for i, p := range m.Artifacts[:len(m.Inputs)] {
-			files[i] = strandArtifactEntry{Path: p.Path, Size: p.Size, Goal: p.Path == grant.Goal}
+			files[i] = strandArtifactEntry{Path: p.Path, Size: p.Size, Goal: p.Path == grant.Goal, selection: m.Artifacts, publication: publication}
 			if files[i].Goal {
 				goal = &m.Artifacts[i]
 			}
@@ -215,7 +223,7 @@ func (s *Server) strandBundles(raw string) map[strand.BeadRef]strandBundle {
 			return nil
 		}
 		out[ref] = strandBundle{files: files, handler: preview.Handler{
-			Policy: policy, SessionCookie: kanbanSessionCookie, Goal: goal,
+			Policy: policy, SessionCookie: kanbanSessionCookie, Goal: goal, Publication: publication,
 			Stores: map[string]storage.Store{ref.Project: payloads},
 		}}
 	}

@@ -148,11 +148,18 @@ function outputURL(data, id, file) {
     "&project=" + enc(data.project) + "&bead=" + enc(id) + "&path=" + enc(file.path);
 }
 
+// Only an unambiguous cross-project link can offer a shortcut. A reverse
+// link offers a way back to the board, never another automatic redirect.
+export function linkedProject(data, cards = true) {
+  const linked = new Set(data.nodes.filter(n => !!n.card === cards).flatMap(n => (n.related || []).map(r => r.project))
+    .filter(p => p && p !== data.project));
+  return linked.size === 1 ? [...linked][0] : "";
+}
+
 export function serverScene(data, scope, size, showDone = false) {
   const {all, byID, roots, root, parent} = hierarchy(data, scope);
   const activity = serverActivity(data, scope);
-  const linked = new Set(all.filter(n => n.card).flatMap(n => (n.related || []).map(r => r.project))
-    .filter(p => p && p !== data.project));
+  const controller = byID.get(parent?.controller_bead);
   const children = new Set(all.map(n => n.parent));
   const level = parent ? all.filter(n => n.parent === parent.id) : roots;
   const archived = level.filter(n => n.column === "done" && n.card).length;
@@ -221,14 +228,17 @@ export function serverScene(data, scope, size, showDone = false) {
     view.scene.height = (Math.ceil(nodes.length/cols)-1)*DY+H;
   }
   return { ...view, results, nodes, archived, graphURL, goalURL, activity, id:data.project,
-    linked: linked.size === 1 ? [...linked][0] : "",
+    linked: linkedProject(data), board: linkedProject(data, false),
+    controller: controller && {id:controller.id, title:controller.title, provider:controller.provider,
+      scope:controller.parent === root?.id ? "" : controller.parent || ""},
     title: parent?.title || data.project, previous: parent?.parent === root?.id ? "" : parent?.parent || "" };
 }
 
 // No supplied command, file path or editor URL crosses the pane boundary.
 export function liveDrawings(remote, bead, response) {
   if (!remote || response?.base !== remote.base || response.project !== remote.project ||
-      response.bead !== bead || !Array.isArray(response.items)) throw new Error("Canvas source changed");
+      response.bead !== bead || !Array.isArray(response.items) ||
+      (response.snapshot !== undefined && (response.snapshot !== true || response.items.length))) throw new Error("Canvas source changed");
   const seen = new Set();
   return response.items.map(({id, title, rev}) => {
     if (typeof id !== "string" || !/^[a-z2-7]{12}$/.test(id) || seen.has(id) ||

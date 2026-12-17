@@ -18,10 +18,11 @@ type StrandDrawing struct {
 }
 
 type StrandCanvases struct {
-	Base    string          `json:"base"`
-	Project string          `json:"project"`
-	Bead    string          `json:"bead"`
-	Items   []StrandDrawing `json:"items"`
+	Base     string          `json:"base"`
+	Project  string          `json:"project"`
+	Bead     string          `json:"bead"`
+	Items    []StrandDrawing `json:"items"`
+	Snapshot bool            `json:"snapshot,omitempty"`
 }
 
 func ReadStrandCanvases(ctx context.Context, cfg Config, project, bead string) (StrandCanvases, error) {
@@ -66,8 +67,14 @@ func ReadStrandCanvases(ctx context.Context, cfg Config, project, bead string) (
 				ID string `json:"id"`
 			} `json:"nodes"`
 		}
-		if c.do(ctx, http.MethodGet, path+"/edits?"+q.Encode(), nil, &enrollment) != nil || enrollment.Project != project ||
-			enrollment.ProjectID == "" || enrollment.Revision == "" {
+		err := c.do(ctx, http.MethodGet, path+"/edits?"+q.Encode(), nil, &enrollment)
+		var api *APIError
+		if errors.As(err, &api) && api.Status == http.StatusNotFound {
+			// The bead exists, but this alias has no live edit binding.
+			// Never substitute a drawing from a similarly named project.
+			return StrandCanvases{Base: view.Base, Project: project, Bead: bead, Items: []StrandDrawing{}, Snapshot: true}, nil
+		}
+		if err != nil || enrollment.Project != project || enrollment.ProjectID == "" || enrollment.Revision == "" {
 			return result, errors.New("this view needs a verified project for Canvas")
 		}
 		matches := 0
@@ -93,5 +100,5 @@ func ReadStrandCanvases(ctx context.Context, cfg Config, project, bead string) (
 		}
 		seen[item.ID] = true
 	}
-	return StrandCanvases{view.Base, project, bead, reply.Items}, nil
+	return StrandCanvases{Base: view.Base, Project: project, Bead: bead, Items: reply.Items}, nil
 }

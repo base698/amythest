@@ -152,6 +152,22 @@ func TestStrandArtifactRoutes(t *testing.T) {
 	if strings.TrimSpace(catalog.Body.String()) != string(want) {
 		t.Fatalf("unexpected list %s", catalog.Body)
 	}
+	// A link pinned during review must keep its publication when
+	// fetching a document’s assets. No grant or object ID is sent.
+	bundles := s.strandBundles(artifactSettings(t, grant))
+	var publication string
+	for _, b := range bundles {
+		publication = b.handler.Publication
+	}
+	if len(publication) != 64 || strings.Contains(grant.OID, publication) {
+		t.Fatal("expected opaque version")
+	}
+	checked := artifactGet(t, s, session, base+"&view=preview&publication="+publication, 200)
+	if !strings.Contains(checked.Body.String(), "publication="+publication) {
+		t.Fatal("asset lost publication")
+	}
+	artifactGet(t, s, session, base+"&view=raw&publication=stale", 409)
+	artifactGet(t, s, session, base+"&view=preview&publication="+publication+"&publication="+publication, 400)
 	raw := get(base + "&view=raw")
 	if raw.Body.String() != artifactText || raw.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 		t.Fatal("wrong raw document")

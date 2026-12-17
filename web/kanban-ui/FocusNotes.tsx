@@ -3,6 +3,10 @@ import { Markdown } from './MarkdownView'
 import { NOTES_BASE } from './mount.ts'
 import { dailyNotes, loopsSlug, loopSections } from './focusNoteData.ts'
 import { localDateStamp } from '../src/slashCommands.ts'
+import { linkNote } from '../src/noteBeadDialog.ts'
+import { entries } from '../src/noteBeads.ts'
+import '../src/pickBead.css'
+import '../src/noteBeadDialog.css'
 import './FocusNotes.css'
 
 function useNote(slug: string, refresh: number) {
@@ -24,9 +28,13 @@ function useNote(slug: string, refresh: number) {
 }
 
 function Day({ slug, refresh, close }: { slug: string; refresh: number; close: () => void }) {
-  const note = useNote(slug, refresh)
+  const [saved, update] = useState(0)
+  const note = useNote(slug, refresh + saved)
   return <section className="focus-day" aria-label="Daily note">
-    <header><h2>{slug.split('/')[1]}</h2><a href={NOTES_BASE + slug}>Open daily note ↗</a>
+    <header><h2>{slug.split('/')[1]}</h2>
+      {note?.markdown !== undefined && <button className="quiet" type="button" onClick={async () => {
+        if (await linkNote(NOTES_BASE, slug)) update(n => n + 1)
+      }}>Link bead</button>}<a href={NOTES_BASE + slug}>Open daily note ↗</a>
       <button type="button" className="quiet" onClick={close}>Close</button></header>
     {note?.markdown !== undefined ? <Markdown text={note.markdown} /> : <p role="status">{note?.error || 'Loading note…'}</p>}
   </section>
@@ -37,9 +45,11 @@ export function FocusNotes({ refresh, children }: { refresh: number; children: R
   const [day, setDay] = useState('')
   const [tab, setTab] = useState('')
   const [failed, setFailed] = useState(false)
-  const note = useNote(loopsSlug, refresh)
+  const [saved, update] = useState(0)
+  const note = useNote(loopsSlug, refresh + saved)
   const sections = loopSections(note?.markdown || '')
   const active = sections.find(s => s.title === tab) || sections[0]
+  const missing = entries(active?.body || '',true).filter(row => !row.linked).length
   useEffect(() => {
     const controller = new AbortController()
     fetch(NOTES_BASE + 'api/notes', {signal: controller.signal, cache: 'no-store'})
@@ -70,7 +80,11 @@ export function FocusNotes({ refresh, children }: { refresh: number; children: R
     {day && <Day key={day} slug={day} refresh={refresh} close={() => setDay('')} />}
     <div className="focus-desk">
       <section className="focus-loops" aria-label="Open Loops">
-        <header><h2>Open Loops</h2>{note?.markdown !== undefined && <a href={NOTES_BASE + loopsSlug}>Open note ↗</a>}</header>
+        <header><h2>Open Loops</h2>
+          {active && <button type="button" className="quiet" onClick={async () => {
+            if (await linkNote(NOTES_BASE, loopsSlug, active.title)) update(n => n + 1)
+          }}>Link bead{missing > 0 && <span> · {missing} unlinked</span>}</button>}
+          {note?.markdown !== undefined && <a href={NOTES_BASE + loopsSlug}>Open note ↗</a>}</header>
         {!note ? <p role="status">Loading loops…</p> : note.error ? <p>{note.error}</p> : !active ? <p>No open loops.</p> : <>
           <div className="loop-tabs">{sections.map((s, i) => <button type="button" key={i}
             aria-pressed={s === active} onClick={() => setTab(s.title)}>{s.title}</button>)}</div>

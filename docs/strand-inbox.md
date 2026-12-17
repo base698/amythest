@@ -185,6 +185,13 @@ loses notes and comparisons, and the memory of what was started, but no approval
 - Each request runs `bd` several times and can take seconds.
 - Decisions can't be withdrawn.
 
+## Reviewing a file
+
+A preview requires a publication for this reviewer that matches the selected
+inputs and their assets, including every content hash. The file name and size
+alone cannot establish a match. If a publication changes, an old review link
+returns a conflict. Refresh and check the new evidence before deciding.
+
 ## Checks
 
 ```sh
@@ -194,3 +201,13 @@ go test -mod=readonly -race -run TestStrandInbox ./internal/server
 
 The first compares the predictions with the real gates engine on 300 generated projects.
 The second uses a temporary bd 1.4 project and takes about two minutes. `-short` skips it.
+
+The browser integration uses a temporary project, two signed-in sessions,
+a virtual passkey and a simulated agent start. It exercises the private
+HTTP routes over loopback. Set the path to an installed Playwright package
+with Chromium available.
+
+```sh
+STRAND_DECISIONS_TEST_PLAYWRIGHT=/path/to/playwright-core \
+  go test -mod=readonly -count=1 -timeout 12m -run '^TestStrandDecisionCard$' ./internal/server
+```

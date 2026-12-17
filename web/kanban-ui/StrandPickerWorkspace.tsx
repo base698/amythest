@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { StrandPicker } from './StrandPicker.tsx'
 import { activeProject, PickerError, previewPicker, readPicker, type Catalog } from './strandPickerClient.ts'
+import type { PairingHost } from './StrandPairing.tsx'
+import { pairing } from './strandPairing.ts'
 import { selected, spaceKey, spaceLabel, type Change, type Intent, type Space } from './strandPicker.ts'
 import type { StrandRoute } from './strandViews.ts'
 
-type Props = { csrf: string; projects: string[]; route: StrandRoute; go: (next: StrandRoute) => void }
+type Props = {
+  csrf: string; projects: string[]; route: StrandRoute; go: (next: StrandRoute) => void
+  // The current pairing without its draft, or nothing once access ends.
+  onPairing?: (host?: PairingHost) => void
+}
 
-export function StrandPickerWorkspace({ csrf, projects, route, go }: Props) {
+export function StrandPickerWorkspace({ csrf, projects, route, go, onPairing }: Props) {
   const [data, setData] = useState<Catalog>()
   const [open, setOpen] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -126,6 +132,25 @@ export function StrandPickerWorkspace({ csrf, projects, route, go }: Props) {
       throw e
     }
   }, [csrf, refresh])
+
+  // A card's preview rechecks access instead of closing the picker, so a
+  // failed read there can't discard text being typed here.
+  const cardPreview = useCallback(async (intent: Intent, signal: AbortSignal) => {
+    try { return await previewPicker(csrf, signal, intent) }
+    catch (e) {
+      if (!signal.aborted && e instanceof PickerError) void refresh(intent.space)
+      throw e
+    }
+  }, [csrf, refresh])
+  const openPicker = useCallback(() => {
+    setOpen(true)
+    trigger.current?.focus()
+  }, [])
+  const shared = useMemo(() => data && pairing(data), [data])
+  useEffect(() => {
+    onPairing?.(shared && { pairing: shared, preview: cardPreview, openPicker })
+  }, [onPairing, shared, cardPreview, openPicker])
+  useEffect(() => () => onPairing?.(undefined), [onPairing])
 
   if (!data) return null
   return <div className="sp-workspace" ref={root} onKeyDown={event => {

@@ -207,6 +207,10 @@ func TestReadStrandCanvases(t *testing.T) {
 			}
 			reply["nodes"] = []map[string]any{n}
 		case prefix + "/edits":
+			if project == "unavailable" {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
 			reply["project_id"], reply["revision"], reply["nodes"] = "verified", "r1", []map[string]string{{"id": "item"}}
 			if project == "snapshot" {
 				http.NotFound(w, r)
@@ -241,7 +245,11 @@ func TestReadStrandCanvases(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	}
-	for _, project := range []string{"snapshot", "moved", "unrelated", "stale", "malformed"} {
+	if got, err := ReadStrandCanvases(t.Context(), cfg, "snapshot", "item"); err != nil || !got.Snapshot ||
+		got.Project != "snapshot" || got.Bead != "item" || got.Items == nil || len(got.Items) != 0 {
+		t.Fatal(got, err)
+	}
+	for _, project := range []string{"unavailable", "moved", "unrelated", "stale", "malformed"} {
 		if _, err := ReadStrandCanvases(t.Context(), cfg, project, "item"); err == nil {
 			t.Fatal(project)
 		}

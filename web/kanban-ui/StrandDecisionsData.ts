@@ -10,7 +10,7 @@ export type Past = {
 }
 export type Wait = { kind: string; bead?: string }
 export type Effect = { bead: string; title: string; ready: boolean; may_stay_blocked?: boolean; waiting?: Wait[] }
-export type Evidence = { bead: string; title: string; status: string; files?: { path: string; size: number }[] }
+export type Evidence = { publication?: string; bead: string; title: string; status: string; files?: { path: string; size: number }[] }
 export type Change = { bead: string; title: string; what: string[]; files?: { path: string; what: string }[] }
 export type Review = {
   review: string; bead: string; title: string; status: string; request: string
@@ -51,6 +51,7 @@ const review = shape({
   review: named, bead: named, title: text, status: text, request: named, source: maybe(text), required_by: maybe(text),
   version: named, state: named, waiting_on: maybe(list(named)),
   evidence: list(shape({
+    publication: maybe(v => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)),
     bead: named, title: text, status: text,
     files: maybe(list(shape({ path: named, size: v => Number.isSafeInteger(v) && (v as number) >= 0 }))),
   })),

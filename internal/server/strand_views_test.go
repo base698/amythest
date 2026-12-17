@@ -251,6 +251,10 @@ func TestStrandSessionLabelsOmitIdentities(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.jsonl")
 	strandFixture(t, path, `{"id":"wg-root","issue_type":"epic","metadata":{"workgraph":{"id":"demo","controller":{"id":"secret-1","provider":"Codex"}}}}
 {"id":"wg-lead","parent":"wg-root","metadata":{"workgraph":{"member":{"id":"secret-1","provider":"Codex"}}}}
+{"id":"wg-child","parent":"wg-root","issue_type":"epic","metadata":{"workgraph":{"id":"sub","controller":{"id":"secret-1"}}}}
+{"id":"wg-other","parent":"wg-root","issue_type":"epic","metadata":{"workgraph":{"id":"other","controller":{"id":"secret-4"}}}}
+{"id":"wg-x","parent":"wg-other","metadata":{"workgraph":{"member":{"id":"secret-4"}}}}
+{"id":"wg-y","parent":"wg-other","metadata":{"workgraph":{"member":{"id":"secret-4"}}}}
 {"id":"wg-worker","parent":"wg-root","metadata":{"workgraph":{"member":{"id":"secret-2","provider":"Claude","helper":true}}}}
 {"id":"wg-custom","parent":"wg-root","metadata":{"workgraph":{"member":{"id":"secret-3","provider":"secret-name"}}}}`)
 	t.Setenv("AMYTHEST_STRAND_VIEWS", `{"lab":"`+path+`"}`)
@@ -266,7 +270,11 @@ func TestStrandSessionLabelsOmitIdentities(t *testing.T) {
 	for _, n := range view.Nodes {
 		byID[n.ID] = n
 	}
-	if len(view.Nodes) != 4 || byID["wg-lead"].Role != "Controller" || byID["wg-worker"].Role != "Helper" || byID["wg-worker"].Provider != "Claude" {
+	if len(view.Nodes) != 8 || byID["wg-lead"].Role != "Controller" || byID["wg-worker"].Role != "Helper" || byID["wg-worker"].Provider != "Claude" {
 		t.Fatal("missing session labels")
+	}
+	if byID["wg-root"].ControllerBead != "wg-lead" || byID["wg-child"].ControllerBead != "wg-lead" ||
+		byID["wg-other"].ControllerBead != "" || byID["wg-x"].Role != "" || byID["wg-y"].Role != "" {
+		t.Fatal("expected exact controller bead or no match")
 	}
 }

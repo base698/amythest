@@ -104,6 +104,7 @@
   font:inherit; font-weight:550; padding:6px 10px; border-radius:7px; cursor:pointer;
 }
 .strand-count[aria-pressed=true], .strand-count:hover { color:var(--accent-text); border-color:var(--accent-2); }
+.strand-controller { max-width:min(100%, 36ch); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .strand-point { position:absolute; }
 .strand-node {
   width:100%; height:100%; display:flex; flex-direction:column; justify-content:space-between; text-align:left;

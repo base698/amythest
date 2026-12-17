@@ -3,7 +3,7 @@ import { denied, privateRead, readCardSources, sourceKey, strandMount, type Arti
 import './StrandArtifacts.css'
 
 export type StrandArtifactProps = { project: string; bead: string }
-export type StrandArtifactFile = { path: string; size: number; goal?: boolean }
+export type StrandArtifactFile = { publication?: string; path: string; size: number; goal?: boolean }
 type ArtifactItem = StrandArtifactProps & StrandArtifactFile & { origin?: string }
 
 const api = strandMount && strandMount + '/artifact'
@@ -37,16 +37,17 @@ export function artifactKind(path: string): Kind {
   return /^(md|markdown|html?|txt)$/.test(ext) ? 'document' : 'other'
 }
 
-export function artifactHref({project, bead, path, size, goal}: StrandArtifactProps & StrandArtifactFile, view: 'preview' | 'raw') {
+export function artifactHref({project, bead, path, size, goal, publication}: StrandArtifactProps & StrandArtifactFile, view: 'preview' | 'raw') {
   if (!api || !valid(project) || !valid(bead) || !isFile({ path, size })) return undefined
-  return api + '?' + new URLSearchParams({ project, bead, path, view: goal === true && view === 'preview' ? 'goal' : view })
+  if (publication !== undefined && !/^[0-9a-f]{64}$/.test(publication)) return undefined
+  return api + '?' + new URLSearchParams({ project, bead, path, ...(publication ? {publication} : {}), view: goal === true && view === 'preview' ? 'goal' : view })
 }
 
 // Native links keep the server's response type, CSP and range support intact.
 // A new tab also respects the private guard's frame denial.
-export function StrandArtifact({ project, bead, path, size, origin, goal }: ArtifactItem) {
+export function StrandArtifact({ project, bead, path, size, origin, goal, publication }: ArtifactItem) {
   if (!api || !valid(project) || !valid(bead) || !isFile({ path, size })) return null
-  const href = (view: 'raw' | 'preview') => artifactHref({project, bead, path, size, goal}, view)
+  const href = (view: 'raw' | 'preview') => artifactHref({project, bead, path, size, goal, publication}, view)
   const name = path + (origin ? ' from ' + origin : '')
   return <div className="strand-artifact">
     <div className="strand-artifact-name"><bdi>{path}</bdi><small>{bytes(size)}</small>

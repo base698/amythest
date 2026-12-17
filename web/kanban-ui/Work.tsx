@@ -5,6 +5,7 @@ import './work.css'
 import { githubCommitURL, diffLineClass } from './work-artifacts'
 import { groupAttention, attentionStatus, type Attention, type AttentionGroup } from './work-inbox'
 import { AgentPicker } from './AgentPicker'
+import { WorkPairing } from './StrandPairing.tsx'
 const API = `${NOTES_BASE}api/work`
 export function mediaURL(hash: string): string { return `${API}/media/${hash}` }
 export type Run = { id: string; collector: string; session_id: string; card_id: string; project: string; started_at: string; finished_at: string; outcome: string; output_version: number; reviewed_through_version: number; historical: boolean; reviewable: boolean }
@@ -79,6 +80,7 @@ export function WorkPanel({ card, workspace = '', readOnly = false }: { card: st
  return <section className="work-panel" aria-label="Card Work">
   <header><div><h3>Work</h3><p>Activity stays with the card where its run began.</p></div></header>
   {error && <p role="alert" className="form-error">{error}</p>}
+  <WorkPairing card={card} />
   {!readOnly && <AgentPicker key={`${card}:${workspace}`} workspace={workspace} card={card} slots={overview.slots} sessions={overview.sessions || []} machines={overview.machines} busy={busy} onAssign={s => act('/bindings', { request_id: crypto.randomUUID(), collector: s.collector, session_id: s.session_id, card_id: card, expected_version: s.binding_version })} />}
   {data?.slots.map(s => <p className="work-slot" key={s.session_id}>{s.tab || s.pane} · {s.status} · {s.binding?.acknowledged ? 'Assignment received' : 'Assignment pending'} <span>{data.machines.find(m => m.collector === s.collector)?.online ? (data.machines.find(m => m.collector === s.collector)?.syncing ? 'Syncing' : 'Online') : 'Asleep / unreachable'}</span></p>)}
   {data && !data.runs.length && <p className="muted">No runs on this card yet. Assign an agent before its next run.</p>}

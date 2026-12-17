@@ -5,7 +5,7 @@ import { agents, appHome, checking, closeOverlay, exec, focused, hc, nextCommand
 import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands, liveSessions, sessionPanes, locateSession, linkedSessions, member, openAction, PR, project,
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
 import { palette } from "./draw.js";
-import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, countCache, sameSource, limiter } from "./server.js";
+import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, countCache, sameSource, limiter, linkedProject } from "./server.js";
 import { render } from "./panels.js";
 import { pairingPlace, pairingURL, samePairing } from "./workspace.js";
 import { readPosition, writePosition, restoredProject } from "./position.js";
@@ -98,7 +98,7 @@ export default class Strand extends View {
         else if (command === "server" && this.page === "home" && this.serverEnabled) this.readServer(cx);
         else if (command.startsWith("project-") && this.page === "server") {
           const project = this.remote?.projects?.[Number(command.slice(8))];
-          if (project) this.readServer(cx, project);
+          if (project) this.openProject(cx, project);
         } else if (command.startsWith("child-") && this.page === "server") {
           const n = this.serverView?.nodes.find(n => n.id === command.slice(6));
           if (n?.child) this.choose(n, cx);
@@ -188,7 +188,11 @@ export default class Strand extends View {
     this.load(cx, id, target);
   }
 
-  readServer(cx, project = "", scope = "", kind = null, resume = null) {
+  openProject(cx, name) {
+    this.readServer(cx, name, "", null, null, this.remote);
+  }
+
+  readServer(cx, project = "", scope = "", kind = null, resume = null, catalog = null) {
     this.pendingView = null;
     this.returnToServer = this.beadPanel = null;
     if (project !== this.remote?.project) this.showDone = false;
@@ -202,7 +206,7 @@ export default class Strand extends View {
     this.pageTo("server", cx);
     cx.spawn(async cx => {
       try {
-        const data = await this.call({ op: "viewer", project });
+        let data = await this.call({ op: "viewer", project });
         if (id !== this.loadId) return;
         this.serverEnabled = data.viewer === "amythest";
         if (data.viewer === "local") {
@@ -215,6 +219,21 @@ export default class Strand extends View {
           if (last) return this.readServer(cx, last, resume.scope, resume.activity, resume);
         } else if (resume && data.keys?.[project] !== resume.key) {
           return this.readServer(cx);
+        }
+        // Enter the linked Strand on a fresh project click only. Counts,
+        // explicit card actions, refresh and restored views stay exact.
+        if (catalog && project && sameSource(catalog, project, data)) {
+          const target = linkedProject(data);
+          if (target && catalog.projects?.includes(target)) {
+            const graph = await this.call({ op:"viewer", project:target }).catch(() => null);
+            if (id !== this.loadId) return;
+            if (graph?.viewer === "amythest" && graph.project === target && sameSource(catalog, target, graph) &&
+                graph.nodes?.some(n => n.type === "epic" && !n.parent) &&
+                graph.nodes.some(n => n.related?.some(r => r.project === project))) {
+              data = graph;
+              project = target;
+            }
+          }
         }
         this.remote = data;
         if (project) {
@@ -368,6 +387,7 @@ export default class Strand extends View {
       }
       if (data.project !== name) throw new Error();
       state = serverActivity(data);
+      state.linked = linkedProject(data);
       key = data.keys?.[name];
       if (key && key === list.keys?.[name]) state.key = key;
     } catch {
@@ -507,8 +527,14 @@ export default class Strand extends View {
         const value = await this.call({ op:"viewer", project:remote.project, bead:node.id, canvases:true });
         if (panel !== this.canvasPanel || remote !== this.remote) return;
         panel.items = liveDrawings(remote, node.id, value);
+        if (value.snapshot) {
+          panel.snapshot = true;
+          panel.related = (remote.nodes.find(n => n.id === node.id)?.related || []).map(ref => ({
+            project:ref.project, href:remote.base + "/_strand?view=board&project=" + encodeURIComponent(ref.project) + "&bead=" + encodeURIComponent(ref.bead)
+          }));
+        }
         // Recheck membership and revision on the explicit open gesture.
-        if (open) {
+        if (open && !panel.snapshot) {
           const item = panel.items.find(i => i.id === open.id && i.rev === open.rev);
           if (!item) panel.error = "The drawing changed. Check the latest revision.";
           else if (web) {
@@ -529,7 +555,9 @@ export default class Strand extends View {
   }
 
   openServerURL(url, cx) {
-    if (this.page !== "server" || !this.remote || !url?.startsWith(this.remote.base + "/")) return;
+    if (this.page !== "server" || !this.remote) return;
+    const base = this.remote.base;
+    if (!url?.startsWith(base + "/") && !(base.endsWith("/kanban") && url === base.slice(0,-7) + "/canvas/")) return;
     cx.spawn(async cx => {
       try {
         const r = await exec("/usr/bin/open", [url]);

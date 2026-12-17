@@ -48,6 +48,7 @@ type pageProperty struct {
 
 type pageData struct {
 	StrandVersion string
+	CanLinkBead   bool
 
 	SiteName    string
 	Base        string
@@ -141,6 +142,12 @@ func (s *Server) handleNote(w http.ResponseWriter, r *http.Request) {
 		backlinks = append(backlinks, noteLink{Title: ref.Title, URL: s.noteURL(ref.Slug)})
 	}
 
+	canLink := false
+	if s.cfg.AuthMode == "private" && s.mux != nil && !strings.HasPrefix(n.Path, "kanban/") {
+		req, _ := http.NewRequest(http.MethodGet, "/kanban/api/strand", nil)
+		_, route := s.mux.Handler(req)
+		canLink = route == "/kanban/api/strand"
+	}
 	s.renderPage(w, pageData{
 		SiteName:    s.cfg.SiteName,
 		Base:        s.base(),
@@ -155,6 +162,7 @@ func (s *Server) handleNote(w http.ResponseWriter, r *http.Request) {
 		Backlinks:   backlinks,
 
 		StrandVersion: s.strandNoteVersion(n.Hash),
+		CanLinkBead:   canLink,
 	})
 }
 

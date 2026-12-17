@@ -31,6 +31,8 @@ type Handler struct {
 	// Goal is an explicitly trusted HTML pin for this single-bead handler.
 	// Ordinary HTML previews remain inert even for the same file.
 	Goal *artifact.Pointer
+	// Publication constrains links from a review to this immutable snapshot.
+	Publication string
 }
 
 const (
@@ -76,6 +78,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if q.publication != "" && q.publication != h.Publication {
+		fail(w, r, http.StatusConflict)
+		return
+	}
 	store := h.Stores[q.ref.Project]
 	if store == nil {
 		fail(w, r, http.StatusServiceUnavailable)
@@ -144,8 +150,8 @@ func (h Handler) proof(r *http.Request) access.Proof {
 }
 
 type request struct {
-	ref               strand.BeadRef
-	name, asset, view string
+	ref                            strand.BeadRef
+	name, asset, view, publication string
 }
 
 func parse(raw string) (request, bool) {
@@ -155,7 +161,7 @@ func parse(raw string) (request, bool) {
 	}
 	for k, v := range values {
 		switch k {
-		case "project", "bead", "path", "view", "asset":
+		case "project", "bead", "path", "view", "asset", "publication":
 		default:
 			return request{}, false
 		}
@@ -164,8 +170,8 @@ func parse(raw string) (request, bool) {
 		}
 	}
 	q := request{
-		ref:  strand.BeadRef{Project: values.Get("project"), Bead: values.Get("bead")},
-		name: values.Get("path"), asset: values.Get("asset"), view: values.Get("view"),
+		ref:         strand.BeadRef{Project: values.Get("project"), Bead: values.Get("bead")},
+		publication: values.Get("publication"), name: values.Get("path"), asset: values.Get("asset"), view: values.Get("view"),
 	}
 	return q, q.ref.Project != "" && q.ref.Bead != "" && q.name != "" &&
 		(q.view == "raw" || q.view == "preview" || q.view == "goal")

@@ -29,8 +29,10 @@ board stays there until linked. A URL in text is an editor shortcut.
 
 For a Beads project the CLI gets the project ID from the enrolled edit
 service. The Canvas response has to match the project, bead and revision.
-Snapshot-only projects have no verified Canvas membership. Open a linked
-board card separately to check drawings on that card.
+Snapshot-only projects have no verified Canvas membership. The CLI returns
+`"snapshot":true` and an empty list. Herdr offers the Canvas library and,
+when available, the related board cards. Open a linked board card to check
+its own drawings. Failed authorization and stale revisions remain errors.
 
 ## Attaching a drawing in an enrolled project
 
