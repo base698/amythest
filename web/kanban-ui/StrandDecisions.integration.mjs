@@ -212,6 +212,9 @@ try {
 
   // A double click sends once. The network then delivers that request twice at
   // the same time and loses both answers.
+  // A poll during this simulated connection loss could read the committed
+  // decision before the retry. Restore reads after verifying the receipt.
+  first.hold()
   before = await ask({ do: 'state' })
   await first.prepare('Approve')
   const sent = first.decisions()
@@ -231,6 +234,7 @@ try {
   await says('This was already recorded.')
   assert.match(await panel.locator('.strand-decisions-note').filter({hasText:'This was already recorded.'}).innerText(), /Approved\..*Released Publish the report\. An agent was started on Publish the report\./)
   assert.deepEqual(first.posts.at(-1), first.posts.at(-2))
+  first.resume()
   await first.capture('approved')
   const released = await ask({ do: 'state' })
   assert.deepEqual(pick(released.status), { 'wg-use': 'open', 'wg-other': 'blocked' })

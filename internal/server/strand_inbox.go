@@ -24,11 +24,11 @@ const (
 	strandInboxConfirm = strandInboxPath + "/confirm"
 )
 
-// strandInboxOptions is trusted code from the service, never configuration or
-// request data. The zero value lists reviews and refuses every action.
+// Only the host may supply a ceremony or an agent launcher.
 type strandInboxOptions struct {
 	Ceremony inbox.Ceremony
 	Start    inbox.Start
+	passkeys map[string]*strandPasskey
 }
 
 type strandInboxView struct {
@@ -48,6 +48,13 @@ func (s *Server) mountStrandInbox(views map[string]string, opts strandInboxOptio
 	if !ok {
 		slog.Warn("Strand inbox disabled: check the project configuration and the private log folder")
 		return
+	}
+	if raw := os.Getenv("AMYTHEST_STRAND_PASSKEYS"); opts.Ceremony == nil && raw != "" {
+		var err error
+		opts.passkeys, err = strandPasskeys(dir, raw, s.cfg.AuthAllowHTTP)
+		if err != nil {
+			slog.Warn("Strand inbox read-only: check the passkey registrations and private state")
+		}
 	}
 	handler := func(w http.ResponseWriter, r *http.Request) { s.serveStrandInbox(w, r, dir, projects, opts) }
 	s.mux.HandleFunc(strandInboxPath, handler)
@@ -160,6 +167,9 @@ func (s *Server) serveStrandInbox(w http.ResponseWriter, r *http.Request, dir st
 			a.Confirm = confirm
 			return base.ForRequest(a, proof)
 		},
+	}
+	if key := opts.passkeys[session.User]; key != nil {
+		service.Ceremony = key
 	}
 	var out any
 	switch {

@@ -7,23 +7,22 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 
 	"github.com/base698/amythest/internal/strand"
 	"github.com/base698/amythest/internal/strand/access"
@@ -35,68 +34,29 @@ import (
 	"github.com/base698/amythest/internal/strand/store"
 )
 
-// cardPasskey verifies real WebAuthn assertions against one throwaway key. It
-// exists only in this test. Production still has no ceremony.
+// Observe successful confirmations from the production verifier. Only
+// Chromium's authenticator and the agent start callback are simulated.
 type cardPasskey struct {
-	origin string
-	id     []byte
-	key    *ecdsa.PublicKey
-
+	*strandPasskey
 	mu       sync.Mutex
-	asked    map[string]gates.Challenge
 	accepted []gates.Challenge
 }
 
-func (p *cardPasskey) Begin(_ context.Context, c gates.Challenge) (string, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	nonce := make([]byte, 32)
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	challenge := base64.RawURLEncoding.EncodeToString(nonce)
-	p.asked[challenge] = c
-	prompt, err := json.Marshal(map[string]any{"publicKey": map[string]any{
-		"challenge": challenge, "timeout": 60000, "rpId": "localhost", "userVerification": "required",
-		"allowCredentials": []any{map[string]string{"type": "public-key", "id": base64.RawURLEncoding.EncodeToString(p.id)}},
-	}})
-	return string(prompt), err
-}
-
-func (p *cardPasskey) Finish(_ context.Context, c gates.Challenge, response string) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	var got struct {
-		ID, Type string
-		Response struct{ AuthenticatorData, ClientDataJSON, Signature string }
-	}
-	if err := json.Unmarshal([]byte(response), &got); err != nil {
+func (p *cardPasskey) Finish(ctx context.Context, c gates.Challenge, response string) error {
+	if err := p.strandPasskey.Finish(ctx, c, response); err != nil {
 		return err
 	}
-	var client struct{ Type, Challenge, Origin string }
-	raw := base64.RawURLEncoding
-	id, e1 := raw.DecodeString(got.ID)
-	data, e2 := raw.DecodeString(got.Response.AuthenticatorData)
-	signed, e3 := raw.DecodeString(got.Response.ClientDataJSON)
-	sig, e4 := raw.DecodeString(got.Response.Signature)
-	if err := errors.Join(e1, e2, e3, e4, json.Unmarshal(signed, &client)); err != nil {
-		return err
-	}
-	party, clientHash := sha256.Sum256([]byte("localhost")), sha256.Sum256(signed)
-	digest := sha256.Sum256(append(slices.Clone(data), clientHash[:]...))
-	const presentAndVerified = 0x05
-	if got.Type != "public-key" || !bytes.Equal(id, p.id) || client.Type != "webauthn.get" || client.Origin != p.origin ||
-		len(data) < 37 || !bytes.Equal(data[:32], party[:]) || data[32]&presentAndVerified != presentAndVerified ||
-		!ecdsa.VerifyASN1(p.key, digest[:], sig) {
-		return errors.New("invalid assertion")
-	}
-	// A genuine signature counts only for the exact decision it was asked for.
-	if asked, ok := p.asked[client.Challenge]; !ok || asked != c {
-		return errors.New("wrong or used prompt")
-	}
-	delete(p.asked, client.Challenge)
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.accepted = append(p.accepted, c)
 	return nil
+}
+
+func testPasskeyRecord(t *testing.T, private *ecdsa.PrivateKey) strandPasskeyRecord {
+	t.Helper()
+	cose, err := webauthncbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: private.X.FillBytes(make([]byte, 32)), -3: private.Y.FillBytes(make([]byte, 32))})
+	syncMust(t, err)
+	return strandPasskeyRecord{User: "writer", Handle: []byte("writer"), ID: []byte("throwaway-passkey"), PublicKey: cose}
 }
 
 // The rendered card in a real browser, the guarded private routes on a loopback
@@ -168,7 +128,12 @@ func TestStrandDecisionCard(t *testing.T) {
 	syncMust(t, err)
 	pkcs8, err := x509.MarshalPKCS8PrivateKey(private)
 	syncMust(t, err)
-	person := &cardPasskey{origin: origin, id: []byte("throwaway-passkey"), key: &private.PublicKey, asked: map[string]gates.Challenge{}}
+	record := testPasskeyRecord(t, private)
+	registrations, err := json.Marshal(strandPasskeyConfig{Origin: origin, Reviewers: []strandPasskeyRecord{record}})
+	syncMust(t, err)
+	keys, err := strandPasskeys(f.root, string(registrations), true)
+	syncMust(t, err)
+	person := &cardPasskey{strandPasskey: keys["writer"]}
 	var starts struct {
 		sync.Mutex
 		beads []string
@@ -281,7 +246,7 @@ func TestStrandDecisionCard(t *testing.T) {
 	syncMust(t, enc.Encode(map[string]any{
 		"origin": origin, "projectId": initial.ProjectID, "cookie": kanbanSessionCookie,
 		"sessions": []map[string]string{{"token": f.cookie.Value, "csrf": f.csrf}, {"token": other, "csrf": second.CSRF}},
-		"passkey":  map[string]string{"id": base64.StdEncoding.EncodeToString(person.id), "key": base64.StdEncoding.EncodeToString(pkcs8)},
+		"passkey":  map[string]string{"id": base64.StdEncoding.EncodeToString(record.ID), "key": base64.StdEncoding.EncodeToString(pkcs8)},
 	}))
 	scan := bufio.NewScanner(out)
 	scan.Buffer(nil, 1<<20)

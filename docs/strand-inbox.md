@@ -7,7 +7,7 @@ version, and which beads an approval would release.
 The inbox API is off by default. On an enrolled project with the inbox
 enabled, open **Details** on a card to see **Needs you** and the decisions
 waiting for review. Approving, rejecting, requesting changes and taking
-over require a host integration for [human confirmation](#human-confirmation).
+over require [human confirmation](#human-confirmation).
 Published snapshots cannot authorize a decision.
 
 ## Turning it on
@@ -31,17 +31,49 @@ a warning and leaves the routes out.
 
 ## Human confirmation
 
-A browser session isn't proof of a person. Agents that run `amy` can use the owner's
-cookie and can read the same password, so typing it again proves nothing either.
-To enable decisions in a custom build, replace the default mount with
-one that verifies a person, for example through a passkey with user
-verification.
+The inbox is read-only by default. An agent can hold the owner's cookie
+and password. To let a person decide, the administrator can pin an existing
+WebAuthn registration to the exact private login name. The inbox has no
+self-registration route. Provision the passkey separately with a trusted
+registration flow for this hostname, and verify the account holder there.
 
-The web client accepts a JSON string containing WebAuthn `publicKey`
-request options with `userVerification` set to `required`. It sends the
-assertion back to the host for verification. Unsupported prompts stop the
-action. The browser test uses a virtual authenticator and a test server.
-It does not provision a verifier for a deployment.
+Set `AMYTHEST_STRAND_PASSKEYS` to a private JSON configuration and restart
+the server. Use the exact HTTPS origin, including a nondefault port if
+needed, without a path or trailing slash. The relying party ID is that
+origin's hostname. For local testing, HTTP works only on `localhost` with
+HTTP explicitly enabled.
+
+```json
+{
+  "origin": "https://review.example.invalid",
+  "reviewers": [{
+    "user": "reviewer",
+    "handle": "<registered user handle>",
+    "credential_id": "<credential ID>",
+    "public_key": "<COSE public key>",
+    "backup_eligible": false,
+    "sign_count": 0
+  }]
+}
+```
+
+Encode the three binary fields using standard padded Base64. Use the
+original registration's opaque user handle, credential ID, CBOR-encoded
+COSE public key, backup eligibility flag and latest signature counter.
+Never supply a private key. Allow one distinct passkey per reviewer.
+The server still checks each project's grants and contributor rules.
+Reviewers without a registration can read only. Malformed registrations or
+damaged counter records at startup leave decisions disabled.
+
+The server uses [go-webauthn](https://pkg.go.dev/github.com/go-webauthn/webauthn/webauthn)
+to require presence and user verification. Each prompt expires after a
+minute and applies to one exact review, version, action, note and reviewer.
+An answer can succeed only once. Restarting clears all pending prompts.
+The server saves counter and backup state as `passkey-*.json` in the private
+inbox directory. Use a single server process for that directory and include
+it in backups. To revoke a key, remove its registration and restart.
+
+A custom host can supply its own ceremony and a separate starter.
 
 ```go
 s.mountStrandInbox(sources, strandInboxOptions{Ceremony: passkeys, Start: start})
@@ -203,7 +235,7 @@ The first compares the predictions with the real gates engine on 300 generated p
 The second uses a temporary bd 1.4 project and takes about two minutes. `-short` skips it.
 
 The browser integration uses a temporary project, two signed-in sessions,
-a virtual passkey and a simulated agent start. It exercises the private
+the production verifier, a virtual passkey and a simulated agent start. It exercises the private
 HTTP routes over loopback. Set the path to an installed Playwright package
 with Chromium available.
 

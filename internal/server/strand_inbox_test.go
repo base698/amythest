@@ -27,7 +27,7 @@ import (
 	"github.com/base698/amythest/internal/strand/store"
 )
 
-// inboxPerson answers prompts in tests. Production has no such thing.
+// inboxPerson answers prompts in tests without a passkey.
 type inboxPerson struct {
 	mu    sync.Mutex
 	asked map[string]gates.Challenge
@@ -76,6 +76,7 @@ func newInboxFixture(t *testing.T, repo, id string) *inboxFixture {
 		t.Fatal(err)
 	}
 	t.Setenv("AMYTHEST_STRAND_INBOX", f.root)
+	t.Setenv("AMYTHEST_STRAND_PASSKEYS", "")
 	t.Setenv("AMYTHEST_STRAND_PAIRING", "")
 	f.server.cfg.Vault = t.TempDir()
 	return f
@@ -381,6 +382,30 @@ func TestStrandInboxEnrolled(t *testing.T) {
 		t.Fatal("changed without a ceremony")
 	}
 
+	// An operator-pinned registration lets this reviewer request a prompt.
+	// Echoing the prompt itself still proves nothing.
+	_, registrations := passkeyFixture(t)
+	config, err := json.Marshal(registrations)
+	syncMust(t, err)
+	t.Setenv("AMYTHEST_STRAND_PASSKEYS", string(config))
+	f.mount(t)
+	req := confirm(request(v, "wg-use", inbox.Approve, ""))
+	if !strings.Contains(req.Confirmation, `"userVerification":"required"`) {
+		t.Fatal("expected a user-verified passkey prompt")
+	}
+	f.call(t, "POST", strandInboxPath, req, 403)
+	registrations.Reviewers[0].User = "another-reviewer"
+	otherConfig, err := json.Marshal(registrations)
+	syncMust(t, err)
+	for _, raw := range []string{string(otherConfig), "{}"} {
+		t.Setenv("AMYTHEST_STRAND_PASSKEYS", raw)
+		f.mount(t)
+		if it := item(view(), "wg-use"); len(it.Actions) != 0 || it.Unavailable[inbox.Approve] != inbox.NoConfirmation {
+			t.Fatal("unregistered reviewer was offered a decision")
+		}
+		f.call(t, "POST", strandInboxConfirm, request(v, "wg-use", inbox.Approve, ""), 403)
+	}
+	t.Setenv("AMYTHEST_STRAND_PASSKEYS", "")
 	f.opts.Ceremony = &inboxPerson{asked: map[string]gates.Challenge{}}
 	f.mount(t)
 	f.call(t, "POST", strandInboxPath, request(v, "wg-use", inbox.Approve, ""), 403)
