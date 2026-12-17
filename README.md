@@ -1,10 +1,11 @@
 # Amythest 🔮
 
-A fast, single-binary publishing server for Obsidian-style vaults, written in
-Go. Amythest gives you the [Quartz](https://github.com/jackyzha0/quartz)
-experience — wikilinks, backlinks, an interactive spring graph, ⌘K full-text
-search, a polished reading UI — plus the things a static site generator can't
-do, at a fraction of the memory.
+A fast, Go-based home for Obsidian-style vaults and the work around them.
+Amythest gives you the [Quartz](https://github.com/jackyzha0/quartz)
+reading experience — wikilinks, backlinks, an interactive spring graph and
+⌘K full-text search — plus live tasks, boards, canvases, agent work and
+messages that a static site generator cannot provide. The server ships as a
+single binary; the terminal and Strand clients are separate executables.
 
 ## What's inside
 
@@ -29,13 +30,20 @@ do, at a fraction of the memory.
   tag — which covers kanban `done.md` boards) are excluded by default; the
   modal's "Include archived" checkbox or `GET /api/search?include_archived=1`
   brings them back, each result flagged with its archived provenance.
-- **Kanban built in.** Boards are markdown files inside the vault — human
-  readable in Obsidian, canonical on disk — managed by a locked, journaled,
-  crash-safe store with a stable JSON API and an embedded React board UI at
-  `/kanban`. Create and organize boards in the UI, pin them in a chosen order,
-  archive dormant boards without deleting their history, delete only boards with
-  no active or archived cards, and use the cross-board Focus view at
-  `/kanban/focus` to see the most important active work together.
+- **Kanban built in.** By default, boards are human-readable Markdown files
+  inside the vault, managed by a locked, journaled store with an API and a
+  React UI at `/kanban`. Create and organize boards, archive cards and use
+  `/kanban/focus` to see work across boards. An **opt-in**, separately migrated
+  [managed Beads backend](docs/strand-boardstore.md) can serve existing board
+  clients from one store; it does not switch on merely by building Amythest.
+- **Strand** ([overview](docs/strand.md), [Board and Graph](docs/strand-views.md)):
+  explore nested Beads, dependencies, handoffs, controllers, published outputs
+  and session history alongside boards and Focus. Published task status is
+  distinct from live Herdr agent activity. Use `amy strand` for the configured
+  viewer, `strand`/`st` for a local Beads project or export, and the optional
+  Herdr panel for connected work. Views, editing, reviews and remote sync have
+  separate private configuration and permissions; a snapshot is not a live
+  writer or an approval. See the [command guide](docs/strand-commands.md).
 - **Tasks**: Obsidian Tasks emoji syntax (📅 ⏳ 🔁 ⏫ ✅) indexed vault-wide;
   ```` ```tasks ```` blocks in notes render live results (filters, relative
   dates, sort/group/limit); `/tasks` dashboard; file-first `/tasks/triage`
@@ -72,7 +80,7 @@ For the board, graph, session and migration commands, see the
 
 ## Quick start
 
-Requires Go ≥ 1.24 and Node (dev-time only, for esbuild).
+Requires Go ≥ 1.25.5 (per `go.mod`) and Node (dev-time only, for esbuild).
 
 ```sh
 make build
@@ -81,13 +89,19 @@ make build
 ```
 
 Configuration: `amythest.example.yaml` (vault, listen address, data dir,
-rescan interval). Secrets are env-only:
+rescan interval). Keep secrets in the environment, not the repository:
 
 | Variable | Purpose |
 |---|---|
-| `KANBAN_USERNAME` / `KANBAN_PASSWORD` / `KANBAN_SESSION_SECRET` | enable the kanban app |
-| `KANBAN_COOKIE_SECURE=true` | secure cookies behind TLS |
-| `AMYTHEST_MCP_TOKEN` | enable the `/mcp` endpoint |
+| `AMYTHEST_USERNAME` / `AMYTHEST_PASSWORD` / `AMYTHEST_SESSION_SECRET` | private application login; legacy `KANBAN_*` names are also accepted |
+| `AMYTHEST_MCP_TOKEN` | legacy MCP bearer access when configured; private-mode readers use revocable credentials |
+
+Set `auth_mode: private` and the canonical HTTPS `auth_public_url` to
+protect the whole application; see [Authentication](docs/authentication.md)
+for sessions, token scopes and migration from older Kanban login. Strand
+views and the managed board backend are **off by default**; follow their
+separate [view](docs/strand-views.md) and [board-store](docs/strand-boardstore.md)
+guides before enabling either.
 
 Amythest binds loopback by default; put Tailscale Serve or any
 TLS-terminating proxy in front.
@@ -101,8 +115,14 @@ scripts/setup-mac.sh --dry-run              # see what it would do
 ```
 
 The default build installs `~/bin/amythest`, `~/bin/amy` and `~/bin/strand`.
-Remote mode skips the local server. The Herdr setup includes the Strand
-mod and adds `~/bin/st` if that name is free.
+Remote mode skips the local server. If Herdr App is installed, setup links
+the Strand mod and adds `~/bin/st` if that name is free. The optional
+**Agents hierarchy and Finished tabs** use a separate `strand-active` Herdr
+layout: run the compatibility check and explicit installer in
+[Strand's layout guide](docs/strand.md#optional-agents-hierarchy-and-finished-tabs).
+Setup does not enable that layout or replace custom Herdr bindings. The
+mod's source lives in this repository, not in dotfiles; an install symlink
+may point here.
 
 The script creates missing files in `~/.config/amythest/{amythest.yaml,env,cli.yaml}`.
 The default local server uses a private login on loopback with a generated
@@ -258,14 +278,20 @@ internal/markdown   goldmark pipeline + obsidian extensions
 internal/index      SQLite: notes, links, tags, tasks, FTS5, render cache
 internal/tasks      emoji parser + tasks query language
 internal/bases      expression engine, .base views, CSV catalog
-internal/kanban     board store (locking/journaling), HTTP API, auth
+internal/kanban     default Markdown board store, HTTP API, auth
+internal/strand     Beads reader, store, views, migration and optional managed boards
+cmd/strand          local Beads CLI (installed as strand, optionally st)
+herdr/mods/strand   optional Herdr App panel; strand-layout is separate
 internal/mcp        MCP tools over the same stores
 web/                templates, TS islands (graph/search/popover/spa), SCSS
 deploy/             systemd unit, staging script, cutover guide
 ```
 
-Derived data (`-data` dir) is disposable: delete it and the next start
-reindexes. Schema and renderer changes invalidate it automatically.
+The notes index and render cache can be rebuilt, but **the entire `-data`
+directory is not disposable**. In private mode it also holds authoritative
+`auth.db`; other enabled services can hold persistent state there. Back up
+those databases (including live SQLite WAL state) before any cleanup. See
+[Authentication](docs/authentication.md#deployment-and-recovery).
 
 ## Testing
 
@@ -274,6 +300,8 @@ make test      # unit + golden tests
 make compat    # boots the server and drives the bundled kanban.py client
                # (.claude/skills/kanban) through the full card lifecycle
                # (wire compatibility gate)
+make compat-beads # same client contract on a disposable managed Beads store
+make build-strand # build strand, strand-boards and the st alias
 AMYTHEST_SMOKE_VAULT=~/notes go test ./internal/markdown -run Smoke  # full-vault render
 ```
 
@@ -284,14 +312,18 @@ private network** (a tailnet, VPN, or reverse proxy with its own auth):
 
 - The server binds loopback by default and refuses nothing at the network
   layer beyond that — put TLS and network access control in front.
-- Reading notes is unauthenticated. Mutations (task toggles, share
-  uploads) require a valid kanban session **when kanban auth is
-  configured**; without it they are open to whoever can reach the port.
-- Kanban mutations always require login + CSRF; sessions are stateless
-  HMAC-signed cookies (`SameSite=Strict`, HttpOnly) with constant-time
-  verification and login rate limiting.
-- `/mcp` requires a bearer token (constant-time compared) and is disabled
-  unless `AMYTHEST_MCP_TOKEN` is set.
+- In `auth_mode: private`, notes and application APIs require login;
+  authenticated browser mutations also require CSRF. The older modes have
+  different read boundaries: do not expose an unprotected server to an
+  untrusted network. Private browser sessions use Secure, HttpOnly,
+  SameSite=Lax cookies; revocable reader, collector and Strand sync
+  credentials have separate scopes. See [Authentication](docs/authentication.md).
+- The legacy MCP bearer can be enabled for compatibility. In private mode
+  it is read-only; obtain scoped credentials for new clients instead.
+- Strand browser views require explicit project allowlists and private
+  authentication. Editable projects and human review need further grants
+  and verification; a published snapshot alone grants neither writes nor
+  approvals.
 - Catalog SQL runs on a read-only database connection (`query_only`), and
   only single SELECT statements are accepted.
 - Vault writes are confined: path-traversal guarded, kanban board files
