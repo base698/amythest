@@ -20,7 +20,7 @@ var (
 )
 
 // The adapter has no review authority. Keep workgraph and policy-managed
-// paths out even when a local store would permit an ordinary text edit.
+// paths out even when a local store would permit an ordinary field edit.
 func plain(n *strand.Node, raw json.RawMessage) bool {
 	if n.Workgraph != nil || len(n.Handoffs)+len(n.HandoffWarnings) != 0 {
 		return false
@@ -41,7 +41,7 @@ func plain(n *strand.Node, raw json.RawMessage) bool {
 // UpdateCardIf takes the revision from the displayed view. Only a single
 // native field transaction is allowed. No metadata, edge or file write.
 func (v *View) UpdateCardIf(ctx context.Context, revision, name, id string, patch board.CardPatch) (board.Card, error) {
-	edit, err := textEdit(patch)
+	edit, err := fieldEdit(patch)
 	if err != nil {
 		return board.Card{}, err
 	}
@@ -72,17 +72,22 @@ func (v *View) UpdateCardIf(ctx context.Context, revision, name, id string, patc
 	got, err := next.ResolveCard(id)
 	if err != nil || got.Ref != loc.ref || got.Board != name ||
 		edit.Title != nil && got.Card.Title != *edit.Title ||
-		edit.Description != nil && got.Card.Description != *edit.Description {
+		edit.Description != nil && got.Card.Description != *edit.Description ||
+		edit.Assignee != nil && got.Card.Assignee != *edit.Assignee ||
+		edit.Priority != nil && next.cards[id].node.Priority != *edit.Priority {
 		return board.Card{}, ErrReadback
 	}
 	return got.Card, nil
 }
 
-func textEdit(p board.CardPatch) (store.Edit, error) {
+func fieldEdit(p board.CardPatch) (store.Edit, error) {
 	// Compare the entire patch so a future field also fails closed.
-	allowed := board.CardPatch{ExpectedDescription: p.ExpectedDescription, Title: p.Title, Description: p.Description}
-	if p != allowed || p.Title == nil && p.Description == nil {
-		return store.Edit{}, fmt.Errorf("%w: only title and description are supported", ErrUnsupported)
+	allowed := board.CardPatch{
+		ExpectedDescription: p.ExpectedDescription, Title: p.Title, Description: p.Description,
+		Assignee: p.Assignee, Priority: p.Priority,
+	}
+	if p != allowed || p.Title == nil && p.Description == nil && p.Assignee == nil && p.Priority == nil {
+		return store.Edit{}, fmt.Errorf("%w: only title, description, assignee and priority are supported", ErrUnsupported)
 	}
 	var edit store.Edit
 	if p.Title != nil {
@@ -98,6 +103,20 @@ func textEdit(p board.CardPatch) (store.Edit, error) {
 			return store.Edit{}, errors.New("invalid description or more than 10000 bytes")
 		}
 		edit.Description = &description
+	}
+	if p.Assignee != nil {
+		name := strings.TrimSpace(*p.Assignee)
+		if len(name) > 80 || !utf8.ValidString(name) || strings.ContainsAny(name, "\r\n\x00") {
+			return store.Edit{}, errors.New("assignee must fit on one line in 80 bytes")
+		}
+		edit.Assignee = &name // Explicit blank clears the assignee without claiming the task.
+	}
+	if p.Priority != nil {
+		if !board.ValidPriority(*p.Priority) {
+			return store.Edit{}, errors.New("invalid card priority")
+		}
+		priority := int((*p.Priority)[1] - '0') // p0 through p3
+		edit.Priority = &priority
 	}
 	return edit, nil
 }

@@ -197,11 +197,14 @@ func TestEmbeddedBoardStore(t *testing.T) {
 		var errs [2]error
 		titles := [2]string{"From A", "From B"}
 		descs := [2]string{"Description A", "Description B"}
+		names := [2]string{"alex", "kim"}
+		priorities := [2]board.Priority{board.P1, board.P2}
 		for i, view := range []*boardstore.View{v, second} {
 			wg.Go(func() {
 				<-start
 				results[i], errs[i] = view.UpdateCardIf(ctx, view.Revision(), "library", b.ID, board.CardPatch{
 					Title: &titles[i], Description: &descs[i], ExpectedDescription: &link.Card.Description,
+					Assignee: &names[i], Priority: &priorities[i],
 				})
 			})
 		}
@@ -215,7 +218,8 @@ func TestEmbeddedBoardStore(t *testing.T) {
 			t.Fatalf("want one winner, one stale: %v", errs)
 		}
 		r := raw()
-		if r["title"] != titles[winner] || r["description"] != descs[winner] {
+		if r["title"] != titles[winner] || r["description"] != descs[winner] ||
+			r["assignee"] != names[winner] || r["priority"] != float64(winner+1) {
 			t.Fatalf("partial native update: %v", r)
 		}
 		fresh := must(other.Read(ctx))(t)
@@ -223,6 +227,7 @@ func TestEmbeddedBoardStore(t *testing.T) {
 		equalWire(t, found.Card, results[winner])
 		want := active["library"].Cards[0]
 		want.Title, want.Description, want.UpdatedAt = titles[winner], descs[winner], found.Card.UpdatedAt
+		want.Assignee, want.Priority = names[winner], priorities[winner]
 		equalWire(t, found.Card, want)
 		assertOnce(t, fresh, b.ID, "library", board.Ready)
 		if _, err := v.UpdateCardIf(ctx, v.Revision(), "library", b.ID, board.CardPatch{Title: &titles[winner]}); !errors.Is(err, store.ErrStale) {
@@ -233,6 +238,24 @@ func TestEmbeddedBoardStore(t *testing.T) {
 		return
 	}
 
+	t.Run("clear assignment without starting or changing priority", func(t *testing.T) {
+		fresh := must(s.Read(ctx))(t)
+		before := must(fresh.ResolveCard(b.ID))(t).Card
+		clear := "  "
+		patch := board.CardPatch{Assignee: &clear}
+		if _, err := fresh.UpdateCardIf(ctx, fresh.Revision(), "inbox", b.ID, patch); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("accepted old board: %v", err)
+		}
+		after := must(fresh.UpdateCardIf(ctx, fresh.Revision(), "library", b.ID, patch))(t)
+		before.Assignee, before.UpdatedAt = "", after.UpdatedAt
+		equalWire(t, after, before)
+		if r := raw(); r["status"] != "open" || r["assignee"] != nil && r["assignee"] != "" {
+			t.Fatalf("unexpected native state: %v", r)
+		}
+		if _, err := fresh.UpdateCardIf(ctx, fresh.Revision(), "library", b.ID, patch); !errors.Is(err, store.ErrStale) {
+			t.Fatalf("accepted stale clear: %v", err)
+		}
+	})
 	// An independent native writer acts between requests. No importer is
 	// rerun. A non-containment edge back to the original board is harmless.
 	native(t, repo, "--actor", "grace", "comments", "add", issue, "from bd")

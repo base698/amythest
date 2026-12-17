@@ -13,27 +13,52 @@ import (
 	"github.com/base698/amythest/internal/strand/migration"
 )
 
-func TestTextEditAllowlist(t *testing.T) {
+func TestFieldEditAllowlist(t *testing.T) {
 	title, blank := " next ", ""
 	labels := []string{}
-	priority, status, blocked := board.P1, board.Ready, false
+	status, blocked := board.Ready, false
 	for _, patch := range []board.CardPatch{
-		{DueDate: &blank}, {Milestone: &blank}, {Priority: &priority}, {Status: &status},
-		{Assignee: &blank}, {Agent: &blank}, {Blocked: &blocked}, {Labels: &labels},
+		{DueDate: &blank}, {Milestone: &blank}, {Status: &status},
+		{Agent: &blank}, {Blocked: &blocked}, {Labels: &labels},
 	} {
 		patch.Title = &title
-		if e, err := textEdit(patch); !errors.Is(err, ErrUnsupported) || e.Title != nil {
+		if e, err := fieldEdit(patch); !errors.Is(err, ErrUnsupported) || e.Title != nil {
 			t.Fatalf("accepted partial edit %+v", patch)
 		}
 	}
 	for _, bad := range []string{" ", "x\ny", "x\x00y", strings.Repeat("x", 201)} {
-		if _, err := textEdit(board.CardPatch{Title: &bad, Description: &blank}); err == nil {
+		if _, err := fieldEdit(board.CardPatch{Title: &bad, Description: &blank}); err == nil {
 			t.Fatal("invalid title accepted")
 		}
 	}
-	edit, err := textEdit(board.CardPatch{Title: &title, Description: &blank, ExpectedDescription: &blank})
+	edit, err := fieldEdit(board.CardPatch{Title: &title, Description: &blank, ExpectedDescription: &blank})
 	if err != nil || *edit.Title != "next" || *edit.Description != "" {
 		t.Fatalf("bad edit: %+v, %v", edit, err)
+	}
+}
+
+func TestAssignmentAndPriority(t *testing.T) {
+	for i, p := range []board.Priority{board.P0, board.P1, board.P2, board.P3} {
+		edit, err := fieldEdit(board.CardPatch{Priority: &p})
+		if err != nil || edit.Priority == nil || *edit.Priority != i || edit.Assignee != nil {
+			t.Fatalf("priority %q: %+v %v", p, edit, err)
+		}
+	}
+	for _, p := range []board.Priority{"", "p4", "p11", "high"} {
+		if _, err := fieldEdit(board.CardPatch{Priority: &p}); err == nil {
+			t.Fatal("accepted invalid priority", p)
+		}
+	}
+	for _, a := range []string{"", "  ", "  team member  ", strings.Repeat("x", 80)} {
+		edit, err := fieldEdit(board.CardPatch{Assignee: &a})
+		if err != nil || edit.Assignee == nil || *edit.Assignee != strings.TrimSpace(a) || edit.Priority != nil {
+			t.Fatalf("assignee %q: %+v %v", a, edit, err)
+		}
+	}
+	for _, a := range []string{"x\ny", "x\x00y", "\xff", strings.Repeat("é", 41)} {
+		if _, err := fieldEdit(board.CardPatch{Assignee: &a}); err == nil {
+			t.Fatal("accepted invalid assignee")
+		}
 	}
 }
 

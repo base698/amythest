@@ -92,9 +92,14 @@ updated, err := v.UpdateCardIf(ctx, displayedRevision, boardName, cardID, board.
 })
 ```
 
-Only title and description, separately or together, are supported on a plain,
-claimable Ready task under an active, open, top-level board. The project
-revision is mandatory. An optional expected description compares exactly,
+A plain, claimable Ready task under an active, open, top-level board can
+change title, description, assignee and priority in one request. A nil field
+keeps the previous value. An explicitly blank assignee clears the assignment.
+Assigning a person leaves the task Ready and the agent field untouched.
+The adapter accepts board priorities P0 through P3. Native P4 displays as
+P3 and stays P4 until a client explicitly writes a priority.
+
+The project revision is mandatory. An optional expected description compares exactly,
 including an explicit empty string. A mixed unsupported patch fails before
 writing. The ordinary unguarded `UpdateCard` and other client mutation
 methods return `boardstore.ErrUnsupported`. Managed projects still require
@@ -125,7 +130,7 @@ not every possible comment-body change or attachment byte.
    archive links and Agent Jobs. Retain card IDs, assignment, agent and dispatch
    settings. This package neither launches jobs nor changes their history.
    Verify offline queues and retries separately.
-3. Implement guarded create, delete, settings, comments, labels, assignment,
+3. Implement guarded create, delete, settings, comments, labels, agent,
    status, reorder, archive, restore, task moves and attachment mutations.
    Transfers need one recoverable operation covering placement, audit, focus
    and payload references. Keep a single authoritative writer. Never retry an
@@ -152,6 +157,8 @@ make compat
 The integration test uses bd 1.4 on PATH and skips in short mode or if bd
 is absent. It removes its synthetic vault and rehearsal exports before opening
 the adapter. It compares the original wire JSON, checks native edits and
-attachment bytes, and races two handles on one revision. The existing
+attachment bytes, and races two edits on one revision. It checks that all
+four fields come from one writer and verifies clearing the assignment.
+The existing
 compatibility suite exercises the unchanged server and clients. It cannot
 establish cross-client Beads parity until they use this adapter.
