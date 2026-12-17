@@ -3,7 +3,7 @@ import test from 'node:test'
 import { cardCanvases } from './CardCanvasData.ts'
 import { layoutGraph, levelOwner, workgraphScene } from './strandLayout.ts'
 import {
-  ancestors, asCard, draftConflict, linkedGraph, linkError, projectBeads, reaches, strandPath, strandRoute, visibleBeads, waitSummary,
+  ancestors, asCard, draftConflict, linkedBoard, linkedGraph, linkError, projectBeads, reaches, strandPath, strandRoute, visibleBeads, waitSummary,
   type Bead, type Drafts, type StrandRoute,
 } from './strandViews.ts'
 
@@ -129,6 +129,17 @@ test('an enclosing epic stays addressable but never connects unrelated cards', (
   assert.equal(linkedGraph({ project: 'List', nodes: [a, b] }), undefined)
   const route: StrandRoute = { project: 'List', source: 'Build', scope: 'outline', bead: 'step', view: 'graph' }
   assert.deepEqual(strandRoute(new URL(strandPath(route), 'https://example.test')), route)
+})
+
+test('a graph offers a shortcut only to one distinct configured board', () => {
+  const bindings = new Map([['List', 'demo'], ['Second', 'other']])
+  const target = (project: string) => task(project, { related: [{ project, bead: 'card', title: 'Card', state: 'open' }] })
+  const graph = { project: 'Build', nodes: [target('Unbound')] }
+  assert.equal(linkedBoard(graph, bindings), undefined)
+  graph.nodes.push(target('List'), { ...target('List'), id: 'another' })
+  assert.equal(linkedBoard(graph, bindings), 'List')
+  graph.nodes.push(target('Second'))
+  assert.equal(linkedBoard(graph, bindings), undefined)
 })
 
 test('workgraph handoffs fold onto immediate branches and drill back to their tasks', () => {

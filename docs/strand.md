@@ -12,8 +12,8 @@ Each row in Herdr opens the project named on that row. Its progress chips
 open the matching tasks in the same project. When a board links to one
 Strand, use **Open** followed by the Strand name to view its graph.
 Use the **cards** button in the graph to return to the linked board.
-In the browser, choose **Graph** or the named **Open** button on the board.
-The graph source menu switches between the Strand and the board cards.
+In the browser, **Graph** shows the board's own cards. Use **Open** with
+the Strand name or choose it from **Graph source** to see the linked work.
 Choose **Controller** to inspect the owning bead. The controller must
 resolve to one member of this Strand or an ancestor. It may be a saved
 session. Its presence alone does not indicate that an agent is running.

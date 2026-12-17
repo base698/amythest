@@ -12,7 +12,7 @@ import { StrandRoutes } from './StrandRoutes'
 import { fetchStrandProject, type StrandEditSnapshot, type StrandSaved } from './strandEdits.ts'
 import { StrandEdits } from './StrandEdits.tsx'
 import {
-  ancestors, asCard, draftConflict, linkedGraph, projectBeads, reaches, strandPath, strandRoute, visibleBeads, waitSummary,
+  ancestors, asCard, draftConflict, linkedBoard, linkedGraph, projectBeads, reaches, strandPath, strandRoute, visibleBeads, waitSummary,
   type Draft, type Drafts, type StrandRoute,
 } from './strandViews.ts'
 import './StrandWorkspace.css'
@@ -21,6 +21,7 @@ type Navigation = { route: StrandRoute; go: (route: StrandRoute) => void }
 export type BoardSlot = (done: ReturnType<typeof asCard>[], selected: string, inspect: (id: string) => void) => ReactNode
 type Shell = {
   actions: ReactNode; favorites: string[]; focus?: ReactNode; onFocus: () => void
+  bindings: ReadonlyMap<string, string>
   board?: BoardSlot; boardData: unknown
 }
 type Props = Navigation & { shell?: Shell } & { projects?: string[]; csrf?: string; returnLabel: string; onReturn: () => void }
@@ -122,12 +123,16 @@ export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, 
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
   const pinned = shell?.favorites.filter(p => projects?.includes(p)) || []
+  function selectProject(project: string) {
+    const view = !shell ? route.view : shell.bindings.has(project) ? 'board' : 'graph'
+    go({ project, view, scope: '', bead: '' })
+  }
   return <div className="strand-workspace">
     <header className="strand-header">
       {returnLabel && <button type="button" className="quiet" onClick={onReturn}>← {returnLabel}</button>}
       <h1>Strand</h1>
       {!!projects?.length && <select aria-label="Strand project" value={route.project}
-        onChange={event => go({ view: route.view, project: event.target.value, scope: '', bead: '' })}>
+        onChange={event => selectProject(event.target.value)}>
         {!projects.includes(route.project) && <option disabled value={route.project}>Select project</option>}
         {[...pinned, ...projects.filter(p => !pinned.includes(p))].map(p => <option value={p} key={p}>{pinned.includes(p) ? '★ ' : ''}{p}{previews.has(p) ? ' · Draft' : ''}</option>)}
       </select>}
@@ -159,10 +164,8 @@ function ProjectSource(props: SharedProps) {
   const { route } = props
   const board = useSnapshot(route.project, props.shell?.boardData)
   const linked = linkedGraph(board.snapshot)
-  // Never resolve an arbitrary source from a URL. Only the board's validated
-  // links can select a workgraph, and direct card URLs keep their inspector.
-  if (linked && route.view === 'graph' &&
-      (route.source === linked || (!route.source && !route.bead && !route.scope))) {
+  // Keep the board's own cards unless a link explicitly names its verified graph.
+  if (linked && route.view === 'graph' && route.source === linked) {
     return <LinkedProject key={linked} {...props} linked={linked} />
   }
   return <Project {...props} state={board} linked={linked} />
@@ -253,6 +256,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
   const onlyWaiting = waitingOnly && waiting > 0
   const hideDone = flat && !showDone && !filter && selected?.column !== 'done'
   const board = (!paired && !!shell?.board) || !!snapshot?.nodes.some(n => n.card)
+  const relatedBoard = !board && !paired && shell && snapshot && linkedBoard(snapshot, shell.bindings)
   const handoffsShown = !board && !!handoffs && (handoffs.front || !bead)
   const list = all.filter(n => (!hideDone || n.column !== 'done') && (!onlyWaiting || n.blocked && n.column !== 'done'))
   const scene = view === 'graph' ? workgraphScene(hierarchy, scope, bead, list, !!filter.trim() || onlyWaiting) : { beads: list, scope }
@@ -260,7 +264,8 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
   const withinScope = !scope || reaches(nodes, bead, scope, 'parent')
   const crumbs = ancestors(nodes, selected && withinScope ? bead : scope)
   if (selected && withinScope && bead !== scope) crumbs.pop()
-  const scrollKey = JSON.stringify([project, view, scene.scope, onlyWaiting])
+  // Direct and linked views have different toolbars and viewport sizes.
+  const scrollKey = JSON.stringify([input.project, project, view, scene.scope, onlyWaiting])
 
   function query(value: string) {
     filters.set(project, value)
@@ -320,10 +325,14 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
         onClick={() => go({ project: input.project, view: 'graph', scope: '', bead: '', source: linked })}>
         Open {linked} Strand ›
       </button>}
+      {relatedBoard && <button type="button" className="strand-count"
+        onClick={() => go({ project: relatedBoard, view: 'board', scope: '', bead: '' })}>
+        {relatedBoard} cards
+      </button>}
       {linked && view === 'graph' && <select aria-label="Graph source" value={project}
         onChange={e => go({ project: input.project, view, scope: '', bead: '', source: e.target.value })}>
-        <option value={linked}>{linked} · Strand</option>
         <option value={input.project}>{input.project} · Board cards</option>
+        <option value={linked}>{linked} · Strand</option>
       </select>}
       {snapshot && !board && <button type="button" className="quiet strand-handoffs" aria-expanded={handoffsShown}
         aria-controls={handoffsShown ? 'strand-handoffs' : undefined} onClick={() => {

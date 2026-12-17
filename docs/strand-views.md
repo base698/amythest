@@ -8,6 +8,11 @@ it opens the board workspace. Existing `/kanban/` bookmarks still work.
 On a configured board, use **Board**, **Graph** or **Focus**. Existing
 board and card links open the same workspace. The star by the project picker
 updates the board's saved favorite. The picker lists starred boards first.
+When boards and standalone graphs share the picker, choosing a board
+opens its cards and choosing a standalone graph opens its graph.
+**Graph** on a board shows the board's own cards. Use the named **Open**
+button or **Graph source** to visit a linked Strand. A standalone graph
+linked to one configured board has a **cards** button for that board.
 Board retains editing, labels, comments and archive controls. Done cards
 are read-only until restored from Archive.
 

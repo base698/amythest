@@ -641,7 +641,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     {route && <Activity mode={current ? 'visible' : 'hidden'}>
       <StrandViews projects={strand.projects} route={route} go={navigateStrand} csrf={session.csrf}
         shell={unified ? {
-          favorites: pinned, boardData: board,
+          favorites: pinned, bindings: strand.bindings, boardData: board,
           focus: showingFocus ? focusView : undefined,
           onFocus: () => {
             if (strand.returning) { window.open(APP_MOUNT + '/focus', '_blank', 'noopener'); return }

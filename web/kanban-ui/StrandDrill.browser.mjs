@@ -29,7 +29,9 @@ const cards = [task('am-k_one', 'Ship the app', undefined, {
 })]
 const fixture = () => [
   group('wg-root', 'Release', undefined, 1, 6),
-  task('wg-plan', 'Write the plan', 'wg-root'),
+  task('wg-plan', 'Write the plan', 'wg-root', {
+    related: [{ project: list, bead: 'am-k_one', title: 'Ship the app', state: 'open' }],
+  }),
   group('wg-build', 'Build', 'wg-root', 1, 4),
   task('wg-compile', 'Compile', 'wg-build', { column: 'done', status: 'closed' }),
   group('wg-pack', 'Package', 'wg-build', 0, 2),
@@ -85,11 +87,11 @@ try {
     const crumb = name => trail.getByRole('link', { name, exact: true })
     // Check the address, the drawn beads, the breadcrumbs, the count and the
     // inspector together, so no part can lag behind the level on screen.
-    async function expect({ scope = '', bead = '', ids, crumbs, count, zoom: level = '75', linked = true }) {
+    async function expect({ scope = '', bead = '', ids, crumbs, count, zoom: level = '75' }) {
       await page.waitForFunction(want => [...document.querySelectorAll('.strand-node')]
         .map(n => n.dataset.cardId).sort().join() === want, [...ids].sort().join())
       const query = Object.fromEntries(new URL(page.url()).searchParams)
-      assert.deepEqual(query, { project: list, view: 'graph', ...(linked && { source: work }), ...(scope && { scope }), ...(bead && { bead }) })
+      assert.deepEqual(query, { project: list, view: 'graph', source: work, ...(scope && { scope }), ...(bead && { bead }) })
       assert.deepEqual(await trail.getByRole('link').allInnerTexts(), crumbs)
       assert.equal(await trail.locator('[aria-current]').innerText(), crumbs.at(-1))
       assert.ok((await trail.innerText()).includes(count + ' done'), await trail.innerText())
@@ -108,11 +110,33 @@ try {
     }
 
     try {
-      // Board, linked project, child, nested child, leaf.
+      // The picker opens each project's own view, regardless of the last view.
       await page.goto(home + 'demo')
       await button('Open Ship the app').waitFor()
+      const picker = page.getByLabel('Strand project', { exact: true })
+      const source = page.getByLabel('Graph source', { exact: true })
+      await picker.selectOption(work)
+      await node('wg-plan').waitFor()
+      assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { project: work, view: 'graph' })
+      await picker.selectOption(list)
+      await button('Open Ship the app').waitFor()
+      assert.equal(page.url(), home + 'demo')
+
+      // Graph stays on the board's cards unless the user chooses the linked Strand.
       await act(button('Graph'))
-      await expect({ ...root, zoom: '0', linked: false })
+      await node('am-k_one').waitFor()
+      assert.equal(await source.inputValue(), list)
+      assert.equal(await node('wg-plan').count(), 0)
+      await source.selectOption(work)
+      await expect({ ...root, zoom: '0' })
+      await source.selectOption(list)
+      await node('am-k_one').waitFor()
+      await act(button('Board'))
+      await picker.selectOption(work)
+      await act(button(list + ' cards'))
+      await button('Open Ship the app').waitFor()
+      await act(button('Open ' + work + ' Strand ›'))
+      await expect({ ...root, zoom: '0' })
       await capture('root')
       // Drag both empty space and a clickable group. At Fit the graph has
       // no natural overflow, and releasing over a card must not open it.
@@ -144,7 +168,7 @@ try {
       assert.deepEqual(await plot.boundingBox(), origin)
       const groupBox = await node('wg-build').boundingBox()
       await drag(groupBox.x + groupBox.width / 2, groupBox.y + groupBox.height / 2, -45, -30)
-      await expect({ ...root, zoom: '0', linked: false })
+      await expect({ ...root, zoom: '0' })
       if (!touch) {
         // An unmodified two-axis scroll should use the same viewport.
         const before = await plot.boundingBox()
@@ -289,7 +313,7 @@ try {
       await page.goBack()
       await expect(inBuild)
       await page.goBack()
-      await expect({ ...root, linked: false })
+      await expect(root)
       await page.goForward()
       await expect(inBuild)
 

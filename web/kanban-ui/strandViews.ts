@@ -186,6 +186,17 @@ export function linkedGraph(snapshot?: StrandSnapshot) {
   return links.size === 1 ? [...links][0] : undefined
 }
 
+// Only a configured board can be the return destination for a standalone graph.
+export function linkedBoard(snapshot: StrandSnapshot, bindings: ReadonlyMap<string, string>) {
+  const boards = new Set<string>()
+  for (const node of snapshot.nodes) {
+    for (const { project } of node.related || []) {
+      if (project !== snapshot.project && bindings.has(project)) boards.add(project)
+    }
+  }
+  return boards.size === 1 ? [...boards][0] : undefined
+}
+
 export function waitReasons(node: Bead, nodes: Map<string, Bead>) {
   if (!node.blocked || node.column === 'done') return []
   const labels: Record<string, string> = {
