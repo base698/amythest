@@ -46,6 +46,7 @@ func (s *Server) mountStrandViews(raw string) {
 	}
 	s.mountStrandHistory(sources)
 	s.mountStrandEdits(sources)
+	s.mountStrandInbox(sources, strandInboxOptions{})
 	s.mountStrandSync(sources)
 	s.mountStrandCanvas(sources)
 	s.mountStrandPairing(sources)
