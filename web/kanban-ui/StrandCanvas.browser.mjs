@@ -91,6 +91,10 @@ try {
       if (endpoint === 'api/session') return json({ user: 'fixture', csrf: 'test' })
       if (endpoint === 'api/boards') return json([])
       if (endpoint === 'api/strand/edits') return exported ? status(404) : json({ project, project_id, nodes, revision: view.revision, canEdit: true })
+      if (endpoint === 'api/strand' && url.searchParams.has('canvases')) {
+        if (!exported || url.searchParams.get('canvases') !== bead || url.searchParams.get('project') !== project) failures.push(r.url())
+        return deny ? status(403) : json({ project, bead, board: 'desk', card: 'k_demo', items: [{ ...item, attached: false }] })
+      }
       if (endpoint === 'api/strand') return json(url.searchParams.has('project') ? { project, nodes } : [project])
       if (endpoint === '/notes/api/canvas/' + id + '/drawing.png') return route.fulfill({ contentType: 'image/png',
         body: Buffer.from(drawing, 'base64') })
@@ -164,6 +168,18 @@ try {
     await panel.getByText('Links in bead text').waitFor()
     assert.equal(await button('New canvas').count(), 0)
     assert.equal(await panel.locator('.canvas-sheet').count(), 0)
+    nodes[0].card = { board: 'desk', id: 'k_demo' }
+    deny = false
+    await page.goto(address + '&view=graph')
+    await tab('Canvas')
+    await sheet.getByText(/Live r8/).waitFor()
+    assert.equal(await sheet.getAttribute('href'), '/notes/canvas/' + id)
+    assert.equal(await panel.getByText('Links in bead text').count(), 0)
+    assert.equal(await button('Share r8 as evidence').count(), 0)
+    deny = true
+    await refresh.click()
+    await panel.getByRole('alert').waitFor()
+    assert.equal(await sheet.count(), 0)
     assert.deepEqual(failures, [])
     await page.close()
     console.log('Strand Canvas inspector passed at ' + width + 'px')

@@ -101,3 +101,74 @@ func TestStrandViewerOptIn(t *testing.T) {
 		}
 	}
 }
+
+func TestReadStrandCanvases(t *testing.T) {
+	const prefix = "/notes/kanban/api/strand"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.Header.Get("Cookie") != "amythest_kanban_session=test" {
+			t.Error("expected authenticated read")
+			http.Error(w, "bad request", 400)
+			return
+		}
+		q := r.URL.Query()
+		project := q.Get("project")
+		items := []map[string]any{{"id": "abcdefghijkl", "title": "Plan", "rev": 4, "url": "file:///untrusted"}}
+		if project == "malformed" {
+			items[0]["id"] = "last"
+		}
+		reply := map[string]any{"project": project}
+		switch r.URL.Path {
+		case prefix:
+			if q.Get("canvases") == "item" {
+				reply["items"], reply["board"], reply["card"], reply["bead"] = items, "demo", "c", "item"
+				if project == "moved" {
+					reply["board"] = "other"
+				}
+				break
+			}
+			n := map[string]any{"id": "item"}
+			if project == "board" || project == "moved" {
+				n["card"] = map[string]string{"board": "demo", "id": "c"}
+			}
+			reply["nodes"] = []map[string]any{n}
+		case prefix + "/edits":
+			reply["project_id"], reply["revision"], reply["nodes"] = "verified", "r1", []map[string]string{{"id": "item"}}
+			if project == "snapshot" {
+				http.NotFound(w, r)
+				return
+			}
+		case prefix + "/canvas":
+			if q.Get("project_id") != "verified" || q.Get("bead") != "item" {
+				t.Error("wrong scope")
+			}
+			reply["project_id"], reply["revision"], reply["bead"], reply["items"] = "verified", "r1", "item", items
+			if project == "stale" {
+				reply["revision"] = "r2"
+			}
+			if project == "unrelated" {
+				reply["bead"] = "other"
+			}
+		default:
+			t.Error("unexpected request")
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(reply)
+	}))
+	defer srv.Close()
+	cfg := Config{Endpoint: srv.URL + "/notes", SessionFile: filepath.Join(t.TempDir(), "session.json"), Strand: StrandConfig{Viewer: "amythest"}}
+	if _, err := New(cfg).storeSession("amythest_kanban_session=test", "csrf"); err != nil {
+		t.Fatal(err)
+	}
+	for _, project := range []string{"board", "enrolled"} {
+		got, err := ReadStrandCanvases(t.Context(), cfg, project, "item")
+		if err != nil || got.Base != cfg.KanbanBase() || got.Project != project || got.Bead != "item" || len(got.Items) != 1 || got.Items[0].Rev != 4 {
+			t.Fatal(got, err)
+		}
+	}
+	for _, project := range []string{"snapshot", "moved", "unrelated", "stale", "malformed"} {
+		if _, err := ReadStrandCanvases(t.Context(), cfg, project, "item"); err == nil {
+			t.Fatal(project)
+		}
+	}
+}

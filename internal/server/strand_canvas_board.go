@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,8 +22,9 @@ var canvasBoardName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 var canvasCardID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 type strandCanvasCard struct {
-	card   string
-	boards map[string]bool
+	current string
+	card    string
+	boards  map[string]bool
 }
 
 func (c strandCanvasCard) contains(m canvas.Meta) bool {
@@ -143,7 +145,7 @@ func findStrandCanvasCard(root, id string) strandCanvasCard {
 				if found.card != "" || !bytes.Contains(raw, []byte(id)) {
 					return none
 				}
-				found = strandCanvasCard{id, map[string]bool{name: true}}
+				found = strandCanvasCard{current: name, card: id, boards: map[string]bool{name: true}}
 				current := name
 				for _, a := range slices.Backward(card.Audit) {
 					if a.Action != "moved_board" && a.Action != "moved_archived_board" {
@@ -159,4 +161,42 @@ func findStrandCanvasCard(root, id string) strandCanvasCard {
 		}
 	}
 	return found
+}
+
+// Resolve the exact card in the configured board first. The placement
+// lookup then rejects duplicate card IDs and discontinuous move histories.
+// A bare snapshot, matching title or comment URL cannot claim a drawing.
+func (s *Server) serveBoardCanvases(w http.ResponseWriter, r *http.Request, project, boardID, bead string) {
+	view, err := s.strandBoardView(project, boardID)
+	if err != nil {
+		http.Error(w, "Board unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	for _, n := range view.Nodes {
+		if n.ID != bead || n.Card == nil || n.Card.Board != boardID {
+			continue
+		}
+		root := os.Getenv("KANBAN_ROOT")
+		if root == "" {
+			root = filepath.Join(s.cfg.Vault, "kanban")
+		}
+		card := findStrandCanvasCard(root, n.Card.ID)
+		if card.current != boardID {
+			break
+		}
+		items, err := (strandCanvasBinding{card: card}).items(s.canvases)
+		if err != nil {
+			canvasError(w, err)
+			return
+		}
+		s.writeJSON(w, struct {
+			Project string             `json:"project"`
+			Board   string             `json:"board"`
+			Bead    string             `json:"bead"`
+			Card    string             `json:"card"`
+			Items   []strandCanvasItem `json:"items"`
+		}{project, boardID, bead, card.card, items})
+		return
+	}
+	http.NotFound(w, r)
 }

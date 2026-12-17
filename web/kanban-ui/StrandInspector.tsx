@@ -77,7 +77,8 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
     <CardSections prefix="strand" cardId={node.id} selected={section} workEnabled={false} disabled={false} onSelect={setSection} />
     <div role="tabpanel" id="strand-panel-canvas" aria-labelledby="strand-tab-canvas" hidden={section !== 'canvas'}>
       <Activity mode={section === 'canvas' ? 'visible' : 'hidden'}>
-        <StrandCanvas source={source} bead={node.id} title={card.title} text={card.description || ''}
+        <StrandCanvas source={source} bead={node.id} title={card.title} card={node.card}
+          text={[card.description, ...(node.card?.comments || []).map(c => c.body)].join('\n')}
           csrf={canvasCSRF} dirty={!!edits?.base || !!draft} />
       </Activity>
     </div>

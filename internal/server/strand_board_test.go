@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/base698/amythest/internal/canvas"
 	"github.com/base698/amythest/internal/kanban/board"
 	"github.com/base698/amythest/internal/strand"
 )
@@ -128,5 +129,71 @@ func TestStrandBoardLinks(t *testing.T) {
 	strandFixture(t, path, `{"id":"other","title":"Check","issue_type":"task"}`)
 	if x := node("Board"); len(x.Related) != 0 {
 		t.Fatal("link rebound by title")
+	}
+}
+
+func TestStrandBoardCanvasMoves(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KANBAN_ROOT", dir)
+	t.Setenv("AMYTHEST_STRAND_VIEWS", `{"Draft":"board:draft","Published":"board:published"}`)
+	store := board.NewStore(dir, time.Now)
+	for _, b := range []string{"draft", "published"} {
+		if _, err := store.CreateBoard(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	card, err := store.CreateCard("draft", board.CardInput{Title: "A drawing", Status: board.Ready})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := privateTestServer(t)
+	s.canvases, err = canvas.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	attached, err := s.canvases.Create("Attached", canvas.Placement{Board: "draft", Card: card.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []canvas.Placement{{Board: "draft"}, {Board: "unknown", Card: card.ID}, {Board: "draft", Card: "another"}} {
+		if _, err := s.canvases.Create("Unrelated", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := strandRequest(t, s)
+	q := "&canvases=am-" + card.ID
+	check := func(project, b string) {
+		t.Helper()
+		w := read("GET", "?project="+project+q)
+		var reply struct {
+			Project, Board, Card, Bead string
+			Items                      []strandCanvasItem
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Project != project || reply.Board != b ||
+			reply.Card != card.ID || reply.Bead != "am-"+card.ID || len(reply.Items) != 1 || reply.Items[0].ID != attached.ID ||
+			strings.Contains(w.Body.String(), "Unrelated") {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	check("Draft", "draft")
+	if _, err := store.MoveCardToBoard("draft", "published", card.ID, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	check("Published", "published")
+	if _, err := store.MoveCard("published", card.ID, board.Done, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("Published", "published")
+	for _, query := range []string{"?project=Draft" + q, "?project=Published" + q + q, "?project=Published&canvases=am-board-published", "?project=outside" + q} {
+		if got := read("GET", query); got.Code != 404 || strings.Contains(got.Body.String(), attached.Title) {
+			t.Fatal(got.Code)
+		}
+	}
+	if _, err := store.MoveArchivedCardToBoard("published", "draft", card.ID, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	check("Draft", "draft")
+	if m, err := s.canvases.Meta(attached.ID); err != nil || m != attached {
+		t.Fatal("mutated placement", err)
 	}
 }

@@ -129,3 +129,16 @@ export function serverScene(data, scope, size, showDone = false) {
     linked: linked.size === 1 ? [...linked][0] : "",
     title: parent?.title || data.project, previous: parent?.parent === root?.id ? "" : parent?.parent || "" };
 }
+
+// No supplied command, file path or editor URL crosses the pane boundary.
+export function liveDrawings(remote, bead, response) {
+  if (!remote || response?.base !== remote.base || response.project !== remote.project ||
+      response.bead !== bead || !Array.isArray(response.items)) throw new Error("Canvas source changed");
+  const seen = new Set();
+  return response.items.map(({id, title, rev}) => {
+    if (typeof id !== "string" || !/^[a-z2-7]{12}$/.test(id) || seen.has(id) ||
+        !Number.isSafeInteger(rev) || rev < 0 || typeof title !== "string") throw new Error("Invalid drawing");
+    seen.add(id);
+    return {id, title, rev, editor: remote.base.slice(0, -"/kanban".length) + "/canvas/" + id};
+  });
+}

@@ -580,6 +580,33 @@ function board(ui, c) {
       .child(text((ui.graph.spaceName || "") + "   /   " + totals).text_color(c.muted).text_size(12)));
 }
 
+function drawingRail(ui, c) {
+  const { node, loading, items, error } = ui.canvasPanel;
+  const body = v_flex().min_h(0).border_l_1().border_color(c.border).bg(c.surface)
+    .when(ui.width > 580, d => d.w(332).flex_none()).when(ui.width <= 580, d => d.flex_1())
+    .child(row().px(14).h(46).gap(9).border_b_1().border_color(c.border)
+      .when(!!node, d => d.child(button(c, "canvas-back", "← Beads", cx => ui.pickDrawing(cx))))
+      .child(text("Canvas").font_semibold().flex_1())
+      .child(button(c, "canvas-close", "", () => { ui.canvasPanel = null; }, false, "x")));
+  const list = v_flex().id("bead-canvases").flex_1().min_h(0).overflow_y_scrollbar().gap(9).p(14);
+  if (!node) return body.child(list.child(text("Select a bead to see its drawings.").text_color(c.muted))
+    .children(ui.serverView.nodes.filter(n => !n.child).map(n => row().id("canvas-for-" + n.id)
+      .cursor_pointer().h(44).px(10).rounded(6).bg(c.raised).hover(d => d.bg(c.hover))
+      .tooltip(n.title).on_click((_, cx) => ui.pickDrawing(cx, n))
+      .child(text(n.title).flex_1()).child(icon("chevron-right", c.muted, 14)))));
+  return body.child(list.child(text(node.title).font_semibold().tooltip(node.title))
+    .child(button(c, "canvas-bead", "View bead ↗", cx => ui.openServerURL(node.href, cx)))
+    .when(loading, d => d.child(text("Checking drawings…").text_color(c.muted)))
+    .when(!!error, d => d.child(div().child(error).text_color(c.orange)))
+    .when(items?.length === 0 && !error, d => d.child(div().child("No drawings attached to this bead.").text_color(c.muted)))
+    .children((items || []).map(item => v_flex().p(10).rounded(8).gap(8).border_1().border_color(c.border)
+      .child(text(item.title).font_medium().tooltip(item.title))
+      .child(text("Live r" + item.rev).text_color(c.muted).text_size(12))
+      .child(row().gap(8)
+        .child(button(c, "pane-" + item.id, "Open in Herdr", cx => ui.pickDrawing(cx, node, item), true))
+        .child(button(c, "editor-" + item.id, "Web editor ↗", cx => ui.pickDrawing(cx, node, item, true)))))));
+}
+
 // Server data has a dedicated surface with no session, drag/drop, sharing,
 // approval, or local mutation controls. Navigation never rebinds a workspace.
 function serverPanel(ui, c) {
@@ -615,12 +642,17 @@ function serverPanel(ui, c) {
     .when(!!scene.linked, d => d.child(button(c, "linked", "Open " + scene.linked, cx => ui.readServer(cx, scene.linked), false, "graph")))
     .when(!!scene.archived, d => d.child(button(c, "server-done", (ui.showDone ? "Hide " : "Show ") + scene.archived + " done",
       cx => { ui.showDone = !ui.showDone; ui.serverScope(ui.scope, cx); }, !!ui.showDone)))
+    .when(scene.nodes.some(n => !n.child), d => d.child(button(c, "canvases", "Canvas", cx => {
+      if (ui.canvasPanel) ui.canvasPanel = null;
+      else ui.pickDrawing(cx);
+    }, !!ui.canvasPanel)))
     .child(button(c, "server-web", "Open in Amythest ↗", cx => ui.openServerURL(scene.graphURL, cx))))
     .child(h_flex().flex_1().min_h(0).items_stretch()
-      .when(!ui.activityKind || ui.width > 580, d => d.child(scene.nodes.length ? canvas(ui, c) :
+      .when((!ui.activityKind && !ui.canvasPanel) || ui.width > 580, d => d.child(scene.nodes.length ? canvas(ui, c) :
         text(scene.archived ? "All cards are done." : "No beads in this Strand.").m(20).flex_1()))
       .when(!!ui.activityKind, d => d.child(activityRail(ui, c)))
-      .when(!ui.activityKind && !!files.length && ui.width > 850, d => d.child(v_flex().id("server-files").w(280).min_h(0).overflow_y_scrollbar().gap(10).p(14)
+      .when(!!ui.canvasPanel, d => d.child(drawingRail(ui, c)))
+      .when(!ui.canvasPanel && !ui.activityKind && !!files.length && ui.width > 850, d => d.child(v_flex().id("server-files").w(280).min_h(0).overflow_y_scrollbar().gap(10).p(14)
         .child(text("Outputs · " + files.length).font_semibold().text_size(15))
         .children(files.map((file, i) => row().id("file-" + i).h(38).gap(8).cursor_pointer().tooltip(file.target)
           .on_click((_, cx) => ui.openFile(file, cx)).child(icon(file.kind, c.blue, 17)).child(text(file.title).flex_1()).child(text("↗")))))))
@@ -640,6 +672,7 @@ export function render(ui, c) {
       if (ui.page === "server") {
         if (e.key !== "escape") return;
         if (ui.activityKind) ui.activityKind = null;
+        else if (ui.canvasPanel) ui.canvasPanel = null;
         else ui.serverBack(cx);
       } else if (e.keystroke === "cmd-f" && ui.page !== "home") ui.input.focus();
       else if (e.key === "escape") {

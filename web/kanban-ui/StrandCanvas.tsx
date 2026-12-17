@@ -3,12 +3,13 @@ import { Drawing } from './CardCanvas'
 import type { CanvasMeta } from './CardCanvasData.ts'
 import { NOTES_BASE } from './mount.ts'
 import {
-  CanvasDenied, canvasEvidence, canvasInput, canvasMentions, linkCandidate, readStrandCanvas, saveStrandCanvas,
+  CanvasDenied, canvasEvidence, canvasInput, canvasMentions, linkCandidate, readBoardDrawings, readStrandCanvas, saveStrandCanvas,
   type CanvasAction, type CanvasRef, type CanvasView,
 } from './StrandCanvasData.ts'
 import './StrandCanvas.css'
 
 type Props = {
+  card?: { board: string; id: string }
   source?: { project: string; projectId?: string; revision: number }
   bead: string; title: string; text: string; csrf?: string; dirty: boolean
 }
@@ -41,9 +42,11 @@ function Mentions({ ids }: { ids: string[] }) {
   </div>
 }
 
-export function StrandCanvas({ source, bead, title, text, csrf, dirty }: Props) {
+export function StrandCanvas({ source, card, bead, title, text, csrf, dirty }: Props) {
   if (!source) return <p role="status">Refresh the project or resolve the draft conflict to check canvases.</p>
   const ids = canvasMentions(text, location.href)
+  if (!source.projectId && card) return <BoardDrawings key={JSON.stringify([source.project, bead, card.board, card.id])}
+    project={source.project} bead={bead} board={card.board} card={card.id} epoch={source.revision} ids={ids} />
   if (!source.projectId) return <>
     <p>This export only shows editor links from the bead text. Attachments need a verified project.</p>
     <Mentions ids={ids} />
@@ -51,6 +54,44 @@ export function StrandCanvas({ source, bead, title, text, csrf, dirty }: Props) 
   const ref = { project: source.project, project_id: source.projectId, bead }
   return <VerifiedCanvas key={JSON.stringify(ref)} subject={ref} epoch={source.revision}
     title={title} ids={ids} csrf={csrf} dirty={dirty} />
+}
+
+function BoardDrawings({ project, bead, board, card, epoch, ids }: {
+  project: string; bead: string; board: string; card: string; epoch: number; ids: string[]
+}) {
+  const [items, setItems] = useState<CanvasMeta[]>()
+  const [refresh, setRefresh] = useState(0)
+  const [error, setError] = useState('')
+  useLayoutEffect(() => {
+    const controller = new AbortController()
+    setItems(undefined)
+    setError('')
+    readBoardDrawings(project, bead, board, card, controller.signal).then(rows => {
+      if (!controller.signal.aborted) setItems(rows)
+    }, () => {
+      if (!controller.signal.aborted) setError('Could not verify the card and its drawings. Refresh the board to check for moves.')
+    })
+    const reload = () => setRefresh(n => n + 1)
+    window.addEventListener('focus', reload)
+    return () => { controller.abort(); window.removeEventListener('focus', reload) }
+  }, [project, bead, board, card, epoch, refresh])
+  return <section className="card-canvas strand-canvas" aria-label="Canvases on this card">
+    <div className="canvas-tools">
+      <button className="quiet" type="button" onClick={() => setRefresh(n => n + 1)}>Refresh</button>
+    </div>
+    {error ? <p role="alert">{error}</p> : !items ? <p role="status">Loading canvases…</p> : <>
+      {!items.length && <p>No drawings filed on this card. Open the card to create or link one.</p>}
+      <div className="canvas-drawings">{items.map(item =>
+        <article className="strand-canvas-item" key={item.id}>
+          <Drawing item={item} key={item.rev + ':' + refresh} showRevision />
+          <div className="strand-canvas-actions">
+            <code>{item.id}</code>
+            <Copy value={'amy canvas pane ' + item.id} label="Copy Herdr command" />
+          </div>
+        </article>)}</div>
+      <Mentions ids={ids.filter(id => !items.some(item => item.id === id))} />
+    </>}
+  </section>
 }
 
 type VerifiedProps = Pick<Props, 'title' | 'csrf' | 'dirty'> & { subject: CanvasRef; epoch: number; ids: string[] }

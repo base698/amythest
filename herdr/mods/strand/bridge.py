@@ -25,6 +25,8 @@ def bridge(req):
         args = [binary, "strand"]
         if req.get("project"):
             args.extend(["-project", req["project"]])
+        if req.get("canvases"):
+            args.extend(["-bead", req["bead"], "-canvases"])
         result = subprocess.run(args, stdin=subprocess.DEVNULL, text=True,
                                 capture_output=True, timeout=16)
         if result.returncode:

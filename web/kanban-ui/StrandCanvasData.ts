@@ -65,18 +65,34 @@ export async function readStrandCanvas(ref: CanvasRef, signal: AbortSignal, requ
   if (!data || data.project !== ref.project || data.project_id !== ref.project_id || data.bead !== ref.bead ||
       typeof data.revision !== 'string' || !data.revision.trim() || typeof data.canEdit !== 'boolean' ||
       !Array.isArray(data.items) || !Array.isArray(data.pins)) throw new Error(invalid)
-  const seen = new Set<string>()
-  for (const row of data.items) {
-    if (!row || !validID(row.id) || seen.has(row.id) || !count(row.rev) || !count(row.inbox) || !count(row.applied) ||
-      typeof row.title !== 'string' || typeof row.updated !== 'string' || typeof row.drawing !== 'boolean' ||
-      typeof row.attached !== 'boolean') throw new Error(invalid)
-    seen.add(row.id)
-  }
+  validateDrawings(data.items)
   for (const pin of data.pins) {
     if (!pin || !validID(pin.id) || !count(pin.rev) || !pin.rev || !count(pin.size) || !pin.size ||
       typeof pin.selected !== 'boolean' || typeof pin.oid !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(pin.oid)) throw new Error(invalid)
   }
   return data
+}
+
+function validateDrawings(items: StrandDrawing[]) {
+  const seen = new Set<string>()
+  for (const row of items) {
+    if (!row || !validID(row.id) || seen.has(row.id) || !count(row.rev) || !count(row.inbox) || !count(row.applied) ||
+      typeof row.title !== 'string' || typeof row.updated !== 'string' || typeof row.drawing !== 'boolean' ||
+      typeof row.attached !== 'boolean') throw new Error(invalid)
+    seen.add(row.id)
+  }
+}
+
+// Board projections have no enrollment ID. Only the live card's exact
+// placement can return drawings. No catalog request or invented project.
+export async function readBoardDrawings(project: string, bead: string, board: string, card: string,
+  signal: AbortSignal, request = fetch): Promise<StrandDrawing[]> {
+  if (!project || !bead || !board || !card) throw new Error(invalid)
+  const data = await json(request, strandAPI + '?' + new URLSearchParams({ project, canvases: bead }), { signal })
+  if (data?.project !== project || data.bead !== bead || data.board !== board || data.card !== card ||
+    !Array.isArray(data.items)) throw new Error(invalid)
+  validateDrawings(data.items)
+  return data.items
 }
 
 // Only look up one explicitly entered ID. Never fetch the global catalog.

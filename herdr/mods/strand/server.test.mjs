@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { serverScene } from "./server.js";
+import { serverScene, liveDrawings } from "./server.js";
 
 const size = {width: 1200, height: 740};
 const data = {
@@ -82,4 +82,15 @@ test("completed cards stay in totals and independent cards have no invented edge
   const expanded = serverScene(project,"",size,true);
   assert.equal(expanded.nodes.length,3);
   assert.deepEqual(top.activity,expanded.activity);
+});
+
+test("native drawing links bind the active source, project and bead", () => {
+  const item = {id:"abcdefghijkl", title:"Sketch", rev:2, editor:"file:///unexpected", command:"ignored"};
+  const result = {project:data.project, base:data.base, bead:"a", items:[item]};
+  assert.deepEqual(liveDrawings(data, "a", result), [{id:item.id, title:item.title, rev:2,
+    editor:"https://example.invalid/notes/canvas/abcdefghijkl"}]);
+  for (const patch of [{bead:"b"}, {project:"other"}, {base:"https://elsewhere.invalid/kanban"},
+      {items:[item,item]}, {items:[{...item,id:"last"}]}, {items:[{...item,rev:-1}]}]) {
+    assert.throws(() => liveDrawings(data, "a", {...result, ...patch}));
+  }
 });

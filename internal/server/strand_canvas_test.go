@@ -23,7 +23,9 @@ import (
 	"github.com/base698/amythest/internal/strand/access"
 	"github.com/base698/amythest/internal/strand/artifact"
 	"github.com/base698/amythest/internal/strand/gates"
+	"github.com/base698/amythest/internal/strand/pairing"
 	"github.com/base698/amythest/internal/strand/review"
+	"github.com/base698/amythest/internal/strand/routing"
 	"github.com/base698/amythest/internal/strand/storage"
 	"github.com/base698/amythest/internal/strand/store"
 )
@@ -404,6 +406,25 @@ func TestStrandCanvasEnrolled(t *testing.T) {
 	}
 	strandCanvasCall(t, f, path+"&candidate="+free.ID, "", 200)
 	strandCanvasCall(t, f, path, action("link", free.ID, 0), 200)
+	// A real workspace switch and unpair must preserve the link and
+	// selected revision even after the live drawing moved on.
+	picker := pairing.Store{Dir: filepath.Join(t.TempDir(), "preferences")}
+	space := routing.Space{Machine: "local", ID: "demo"}
+	world := routing.World{Graphs: map[string]strand.Graph{initial.ProjectID: initial.Graph}, Spaces: map[routing.Space]bool{space: true}}
+	for _, step := range []struct{ op, bead string }{{"select", "wg-a"}, {"select", "wg-b"}, {"select", "wg-a"}, {"unpair", "wg-a"}} {
+		state, err := picker.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := picker.Update(world, pairing.Change{Revision: state.Revision, Op: step.op, Space: space,
+			Graph: strand.BeadRef{Project: initial.ProjectID, Bead: step.bead}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after := read(path)
+	if len(after.Items) != 3 || !slices.Equal(after.Pins, v.Pins) || !bytes.Equal(strandCanvasCall(t, f, path+download, "", 200), scene) {
+		t.Fatal("workspace navigation changed canvas evidence")
+	}
 	// A downloaded revision cannot substitute live or corrupted bytes.
 	object := filepath.Join(f.server.cfg.DataDir, "strand-objects", "sha256", strings.TrimPrefix(v.Pins[0].OID, "sha256:"))
 	if err := os.WriteFile(object, []byte("tampered"), 0600); err != nil {

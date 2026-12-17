@@ -65,6 +65,16 @@ func (s *Server) mountStrandViews(raw string) {
 		}
 		q := r.URL.Query()
 		switch {
+		case q.Has("canvases"):
+			// A board projection can read its own live drawings. The
+			// separate enrolled route owns attachments and evidence.
+			project, bead := q.Get("project"), q.Get("canvases")
+			board, ok := boards[project]
+			if !ok || s.canvases == nil || len(q) != 2 || len(q["project"]) != 1 || len(q["canvases"]) != 1 || bead == "" {
+				http.NotFound(w, r)
+				return
+			}
+			s.serveBoardCanvases(w, r, project, board, bead)
 		case q.Has("bindings"):
 			s.writeJSON(w, boards)
 		case q.Has("project"):

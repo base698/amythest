@@ -5,7 +5,7 @@ import { agents, appHome, checking, closeOverlay, exec, focused, hc, nextCommand
 import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands, liveSessions, sessionPanes, locateSession, member, openAction, PR, project,
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
 import { palette } from "./draw.js";
-import { serverScene, serverActivity } from "./server.js";
+import { serverScene, serverActivity, liveDrawings } from "./server.js";
 import { render } from "./panels.js";
 
 const empty = () => ({ sessions: [], artifacts: [], warnings: [] });
@@ -90,6 +90,11 @@ export default class Strand extends View {
         } else if (command.startsWith("child-") && this.page === "server") {
           const n = this.serverView?.nodes.find(n => n.id === command.slice(6));
           if (n?.child) this.choose(n, cx);
+        } else if (command === "canvases" && this.serverView) {
+          this.pickDrawing(cx);
+        } else if (command.startsWith("canvases-") && this.serverView) {
+          const n = this.serverView.nodes.find(n => n.id === command.slice(9));
+          if (n && !n.child) this.pickDrawing(cx, n);
         } else if (command === "parent" && this.page === "server") this.serverBack(cx);
         else if (command === "parent" && this.page === "board" && this.parents?.length) {
           this.back(cx);
@@ -157,7 +162,7 @@ export default class Strand extends View {
   }
 
   local(cx, id) {
-    this.remote = this.serverView = null;
+    this.canvasPanel = this.remote = this.serverView = null;
     this.error = "";
     this.pageTo("home", cx);
     this.load(cx, id);
@@ -168,6 +173,7 @@ export default class Strand extends View {
     const id = ++this.loadId;
     this.revision++;
     this.graph = this.remote = this.serverView = this.activity = null;
+    this.canvasPanel = null;
     this.summaries = new Map();
     this.reading = true;
     this.error = "";
@@ -211,7 +217,7 @@ export default class Strand extends View {
   }
 
   serverScope(scope, cx) {
-    this.activityKind = null;
+    this.canvasPanel = this.activityKind = null;
     this.scope = scope;
     this.serverView = serverScene(this.remote, scope, this.size, this.showDone);
     this.activity = this.serverView.activity;
@@ -226,6 +232,38 @@ export default class Strand extends View {
     if (this.serverView && this.scope) this.serverScope(this.serverView.previous, cx);
     else if (this.serverView) this.readServer(cx);
     else closeOverlay(props().overlay);
+  }
+
+  pickDrawing(cx, node, open, web = false) {
+    this.activityKind = null;
+    const panel = this.canvasPanel = {node, loading: !!node};
+    cx.notify();
+    if (!node) return;
+    const remote = this.remote;
+    cx.spawn(async cx => {
+      try {
+        const value = await this.call({ op:"viewer", project:remote.project, bead:node.id, canvases:true });
+        if (panel !== this.canvasPanel || remote !== this.remote) return;
+        panel.items = liveDrawings(remote, node.id, value);
+        // Recheck membership and revision on the explicit open gesture.
+        if (open) {
+          const item = panel.items.find(i => i.id === open.id && i.rev === open.rev);
+          if (!item) panel.error = "The drawing changed. Check the latest revision.";
+          else if (web) {
+            const r = await exec("/usr/bin/open", [item.editor]);
+            if (r.code) panel.error = "Could not open the web editor.";
+          } else {
+            run("pane.split", {direction:"right", mod:"amythest-canvas", props:{id:item.id}});
+            closeOverlay(props().overlay);
+            return;
+          }
+        }
+      } catch {
+        panel.error = "Cannot verify drawings. Check the live card or the project's Canvas access.";
+      }
+      panel.loading = false;
+      cx.notify();
+    });
   }
 
   openServerURL(url, cx) {
@@ -551,6 +589,7 @@ export default class Strand extends View {
 
   showActivity(kind, cx, graph = this.serverView || this.graph) {
     if (this.page === "server") {
+      this.canvasPanel = null;
       if (!this.serverView) return this.readServer(cx, graph.id, "", kind);
       this.activityKind = this.activityKind === kind ? null : kind;
       cx.notify();
@@ -615,6 +654,7 @@ export default class Strand extends View {
   }
 
   choose(n, cx) {
+    if (this.canvasPanel && !n.child) return this.pickDrawing(cx, n);
     if (this.page === "server") return n.child ? this.serverScope(n.id, cx) : this.openServerURL(n.href, cx);
     if (n.workgraph && !this.linking) return this.open(n.workgraph, cx);
     if (this.linking) {

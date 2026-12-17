@@ -7,7 +7,32 @@ command** copies `amy canvas pane ID` for a controller's terminal on the same
 installation. Both editors work on the live drawing. Returning to the window
 or choosing **Refresh** reads it again.
 
-## Attaching a drawing
+## Opening from Herdr
+
+In the **Amythest** viewer, open a project or branch, choose **Canvas**,
+then select a task in the graph or the side list. **Open in Herdr** opens
+the live drawing beside the current pane using the installed
+`amythest-canvas` mod. **Web editor** opens the same drawing in a browser.
+The viewer checks the association and live revision again before opening.
+The native Canvas mod and Strand need to use the same Amythest endpoint.
+
+```sh
+amy strand -project "$project" -bead "$bead" -canvases
+```
+
+For a live board, the API resolves the exact card under the configured
+board, including archived cards and recorded moves. The inspector lists
+these drawings on the bead. Create or link drawings from the card.
+Drawing IDs and live revisions are available to the CLI, without the
+rest of the Canvas catalog. A drawing filed only under a workspace or a
+board stays there until linked. A URL in text is an editor shortcut.
+
+For a Beads project the CLI gets the project ID from the enrolled edit
+service. The Canvas response has to match the project, bead and revision.
+Snapshot-only projects have no verified Canvas membership. Open a linked
+board card separately to check drawings on that card.
+
+## Attaching a drawing in an enrolled project
 
 * **New canvas** creates an unfiled drawing in the existing [Canvas](canvas.md)
   store and records the association with this bead.
@@ -104,10 +129,9 @@ keyed by the same verified project and full bead ID.
   access. Project grants protect the Strand association and evidence routes.
   They do not create per-project privacy for the underlying live drawing.
   A Strand-only attachment does not create a reverse Kanban placement.
-* The native action supplies the local command. No browser-to-Herdr launcher,
-  workspace picker integration, automatic migration job or live mod change
-  is included. Preserve the signed result and object directory during moves
-  and migration. A different publisher replacing the entire result must
+* The web inspector supplies a local command. The native panel launches
+  the pane directly. Preserve the signed result and object directory
+  during moves and migration. A different publisher replacing the entire result must
   retain the Canvas entries. Remote object replication and automatic
   publication to the separately configured artifact catalog remain unwired.
 * The inspector consumes the workspace's existing edit control for its
@@ -129,7 +153,7 @@ keyed by the same verified project and full bead ID.
 Run from the repository root with dependencies already installed.
 
 ```sh
-GOPROXY=off GOSUMDB=off go test -mod=readonly -run '^(TestStrandCanvas|TestCanvas|TestNativeCanvas)' ./internal/server
+GOPROXY=off GOSUMDB=off go test -mod=readonly -run '^(TestStrandCanvas|TestCanvas|TestNativeCanvas|TestStrandBoardCanvas)' ./internal/server
 GOPROXY=off GOSUMDB=off go test -mod=readonly -short ./internal/canvas ./internal/strand/{access,gates,migration,pairing,store}
 node --experimental-strip-types --test web/kanban-ui/{CardCanvasData,StrandCanvasData,StrandHistory,StrandArtifacts,strandEdits,strandViews}.test.ts
 node web/kanban-ui/StrandCanvas.dom.mjs /path/to/linkedom
@@ -147,6 +171,8 @@ removes the drawing and evidence links. To capture the Board, Graph,
 conflict and evidence states, set `STRAND_CANVAS_SCREENSHOTS` to a local
 output directory before running the browser check.
 
-A separate temporary in-memory transport exercised the actual
-CLI read, wait timeout, wait after send and text push commands. No live
-server, Herdr pane, controller or external delivery was tested.
+The board integration test moves a card between boards while active and
+archived. The enrolled test switches and unpairs workspaces, then checks
+the selected evidence against the original bytes. A separate private
+loopback server exercised the CLI commands for creation, listing, editing,
+reading, waiting, sending, pushing and a pane snapshot using disposable data.

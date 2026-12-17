@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  canvasEvidence, canvasInput, canvasMentions, linkCandidate, readStrandCanvas, saveStrandCanvas, type CanvasView,
+  canvasEvidence, canvasInput, canvasMentions, linkCandidate, readBoardDrawings, readStrandCanvas, saveStrandCanvas, type CanvasView,
 } from './StrandCanvasData.ts'
 
 const ref = { project: 'desk / α', project_id: 'verified', bead: 'wg-1' }
@@ -78,4 +78,17 @@ test('send both revisions once and never advance after a conflict', async () => 
     await assert.rejects(saveStrandCanvas(view, 'fixture', action, async () => Response.json({ ...result, ...bad })))
   }
   assert.equal(await saveStrandCanvas(view, 'fixture', action, async () => Response.json(result)), id)
+})
+
+test('board drawings require an exact placement and reject unrelated replies', async () => {
+  const response = { project: ref.project, bead: ref.bead, board: 'studio', card: 'k_item', items: [{ ...item, attached: false }] }
+  const load = (overrides: object) => readBoardDrawings(ref.project, ref.bead, 'studio', 'k_item', signal, async (path, init) => {
+    assert.equal(path, '/kanban/api/strand?' + new URLSearchParams({ project: ref.project, canvases: ref.bead }))
+    assert.equal(init?.mode, 'same-origin')
+    return Response.json({ ...response, ...overrides })
+  })
+  assert.deepEqual(await load({}), response.items)
+  for (const wrong of [{ board: 'elsewhere' }, { card: 'k_other' }, { bead: 'another' }, { items: [item, item] }]) {
+    await assert.rejects(load(wrong))
+  }
 })
