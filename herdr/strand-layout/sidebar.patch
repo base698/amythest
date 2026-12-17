@@ -1,0 +1,216 @@
+--- a/strand-agents/agents.js
++++ b/strand-agents/agents.js
+@@ -1,8 +1,25 @@
+ import { div, image, svg } from "gpui-kit";
+ import { h_flex } from "gpui-base";
+-import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
++import { teamModel } from "./teams.js";
++import { exec, appHome, agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
+
+ const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
+-const urgency = status => rank[status] ?? 0;
++const urgency = status => groupedBySpace() ? activeRank(status) : rank[status] ?? 0;
++const activeRank = state => ({blocked:4, working:3, done:2, idle:1})[state] ?? 0;
++
++// Keep a space contiguous and sort by its most urgent visible agent,
++// including helper activity folded into that agent. Ties retain space order.
++function orderSpaces(items, changed) {
++  const groups = new Map();
++  for (const item of items) {
++    const id = item.agent.space;
++    if (!groups.has(id)) groups.set(id, []);
++    groups.get(id).push(item);
++  }
++  for (const group of groups.values()) group.sort((a, b) =>
++    activeRank(b.state) - activeRank(a.state) || Number(b.controller) - Number(a.controller) ||
++    (changed[b.agent.address]?.at ?? 0) - (changed[a.agent.address]?.at ?? 0));
++  return [...groups.values()].sort((a,b) => activeRank(b[0].state) - activeRank(a[0].state) || Number(b[0].controller) - Number(a[0].controller)).flat();
++}
+ const sections = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
+ export const groupedBySpace = () => shared("agents.sort") === "grouped";
+@@ -81,6 +98,32 @@
+   constructor(cx, persist) {
+     this.persist = persist;
++    this.links = [];
++    this.parked = new Set();
++    try { this.parked = new Set(JSON.parse(localStorage.getItem("strand.settled") || "[]")); } catch {}
++    if (persist) {
++      const refresh = cx => cx.spawn(async cx => {
++        try {
++          const res = await exec("python3", ["-B", appHome() + "/mods/strand/bridge.py", '{"op":"agent-tree"}'], { timeout: 12000 });
++          const links = res.code ? [] : JSON.parse(res.stdout);
++          this.links = Array.isArray(links) ? links : [];
++          const model = teamModel(this.links, terminals(), agents(), spaces(), panes());
++          const live = new Set(this.links.filter(x => x.closed).map(x => x.key));
++          // An empty read during a library update must not re-park tabs the user opened.
++          if (this.links.length) this.parked = new Set([...this.parked].filter(k => live.has(k)));
++          for (const item of model.finished) {
++            if (this.parked.has(item.key)) continue;
++            run("tab.settle", {id:item.tab});
++            this.parked.add(item.key);
++          }
++          if (this.links.length) localStorage.setItem("strand.settled", JSON.stringify([...this.parked]));
++          cx.notify();
++        } catch {}
++        cx.timer.after(45000, refresh);
++      });
++      refresh(cx);
++    }
+     this.idleOpen = localStorage.getItem("idle.open") === "true";
+     this.folded = new Set();
++    this.showIdle = new Set();
+     this.pendingPins = new Map();
+     this.writingPins = new Set();
+@@ -237,4 +280,5 @@
+     return h_flex().id(`helper-${parent}-${k.address}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
+       .when(k.address === shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
++      .tooltip([k.workspace,k.name].filter(Boolean).join(" · "))
+       .on_click(() => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+@@ -249,5 +293,6 @@
+     const all = terminals();
+     if (this.persist) this.restorePins(all);
+-    const list = agents().map(agent => {
++    const settled = new Set(spaces().flatMap(s => s.tabs.filter(t => t.settled && !t.active).map(t => t.id)));
++    const list = agents().filter(a => !settled.has(a.tab) || a.status !== "idle" || a.pinned || a.focused).map(agent => {
+       const request = this.pendingPins.get(agent.address);
+       if (!request?.visible) return agent;
+@@ -259,16 +304,26 @@
+     });
+     const listed = new Map(list.map(a => [a.address, a.status]));
++    const teams = teamModel(this.links, all, list, spaces(), panes());
++    const lookup = new Map(list.map(a => [a.address, a]));
+     const families = new Map();
+     for (const k of all) {
+-      if (!k.parent || k.state !== "live") continue;
+-      if (!families.has(k.parent)) families.set(k.parent, []);
+-      families.get(k.parent).push(k);
+-    }
+-    const tree = (parent, lead = []) => {
+-      const members = families.get(parent) ?? [];
++      const parent = groupedBySpace() && teams.parents.get(k.address) || k.parent;
++      if (!parent || k.state !== "live" || lookup.get(k.address)?.pinned) continue;
++      if (!families.has(parent)) families.set(parent, []);
++      families.get(parent).push(k);
++    }
++    const tree = (parent, lead = [], seen = new Set()) => {
++      if (seen.has(parent)) return [];
++      seen.add(parent);
++      const members = (families.get(parent) ?? []).filter(k => !seen.has(k.address));
++      if (groupedBySpace()) members.sort((a,b) =>
++        urgency(listed.get(b.address) || b.status) - urgency(listed.get(a.address) || a.status)
++        || Number(teams.leads.has(b.address)) - Number(teams.leads.has(a.address)));
+       return members.flatMap((k, i) => {
+         const last = i === members.length - 1;
+         const status = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status);
+-        return [{ terminal: k, status, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"])];
++        const info = lookup.get(k.address);
++        const terminal = info ? {...k, name:info.tab_name && !/^\d+$/.test(info.tab_name) ? info.tab_name.replace(/^Strand [· ]* */, "") : info.title || k.name, workspace:info.space_name} : k;
++        return [{ terminal, status, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"], seen)];
+       });
+     };
+@@ -279,5 +334,5 @@
+     const now = Date.now();
+     this.track(list, now);
+-    const top = list.filter(a => rail || a.pinned || !nested.has(a.address)).map(a => ({ agent: a, state: status(a) }));
++    const top = list.filter(a => rail || a.pinned || !nested.has(a.address)).map(a => ({ agent: a, state: status(a), controller:teams.leads.has(a.address) }));
+     const byPriority = !groupedBySpace();
+     if (byPriority) top.sort((a, b) => urgency(b.state) - urgency(a.state)
+@@ -285,8 +340,9 @@
+       || b.agent.seq - a.agent.seq);
+     const pinned = top.filter(item => item.agent.pinned);
+-    const rest = top.filter(item => !item.agent.pinned);
++    let rest = top.filter(item => !item.agent.pinned);
++    if (!byPriority) rest = orderSpaces(rest, this.changed);
+
+     const ordered = [...pinned, ...rest];
+-    setAgentOrder(ordered.map(({ agent }) => agent.address));
++    setAgentOrder(ordered.flatMap(({agent:a}) => [a.address, ...(rail ? [] : helpers.get(a.address).filter(k => listed.has(k.terminal.address)).map(k => k.terminal.address))]));
+     // A fixed cell centered in the rail: the rail is wider where window buttons sit above it.
+     if (rail) return ordered.map(({ agent: a }, i) => h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).w(36).h(26).px(1).gap(3)
+@@ -309,5 +365,7 @@
+       const idle = state === "idle";
+       const open = idle ? this.idleOpen : !this.folded.has(id);
+-      const top = members.reduce((top, { agent }) => urgency(agent.status) > urgency(top) ? agent.status : top, null);
++      const top = members.reduce((top, item) => urgency(item.state) > urgency(top) ? item.state : top, null);
++      const working = members.filter(x => x.state === "working").length;
++      const blocked = members.filter(x => x.state === "blocked").length;
+       const header = h_flex().id(`agent-section-${id}`).mt(4).h(26).px(8).gap(7).flex_none().items_center().text_size(11.5)
+         .text_color(idle ? t.muted : t[state] ?? t.dim).child(div().font_medium().truncate().child(label))
+@@ -323,15 +381,35 @@
+         })
+         .child(div().flex_1())
+-        .when(!open && !byPriority && top && top !== "idle", el => el.child(mark(t, top, true)))
++        .when(!byPriority && blocked > 0, el => el.child(mark(t, "blocked", true)).child(div().child(String(blocked))))
++        .when(!byPriority && working > 0, el => el.child(mark(t, "working", true)).child(div().child(String(working))))
++        .when(!open && !byPriority && top === "done", el => el.child(mark(t, top, true)))
+         .when(!open || idle, el => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(13).text_color(t.dim)));
+       const choices = helperChoices();
+-      return [header, ...(open ? members.flatMap(({ agent: a }) => {
++      if (!open) return [header];
++      const backlog = byPriority || id === "pinned" ? [] :
++        members.filter(x => activeRank(x.state) <= 1 && !x.agent.focused);
++      const compact = backlog.length > 4, expanded = this.showIdle.has(id);
++      const visible = compact && !expanded ? members.filter(x => !backlog.includes(x)) : members;
++      const rows = visible.flatMap(({ agent: a }) => {
+         const kids = helpers.get(a.address);
+         const forced = kids.some(k => k.status === "blocked");
+         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
+-        const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
+-        return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced),
+-          ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
+-      }) : [])];
++        const folded = (choices[a.address] ?? (teams.leads.has(a.address) ? false : layoutOptions().helpers === "folded")) && !forced;
++        let workspace = a.space_name;
++        const children = folded ? [] : kids.flatMap(k => {
++          const child = this.subRow(t, a.address, k, shown, listed, byPriority);
++          const next = k.terminal.workspace;
++          if (!next || next === workspace || byPriority) return [child];
++          workspace = next;
++          return [div().pl(32).h(20).text_size(11).text_color(t.dim).child("↳ " + workspace), child];
++        });
++        return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced), ...children];
++      });
++      if (compact) rows.push(h_flex().id("idle-" + id).h(25).px(8).gap(6).items_center().flex_none()
++        .text_color(t.dim).text_size(11.5).cursor_pointer().rounded(6).hover(s => s.bg(t.hover))
++        .on_click((_, cx) => { if (expanded) this.showIdle.delete(id); else this.showIdle.add(id); cx.notify(); })
++        .child(svg("mods/workspace-chrome/chevron-" + (expanded ? "down" : "right") + ".svg").size(12))
++        .child(div().child((expanded ? "Hide " : "Show ") + backlog.length + " idle")));
++      return [header,...rows];
+     });
+   }
+--- a/strand-tabs/main.js
++++ b/strand-tabs/main.js
+@@ -221,5 +221,7 @@
+     if (this.menu) return this.renderMenu(t);
+     const space = spaces().find(p => p.active);
+-    const shown = space?.tabs ?? [];
++    const tabs = space?.tabs ?? [];
++    const parked = tabs.filter(tab => tab.settled && !tab.active).map(tab => tab.id);
++    const shown = tabs.filter(tab => !tab.settled || tab.active);
+     const active = shown.findIndex(tab => tab.active);
+     const selected = shown[active]?.id;
+@@ -285,5 +287,5 @@
+         .on_mouse_up("left", () => {
+           const from = this.pressed; this.pressed = null;
+-          if (from && from !== c.id && shown.some(tab => tab.id === from)) run("tab.move", { id: from, index: i + 1 });
++          if (from && from !== c.id && shown.some(tab => tab.id === from)) run("tab.move", { id: from, index: tabs.findIndex(tab => tab.id === c.id) + 1 });
+           else run("tab.select", { id: c.id });
+         })
+@@ -325,8 +327,8 @@
+       .child(h_flex().id(`more-${side}`).h(22).px(7).items_center().rounded(11).text_size(11.5).font_medium()
+         .bg(t.raised).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+-        .accessibility_label(`${hidden.length} more tabs`).tooltip(`${hidden.length} more`)
++        .accessibility_label(side === "parked" ? `${hidden.length} finished tabs` : `${hidden.length} more tabs`).tooltip(side === "parked" ? "Reopen a finished session" : `${hidden.length} more`)
+         .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "strand-tabs", kind: "popup", width: 220,
+           height: Math.min(310, hidden.length * 31 + 10), props: { hidden } }))
+-        .child(side === "left" ? `‹ ${hidden.length}` : `${hidden.length} ›`));
++        .child(side === "parked" ? `Finished · ${hidden.length}` : side === "left" ? `‹ ${hidden.length}` : `${hidden.length} ›`));
+     const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
+     const fade = side => div().absolute().top(0).h_full().w(36).when(side === "left", el => el.left(0)).when(side === "right", el => el.right(0))
+@@ -366,4 +368,5 @@
+         .when(hiddenRight.length > 0, el => el.child(fade("right"))))
+       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
++      .when(parked.length > 0, el => el.child(more("parked", parked)))
+       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
+         .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))

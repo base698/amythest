@@ -2,6 +2,7 @@ import { Activity, Fragment, isValidElement, useState, type ReactNode } from 're
 import { CardIcon, CardProgress } from './CardSignals'
 import { CardSections, type CardSection } from './CardSections'
 import { StrandCanvas } from './StrandCanvas'
+import { StrandDecisions } from './StrandDecisions'
 import { StrandEdits, type StrandEditsProps } from './StrandEdits.tsx'
 import { Markdown } from './MarkdownView'
 import { StrandHistoryInspector } from './StrandHistoryInspector'
@@ -86,6 +87,10 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
       </Activity>
     </div>
     <div role="tabpanel" id="strand-panel-details" aria-labelledby="strand-tab-details" hidden={section !== 'details'}>
+      {source?.projectId && <StrandDecisions key={JSON.stringify([source.project, source.projectId, node.id])}
+        project={source.project} projectId={source.projectId} bead={node.id} refresh={source.revision}
+        revision={edits?.current?.project_id === source.projectId ? edits.current.revision : undefined}
+        csrf={edits?.csrf} drafted={!!draft || !!edits?.base} nodes={nodes} onSelect={onSelect} />}
       <ArtifactJump catalog={artifacts} />
       <div className="card-story"><CardProgress card={card} /></div>
       {node.card?.doneAt && <p>Archived <time dateTime={node.card.doneAt}>{new Date(node.card.doneAt).toLocaleDateString()}</time></p>}

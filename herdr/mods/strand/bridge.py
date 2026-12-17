@@ -1,4 +1,5 @@
 """Small JSON interface for the native panel. No file contents in the library."""
+import fcntl
 import json
 import re
 import sys
@@ -30,12 +31,48 @@ def session_matches(graphs, roots, refs):
         for m in graph["members"]:
             if (parent.get("epic"), m.get("bead")) in wanted:
                 result.append({"graph": graph["id"], "bead": m["bead"], "provider": m["provider"],
-                               "title": m["title"], "group": graph["name"]})
+                               "title": m["title"], "group": graph["name"], "space": graph["space"],
+                               "id": m["id"], "terminalKey": m.get("terminalKey"), "cwd": m.get("cwd"),
+                               "helper": bool(m.get("helper")), "queued": bool(m.get("queued"))})
+    return result
+
+
+def agent_tree(graphs):
+    """List only terminal incarnations. A parent may itself be a member."""
+    by_id = {g["id"]: g for g in graphs}
+
+    def key(member):
+        return (member or {}).get("terminalKey")
+
+    result = []
+    for graph in graphs:
+        parent = by_id.get(graph.get("parentId")) or {}
+        lead = key(graph.get("controller"))
+        outer = key(parent.get("controller"))
+        if lead and outer and lead != outer:
+            result.append({"key": lead, "parent": outer, "closed": False})
+        for member in graph["members"]:
+            child = key(member)
+            if not child or child == lead:
+                continue
+            result.append({"key": child, "parent": lead or outer,
+                           "closed": member.get("beadStatus") == "closed" and not member.get("queued")})
     return result
 
 
 def bridge(req):
     op = req["op"]
+    if op == "agent-tree":
+        # A sidebar refresh must never initialize a library, run queued work
+        # or attempt recovery. Read the same local snapshot under its lock.
+        if not (store.REPO / ".beads/metadata.json").is_file():
+            return []
+        with store.OLD.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            if store.JOURNAL.exists():
+                return []
+            issues = {i["id"]: i for i in store.bd("list", "--all", "--limit", "0")}
+            return agent_tree(store.read_graphs(issues))
     if op == "viewer":
         amy = Path.home() / "bin/amy"
         binary = str(amy) if amy.is_file() else shutil.which("amy")

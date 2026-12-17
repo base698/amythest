@@ -9,6 +9,10 @@ access.** The CLI workflow below works with a scoped agent in local tests.
 The credential issuer and guard still need the changes described below
 before a real client can connect.
 
+If the client disconnects during a push, the server gives the write up to
+four minutes to finish. This allows the store to complete its journaled
+edit. Compare the local and server revisions again before retrying.
+
 ## Connect a checkout
 
 Start with a trusted copy of the same project. The project ID and full

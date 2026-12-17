@@ -260,7 +260,10 @@ function canvas(ui, c) {
   const el = div().id("surface").relative().flex_1().min_h(0).min_w(0).overflow_hidden().bg(c.paper).cursor_grab()
     .on_size_change((s, cx) => {
       ui.size = { width: s.width / ui.scale, height: s.height / ui.scale };
-      ui.fit(false);
+      if (ui.pendingView) {
+        ui.view = ui.pendingView;
+        ui.pendingView = null;
+      } else ui.fit(false);
       cx.notify();
     })
     .on_mouse_down("left", (e, cx) => { ui.drag = { ...e.position, view: ui.view }; ui.handle.focus(); cx.notify(); })
@@ -614,7 +617,7 @@ function drawingRail(ui, c) {
 
 
 function beadRail(ui, c) {
-  const {node, matches, files, loading, error} = ui.beadPanel;
+  const {node, matches, files, loading, error, opening, reader} = ui.beadPanel;
   return v_flex().min_h(0).border_l_1().border_color(c.border).bg(c.surface)
     .when(ui.width > 580, d => d.w(340).flex_none()).when(ui.width <= 580, d => d.flex_1())
     .child(row().px(14).h(46).gap(8).border_b_1().border_color(c.border)
@@ -627,8 +630,15 @@ function beadRail(ui, c) {
       .children(matches.map((m, i) => v_flex().p(10).rounded(8).gap(8).bg(c.raised)
         .child(text(m.group).text_size(12).text_color(c.muted).tooltip(m.group))
         .child(div().child(m.title).font_medium())
-        .child(button(c, "session-" + i, m.provider === "Test" ? "View test steps" : "View " + m.provider + " session",
-          cx => ui.local(cx, m.graph, m), true))))
+        .child(row().gap(6)
+          .child(button(c, "session-" + i, opening === m.bead ? "Opening…" :
+            m.provider === "Test" ? "View test steps" : m.queued ? "View queue" :
+            ui.chatTarget(m).address ? "Jump to chat" : m.helper ? "Read replies" : "Resume chat",
+            cx => ui.openChat(m, cx), true, "terminal"))
+          .when(m.provider !== "Test" && !m.queued, d => d.child(button(c, "details-" + i, "Details",
+            cx => ui.local(cx, m.graph, m)))))))
+      .when(!!error && !!matches.length, d => d.child(div().child(error).text_color(c.orange)))
+      .when(!!reader, d => d.child(div().child(reader).text_size(12)))
       .child(row().gap(8)
         .child(button(c, "web-bead", "Open in Amythest ↗", cx => ui.openServerURL(node.href, cx)))
         .child(button(c, "bead-canvas", "Canvas", cx => ui.pickDrawing(cx, node))))

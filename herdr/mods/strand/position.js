@@ -1,0 +1,40 @@
+// Only store navigation identifiers. A fresh authenticated list must supply
+// the account-scoped project key before we can use a saved server position.
+const keyOf = space => "strand:position:" + space;
+const validKey = key => typeof key === "string" && /^[0-9a-f]{32}$/.test(key);
+const field = s => typeof s === "string" && s.length <= 1024 ? s : "";
+export function viewport(view) {
+  if (!view || ![view.x,view.y,view.z].every(Number.isFinite) ||
+      view.z < 0.04 || view.z > 2) return null;
+  return { x:view.x, y:view.y, z:view.z };
+}
+
+export function readPosition(storage, space) {
+  if (!space) return null;
+  try {
+    const entry = JSON.parse(storage.getItem(keyOf(space)));
+    if (!entry || (!validKey(entry.key) && !field(entry.local))) return null;
+    return { key:entry.key, local:field(entry.local), scope:field(entry.scope), bead:field(entry.bead),
+      activity:field(entry.activity), showDone:entry.showDone === true, view:viewport(entry.view) };
+  } catch { return null; }
+}
+
+export function writePosition(storage, space, entry) {
+  if (!space) return;
+  try {
+    const key = keyOf(space), old = storage.getItem(key);
+    if (entry === null) {
+      if (old) storage.removeItem(key);
+      return;
+    }
+    if (!validKey(entry.key) && !field(entry.local)) return;
+    const json = JSON.stringify({key:entry.key, local:field(entry.local), scope:field(entry.scope),
+      bead:field(entry.bead), activity:field(entry.activity), showDone:!!entry.showDone, view:viewport(entry.view)});
+    if (old !== json) storage.setItem(key, json);
+  } catch { /* Navigation works without persistent storage. */ }
+}
+
+export function restoredProject(list, entry) {
+  if (!validKey(entry?.key)) return null;
+  return list.projects?.find(p => list.keys?.[p] === entry.key) || null;
+}

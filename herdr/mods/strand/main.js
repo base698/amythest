@@ -7,6 +7,7 @@ import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands
 import { palette } from "./draw.js";
 import { serverScene, serverActivity, beadFiles, liveDrawings, countCache, sameSource, limiter } from "./server.js";
 import { render } from "./panels.js";
+import { readPosition, writePosition, restoredProject } from "./position.js";
 
 const empty = () => ({ sessions: [], artifacts: [], warnings: [] });
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
@@ -72,7 +73,12 @@ export default class Strand extends View {
     if (checking()) return;
     this.countCache = countCache(localStorage);
     this.countSlot = limiter(4);
-    this.readServer(cx);
+    const here = focused();
+    this.originSpace = here?.space || spaces().find(s => s.active)?.id;
+    const jumpKey = here?.pane && "jump:" + here.pane;
+    const jumped = readPosition(localStorage, jumpKey);
+    if (jumped) writePosition(localStorage, jumpKey, null);
+    this.readServer(cx, "", "", null, jumped || readPosition(localStorage, this.originSpace));
     const watch = cx => {
       if (!this.saving && !this.loading && !this.reading && !this.plan && !this.organize && !this.linking &&
           this.page !== "edit" && (this.page === "board" || this.page === "home")) {
@@ -97,7 +103,7 @@ export default class Strand extends View {
           if (n && !n.child) this.inspectServer(n, cx);
         } else if (command.startsWith("session-") && this.beadPanel) {
           const match = this.beadPanel.matches.find(m => m.bead === command.slice(8));
-          if (match) this.local(cx, match.graph, match);
+          if (match) this.openChat(match, cx);
         } else if (command === "canvases" && this.serverView) {
           this.pickDrawing(cx);
         } else if (command.startsWith("canvases-") && this.serverView) {
@@ -178,7 +184,8 @@ export default class Strand extends View {
     this.load(cx, id, target);
   }
 
-  readServer(cx, project = "", scope = "", kind = null) {
+  readServer(cx, project = "", scope = "", kind = null, resume = null) {
+    this.pendingView = null;
     this.returnToServer = this.beadPanel = null;
     if (project !== this.remote?.project) this.showDone = false;
     const id = ++this.loadId;
@@ -194,11 +201,29 @@ export default class Strand extends View {
         const data = await this.call({ op: "viewer", project });
         if (id !== this.loadId) return;
         this.serverEnabled = data.viewer === "amythest";
-        if (data.viewer === "local") return this.local(cx);
+        if (data.viewer === "local") {
+          this.localPosition = resume?.local && !resume.key ? resume : null;
+          return this.local(cx, this.localPosition?.local);
+        }
         if (!this.serverEnabled || (data.project || "") !== project) throw new Error();
+        if (!project) {
+          const last = restoredProject(data, resume);
+          if (last) return this.readServer(cx, last, resume.scope, resume.activity, resume);
+        } else if (resume && data.keys?.[project] !== resume.key) {
+          return this.readServer(cx);
+        }
         this.remote = data;
         if (project) {
+          if (resume) {
+            this.showDone = resume.showDone;
+            if (scope && !data.nodes.some(n => n.id === scope)) { scope = ""; resume = null; }
+          }
           this.serverScope(scope, cx);
+          if (resume) {
+            const n = this.serverView.nodes.find(n => n.id === resume.bead && !n.child);
+            if (n) this.inspectServer(n, cx);
+            if (resume.view && (!resume.bead || n)) this.view = this.pendingView = resume.view;
+          }
           if (this.activity.buckets[kind]?.length) this.activityKind = kind;
           this.countCache.save(data.keys?.[project], serverActivity(data));
         } else {
@@ -254,6 +279,7 @@ export default class Strand extends View {
   }
 
   serverScope(scope, cx) {
+    this.pendingView = null;
     this.beadPanel = this.canvasPanel = this.activityKind = null;
     this.scope = scope;
     this.serverView = serverScene(this.remote, scope, this.size, this.showDone);
@@ -269,6 +295,76 @@ export default class Strand extends View {
     if (this.serverView && this.scope) this.serverScope(this.serverView.previous, cx);
     else if (this.serverView) this.readServer(cx);
     else closeOverlay(props().overlay);
+  }
+
+  remember(space = this.originSpace) {
+    if (!space) return;
+    if (this.page === "server" && this.serverView) {
+      const key = this.remote.keys?.[this.remote.project];
+      writePosition(localStorage, space, { key, scope:this.scope, bead:this.beadPanel?.node.id,
+        activity:this.activityKind, showDone:this.showDone, view:this.view });
+    } else if (this.page === "server" && this.remote?.projects) {
+      writePosition(localStorage, space, null);
+    } else if (!this.serverEnabled && !this.reading && !this.loading && !this.localPosition) {
+      if (this.page === "home") writePosition(localStorage, space, null);
+      if (this.page === "board" && this.graph) writePosition(localStorage, space, {
+        local:this.graph.id, bead:this.model?.sessions.get(this.owner)?.bead, activity:this.activityKind, view:this.view });
+    }
+  }
+
+  // Only a local match supplies terminal identities and launch arguments.
+  // Recheck live panes before resuming so a second click cannot mirror a chat.
+  chatTarget(m) {
+    const all = spaces(), home = all.find(s => s.id === m.space);
+    if (!home) return { ...m, jumpProblem:"The original workspace is offline." };
+    return locateSession(m, home.id, sessionPanes(home, all, panes(), terminals(), agents()));
+  }
+
+  openChat(m, cx) {
+    const panel = this.beadPanel;
+    if (!panel || panel.opening || !panel.matches.includes(m)) return;
+    if (isTest(m) || m.queued) return this.local(cx, m.graph, m);
+    panel.opening = m.bead;
+    panel.error = "";
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        let n = this.chatTarget(m);
+        if (n.jumpProblem) throw new Error(n.jumpProblem);
+        if (!n.address) {
+          if (n.helper) {
+            const result = await this.readIndex({ root:n.cwd, read:n.id });
+            panel.reader = result.text;
+            return;
+          }
+          if (!n.cwd || !openAction(n, n.space)) throw new Error("No saved chat is linked. Open details for the session artifacts.");
+          const saved = await this.readIndex({root:n.cwd, lookup:n.id});
+          if (panel !== this.beadPanel) return;
+          n = this.chatTarget(m);
+          if (n.jumpProblem) throw new Error(n.jumpProblem);
+          if (!n.address && !saved.found) throw new Error("Chat history is unavailable on this machine. Open details for the session artifacts.");
+        }
+        const action = openAction(n, n.space);
+        if (!action) throw new Error("This session cannot be opened.");
+        if (panel !== this.beadPanel) return;
+        this.followChat(action);
+      } catch (e) {
+        panel.error = e.message || "Cannot open this session.";
+      } finally {
+        panel.opening = null;
+        if (panel === this.beadPanel) cx.notify();
+      }
+    });
+  }
+
+  followChat(action) {
+    this.remember();
+    // A cross-workspace jump follows only the exact destination pane.
+    // A different workspace's last view stays intact until that return.
+    const pane = action[1].pane;
+    if (pane) this.remember("jump:" + pane);
+    run(...action);
+    closeOverlay(props().overlay);
   }
 
   inspectServer(node, cx) {
@@ -370,7 +466,11 @@ export default class Strand extends View {
         this.error = "";
         if (openId) {
           const graph = graphs.find(g => g.id === openId);
-          if (graph && (!target || graph.members.some(m => m.bead === target.bead))) this.open(graph, cx, target);
+          if (graph && (!target || graph.members.some(m => m.bead === target.bead))) {
+            const saved = this.localPosition;
+            if (saved?.bead && graph.members.some(m => m.bead === saved.bead)) target = {bead:saved.bead};
+            this.open(graph, cx, target);
+          }
           else if (target) this.error = "That local session has moved. Refresh the Strand.";
         }
       } catch (e) {
@@ -542,9 +642,15 @@ export default class Strand extends View {
         this.rebuild();
         if (board && !activityKind && bead && !this.input.value()) {
           this.focusResult({ bead }, cx);
-        } else if (board && showTest && !activityKind && testBoard(this.graph.members) && !this.input.value() && this.kind === "all") {
+        } else if (board && !this.localPosition && showTest && !activityKind && testBoard(this.graph.members) && !this.input.value() && this.kind === "all") {
           const first = this.model.sessions.get(selected) || this.filtered.nodes.find(n => n.beadStatus === "open" && !n.waiting);
           if (first) this.inspect(first, cx);
+        }
+        if (board && this.localPosition?.local === this.graph.id) {
+          const saved = this.localPosition;
+          if (saved.view) this.view = saved.view;
+          if (this.activity?.buckets[saved.activity]?.length) this.activityKind = saved.activity;
+          this.localPosition = null;
         }
         if (this.page === "edit") {
           this.chosen = new Set([...this.chosen].map(this.catalog.resolve));
@@ -740,11 +846,7 @@ export default class Strand extends View {
     n = locateSession(n, home.id, sessionPanes(home, all, panes(), terminals(), agents()));
     if (n.jumpProblem) { this.note = n.jumpProblem; cx.notify(); return; }
     const action = openAction(n, this.graph.space);
-    if (action) {
-      run(...action);
-      closeOverlay(props().overlay);
-      return;
-    }
+    if (action) return this.followChat(action);
     if (n.unavailable) { this.note = "Session unavailable. Refresh or edit the Strand."; cx.notify(); return; }
     this.inspect(n, cx);
     this.reader = "Loading saved replies…";
@@ -1033,6 +1135,7 @@ export default class Strand extends View {
     this.spaces = spaces();
     this.scale = Number(settings().zoom) || 1;
     if (this.graph) this.rebuild();
+    this.remember();
     return render(this, palette(theme(), settings().dark !== false));
   }
 }

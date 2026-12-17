@@ -219,6 +219,11 @@ def index(request):
     claude = Path(os.getenv("CLAUDE_CONFIG_DIR", home / ".claude"))
     sessions = list(codex_sessions(codex, matches, warnings))
     sessions.extend(claude_sessions(claude / "projects", sorted(roots), matches))
+    if request.get("lookup"):
+        # Exact provider record, before truncating the history or scanning
+        # messages for artifacts. A stale terminal alone is never resumable.
+        node = next((n for n in sessions if n["id"] == request["lookup"]), None)
+        return {"found": bool(node and not node.get("helper") and Path(node["cwd"]).resolve() == root)}
     sessions.sort(key=lambda s: -s["time"])
     if request.get("read"):
         node = next((n for n in sessions if n["id"] == request["read"]), None)

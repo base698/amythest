@@ -209,3 +209,30 @@ test("selecting a server bead keeps the pane open and ignores late local matches
   ui.serverBack(cx);
   assert.equal(ui.beadPanel, null);
 });
+
+test("the chat action rechecks for an existing pane after the history lookup", async () => {
+  const {ui,cx} = await loaded();
+  const member = {space:"space", id:"claude:00000000-0000-4000-8000-000000000000",
+    provider:"Claude", bead:"b", cwd:"/project", title:"sample"};
+  const panel = ui.beadPanel = { matches:[member] };
+  let done, actions=[];
+  ui.readIndex = () => new Promise(resolve => { done=resolve; });
+  ui.chatTarget = m => m;
+  ui.followChat = action => actions.push(action);
+  ui.openChat(member,cx);
+  ui.openChat(member,cx);
+  ui.chatTarget = m => ({...m, address:"old", pane:"existing"});
+  done({found:true});
+  await settle();
+  assert.deepEqual(actions,[["pane.focus",{pane:"existing"}]]);
+  ui.chatTarget = m => m;
+  ui.openChat(member,cx);
+  done({found:false});
+  await settle();
+  assert.match(panel.error,/history is unavailable/);
+  ui.openChat(member,cx);
+  ui.beadPanel=null;
+  done({found:true});
+  await settle();
+  assert.equal(actions.length,1);
+});

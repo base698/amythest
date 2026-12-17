@@ -45,14 +45,43 @@ marked in progress. **Outstanding** includes work waiting on prerequisites.
 Completed cards count toward **Done** even when hidden from the graph.
 The picker shows cached counts while it refreshes up to four projects at a time.
 The cache stores counts under a key for the endpoint, signed-in account and project.
-Select a task to see its artifacts and local matches in Herdr. **View session**
-opens the native inspector where you can jump to or resume a session. **Open
-in Amythest** opens the browser. Select a group to enter it. If a report is
+Select a task to see its artifacts and local matches in Herdr. **Jump to chat**
+focuses the original pane, including a pane in another workspace. **Resume
+chat** reopens a saved conversation when Herdr can verify its history and
+there is no live pane. **Details** opens the local inspector. **Open in
+Amythest** opens the browser. Select a group to enter it. If a report is
 pinned, **Open goal** opens the [group goal](strand-preview.md#group-goals).
-Refresh to read an updated snapshot.
+
+Press **⌘⇧G** from the chat to return to the same group, selected bead and
+graph position. Herdr remembers the last view per workspace. Server views
+are scoped to the configured endpoint, account and project. Reopening the
+viewer does not start an agent. Refresh to read an updated snapshot.
 Choose **Local Beads** for live sessions, or set `strand.viewer` to
 `local` to make that the default. Switching views does not copy a project,
 change a session binding or configure replication.
+
+### Optional Agents hierarchy and Finished tabs
+
+With the Strand mod linked and Herdr running, run these commands from the
+checkout. The first checks compatibility with your installed Herdr files.
+The second builds a separate `strand-active` layout from copies of the
+standard sidebar and tab bar. Tested with Herdr 0.1.21.
+
+```sh
+python3 herdr/strand-layout/install.py
+python3 herdr/strand-layout/install.py --install
+```
+
+Choose **Grouped by space** in the Agents sort menu. Groups with work
+needing attention or running agents come first. Expand a controller to
+see its helpers, including the workspace of each helper running elsewhere.
+
+When a helper's bead closes and its agent is idle, the layout can move
+its single-pane tab into **Finished**. Active, pinned and controller tabs
+stay in place. Select a tab in **Finished** or use **Jump to chat** on the
+bead to bring back the same terminal. Parking a tab keeps its process and
+history intact. To return to the original layout, run
+`herdr-app do layout.switch --name main`.
 
 ### Pair a server project with a local session library
 

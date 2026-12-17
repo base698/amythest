@@ -16,6 +16,13 @@ import (
 )
 
 func runWorkspace(args []string) {
+	if len(args) > 0 && args[0] == "strand" {
+		if err := runWorkspaceStrand(args[1:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	fs := flag.NewFlagSet("workspace", flag.ExitOnError)
 	name := fs.String("workspace", "", "workspace name (defaults to the current Herdr space)")
 	images := fs.String("images", "auto", "how to draw images: auto, kitty, blocks or off")

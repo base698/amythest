@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"mime"
@@ -16,6 +17,10 @@ import (
 	"github.com/base698/amythest/internal/strand/remote"
 	"github.com/base698/amythest/internal/strand/store"
 )
+
+// Stay below the HTTP server's five-minute write timeout, so a slow push can
+// still send its reply.
+const strandSyncWriteLimit = 4 * time.Minute
 
 func (s *Server) mountStrandSync(views map[string]string) {
 	raw := os.Getenv("AMYTHEST_STRAND_EDITS")
@@ -82,6 +87,15 @@ func (s *Server) strandSyncHandler(projects map[string]strandEditProject) http.H
 		// Preserve the original proof. The protocol handler re-verifies it,
 		// joins signed Reviews and Read, and uses ForRequest(...).Update
 		// with the original revision under the enrolled writer's lock.
+		if r.Method == http.MethodPatch {
+			// The store journals an edit before it runs bd. Stopping there
+			// because the client left would strand the journal, and every
+			// read of this project would fail until an operator recovered
+			// it. Finish the write. The client compares on its next read.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), strandSyncWriteLimit)
+			defer cancel()
+			r = r.WithContext(ctx)
+		}
 		service := remote.Server{ProjectID: p.id, Store: base, Authority: p.authority, SessionCookie: kanbanSessionCookie}
 		service.Handler().ServeHTTP(w, r)
 	})

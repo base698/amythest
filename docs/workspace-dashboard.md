@@ -20,6 +20,8 @@ bindings, keeping its other commands. Personal paths and keys stay outside Git.
 
 From a terminal, use `amy workspace -workspace Garden` (or `amy board`).
 Omitting `-workspace` uses the current Herdr context when available.
+`amy workspace strand` prints the Strand, bead and preferences selected in the
+private [workspace picker](strand-picker.md#reading-it-in-a-terminal) and exits.
 
 | Key | View/action |
 | --- | --- |

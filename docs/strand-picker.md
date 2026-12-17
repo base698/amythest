@@ -5,6 +5,8 @@ is available only to a private browser session with an authorized workspace
 catalog and verified Strand projects. By default the control is absent.
 The web integration saves personal preferences and text drafts, and previews
 routes. It cannot launch, resume, cancel, move or focus terminals.
+`amy workspace strand` [reads the same selection](#reading-it-in-a-terminal)
+in a terminal.
 
 ## Using the picker
 
@@ -45,6 +47,32 @@ routes. It cannot launch, resume, cancel, move or focus terminals.
    switching to another graph. The open board stays where it is. Re-pairing
    restores the last bead and draft. Sessions, panes, history and issues are
    untouched.
+
+## Reading it in a terminal
+
+```sh
+amy workspace strand                              # last selected workspace
+amy workspace strand -machine desk -space studio  # an exact workspace
+amy workspace strand -all                         # also list All graphs
+amy workspace strand -json                        # the API's wire types
+```
+
+This prints the workspace, graph, exact bead, whether a draft is saved, the
+Recent and Pinned groups, both routing preferences and a link that opens the
+bead under its graph. It only reads. It never selects a graph, previews a
+route, launches or focuses a session. Make every change in the web picker.
+
+Set `strand.viewer: amythest` in the private `cli.yaml`. The default `local`
+viewer makes no request. Use the same login as the browser in
+`KANBAN_USERNAME`, because each login has its own picker. The command signs in
+like the rest of `amy` and needs no new grant. A denied workspace, revoked
+project or response that fails the web client's checks prints an error, never
+a cached or guessed selection.
+
+Machine and workspace IDs must be exact and given together. The command
+doesn't infer them from the Herdr pane or a workspace name, as the same ID can
+exist on another machine. Plain output shows only the length of a private
+draft. `-json` includes its text, so keep that output out of shared logs.
 
 ## Private configuration
 
@@ -153,10 +181,13 @@ the Go package also supports an empty world.
   Require the provider-qualified session ID or original terminal ID and
   creation time. Ambiguity, reuse, disconnection or a remote target means
   **Check session**. Never match by title or fall through to resume.
-- **amy workspace** can pass the verified workspace and picker client via
+- **amy workspace** has the read-only command above. The full-screen
+  dashboard doesn't show the selection yet. It can pass
+  `apiclient.ReadWorkspaceStrand` and a verified workspace via
   `cmd/amy/workspace.go:runWorkspace` and `tui.WorkspaceOptions` into
   `internal/tui/workspace.go` for Init, Update and View. Preserve the panel
-  models and use the guarded jump instead of a label search.
+  models and use the guarded jump instead of a label search. Route preview
+  and the one-off override remain in the web picker.
 - **Work and card** can share the owner service in `WorkProject.tsx:WorkProjects`
   and `App.tsx:CardEditor` or its `Work.tsx:WorkPanel`. Require an independently
   verified workspace and card mapping. Selecting a graph never assigns a
@@ -189,7 +220,8 @@ the CLI revision for local operations. A generated example of FILE follows.
 export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local
 go test -mod=readonly -short -race ./internal/strand/pairing ./internal/strand/routing
 STRAND_PICKER_TEST_DOM=/path/to/existing/linkedom go test -mod=readonly -short -race -count=1 -run '^TestStrandPair' ./internal/server
-go vet -mod=readonly ./internal/strand/pairing ./internal/server
+go test -mod=readonly -short -race -run '^TestWorkspaceStrand' ./cmd/amy ./internal/apiclient
+go vet -mod=readonly ./internal/strand/pairing ./internal/server ./internal/apiclient ./cmd/amy
 node --experimental-strip-types --test web/kanban-ui/strandPicker.test.ts
 node_modules/.bin/tsc --noEmit --strict --allowImportingTsExtensions --jsx react-jsx --target es2022 --module esnext --moduleResolution bundler --skipLibCheck web/kanban-ui/StrandWorkspace.tsx
 node web/kanban-ui/StrandPicker.dom.mjs /path/to/existing/linkedom
@@ -200,5 +232,7 @@ and a read-only fixture executable for the three bd queries. With a local
 linkedom path the [interaction test](../web/kanban-ui/StrandPicker.integration.mjs)
 runs the real StrandWorkspace React tree against the private HTTP mux through
 pipes. There is no listener, network or live service. Without that path the
-integrated DOM check skips. These tests do not verify native Herdr focus,
+integrated DOM check skips. The `amy` tests run the whole private server on a
+temporary loopback listener and compare the command with the web response
+after each switch, restart, unpair and revocation. These tests do not verify native Herdr focus,
 production credentials, actual Dolt behavior or browser layout.

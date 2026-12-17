@@ -4,9 +4,11 @@ The inbox lists the [reviews](strand-gates.md) in a project that wait for a pers
 Each entry says what is asked, what changed since the last decision, the exact
 version, and which beads an approval would release.
 
-The inbox API is off by default and has no UI. When enabled it lists reviews.
-Approving, rejecting, requesting changes and taking over require a host
-integration for [human confirmation](#human-confirmation).
+The inbox API is off by default. On an enrolled project with the inbox
+enabled, open **Details** on a card to see **Needs you** and the decisions
+waiting for review. Approving, rejecting, requesting changes and taking
+over require a host integration for [human confirmation](#human-confirmation).
+Published snapshots cannot authorize a decision.
 
 ## Turning it on
 
@@ -34,6 +36,12 @@ cookie and can read the same password, so typing it again proves nothing either.
 To enable decisions in a custom build, replace the default mount with
 one that verifies a person, for example through a passkey with user
 verification.
+
+The web client accepts a JSON string containing WebAuthn `publicKey`
+request options with `userVerification` set to `required`. It sends the
+assertion back to the host for verification. Unsupported prompts stop the
+action. The browser test uses a virtual authenticator and a test server.
+It does not provision a verifier for a deployment.
 
 ```go
 s.mountStrandInbox(sources, strandInboxOptions{Ceremony: passkeys, Start: start})
