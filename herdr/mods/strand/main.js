@@ -7,6 +7,7 @@ import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands
 import { palette } from "./draw.js";
 import { serverScene, serverActivity, beadFiles, liveDrawings, countCache, sameSource, limiter } from "./server.js";
 import { render } from "./panels.js";
+import { pairingPlace, pairingURL, samePairing } from "./workspace.js";
 import { readPosition, writePosition, restoredProject } from "./position.js";
 
 const empty = () => ({ sessions: [], artifacts: [], warnings: [] });
@@ -246,6 +247,81 @@ export default class Strand extends View {
       this.reading = false;
       cx.notify();
     });
+  }
+
+  // Show one exact workspace from the private web picker. This reads only:
+  // it can't pair, start a session or move focus.
+  readWorkspace(cx, space = null) {
+    const panel = this.workspacePanel = { space, loading: true };
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const data = await this.call(space ? { op: "workspace", space: { machine: space.machine, id: space.id } } : { op: "workspace" });
+        Object.assign(panel, data);
+      } catch (e) { panel.error = e.message; }
+      panel.loading = false;
+      if (panel === this.workspacePanel) cx.notify();
+    });
+  }
+
+  workspaceBack(cx) {
+    if (this.workspacePanel?.space) this.readWorkspace(cx);
+    else this.workspacePanel = null;
+    cx.notify();
+  }
+
+  // Check the pairing again on the click, so a change in another window
+  // can't open a bead other than the one shown.
+  openPairing(cx, web = false) {
+    const panel = this.workspacePanel, shown = panel?.pairing;
+    if (shown?.state !== "selected" || panel.opening) return;
+    panel.opening = true;
+    panel.error = "";
+    cx.notify();
+    cx.spawn(async cx => {
+      let confirmed = false;
+      try {
+        const { machine, id } = panel.space;
+        const now = await this.call({ op: "workspace", space: { machine, id } });
+        if (panel !== this.workspacePanel) return;
+        const same = now.base === panel.base && samePairing(now.pairing, shown);
+        Object.assign(panel, now);
+        confirmed = true;
+        if (!same) panel.error = "The pairing changed. Check it, then open it again.";
+        else if (web) {
+          const r = await exec("/usr/bin/open", [pairingURL(now.base, shown)]);
+          if (r.code) throw new Error("Cannot open this link in the browser.");
+        } else {
+          const data = await this.call({ op: "viewer", project: shown.project });
+          if (panel !== this.workspacePanel) return;
+          return this.showPairing(data, pairingPlace(data, now.base, shown), cx);
+        }
+      } catch (e) {
+        // Don't leave a pairing on screen that could not be confirmed.
+        if (!confirmed) panel.pairing = null;
+        panel.error = e.message;
+      } finally {
+        panel.opening = false;
+        if (panel === this.workspacePanel) cx.notify();
+      }
+    });
+  }
+
+  showPairing(data, place, cx) {
+    // Drop reads still running for the page behind the pairing.
+    this.loadId++;
+    this.revision++;
+    this.reading = false;
+    this.error = "";
+    this.graph = this.returnToServer = null;
+    this.summaries = new Map();
+    this.pageTo("server", cx);
+    this.remote = data;
+    this.showDone = place.done;
+    this.serverScope(place.scope, cx);
+    const node = this.serverView.nodes.find(n => n.id === place.bead && !n.child);
+    if (node) this.inspectServer(node, cx);
+    this.countCache.save(data.keys?.[data.project], serverActivity(data));
   }
 
   async readCounts(cx, id, list, name) {
@@ -533,6 +609,7 @@ export default class Strand extends View {
 
   pageTo(page, cx) {
     this.page = page;
+    this.workspacePanel = null;
     this.kind = "all";
     this.outputMode = undefined;
     this.linking = this.confirmRemove = false;

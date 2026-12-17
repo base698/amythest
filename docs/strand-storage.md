@@ -1,10 +1,66 @@
 # Strand object storage
 
-`internal/strand/storage` implements `Store` for a local directory and for
-SFTP with a local cache. Both accept a validated [artifact pointer](strand-artifacts.md).
-The only object key is `sha256/<64 lowercase hex digits>`. Paths, authors,
+`internal/strand/storage` implements `Store` for a local directory, an
+encrypted share and SFTP with a local cache. Each accepts a validated [artifact pointer](strand-artifacts.md).
+The local and SFTP object key is `sha256/<64 lowercase hex digits>`. Paths, authors,
 asset names and remote URLs never enter the key or an SFTP command. Different
 names for the same bytes share one object.
+
+## Server storage
+
+A fresh install reads artifact bytes and manifests under
+`<data_dir>/strand-objects/sha256`. Leave both settings below unset for a
+local-only install. No mount, key or network service is required.
+
+To move immutable payloads to an encrypted filesystem share, prepare a
+dedicated directory on an **already mounted** volume. The Amythest service
+needs read access and, for new Canvas snapshots, write access there.
+Keep the identity on private local storage outside the vault and share.
+Use one native age identity per installation and keep a separate protected
+backup of the identity. Losing it makes the shared contents unreadable.
+
+```sh
+umask 077
+# Set these to absolute paths. Check the volume is mounted first.
+export AMYTHEST_STRAND_SHARED_DIR=/mnt/example/private-artifacts
+export AMYTHEST_STRAND_IDENTITY=/var/lib/example/strand.agekey
+age-keygen -o "$AMYTHEST_STRAND_IDENTITY"
+mkdir "$AMYTHEST_STRAND_SHARED_DIR"
+mkdir "$AMYTHEST_STRAND_SHARED_DIR/sha256"
+age-keygen -y "$AMYTHEST_STRAND_IDENTITY" > "$AMYTHEST_STRAND_SHARED_DIR/recipient"
+```
+
+Use a canonical directory without symlinks and a key file readable only
+by the service account. Only the public recipient goes on the share. The
+server accepts native age X25519 and hybrid keys. It verifies the marker
+on each operation. An incomplete configuration disables access to payloads.
+Missing directories are never created by the server.
+
+### Migrating and verifying
+
+1. Back up the local store and Beads. Record the manifest pins and inventory
+   the published payloads, including related assets and retained revisions.
+   Keep Beads, manifests, access grants and Canvas link metadata local.
+2. For each payload, open a verified reader with `local.Get(ctx, pin)` and
+   pass it to `shared.Put(ctx, pin, reader)` using
+   `storage.NewShared(directory, identityPath)`. Close the reader after the
+   call. Repeat this for future publications before adding a manifest grant.
+   Each encrypted file is named `sha256/<lowercase digest>.age`. Its digest
+   and size in the manifest refer to the original bytes. A repeated put
+   verifies the input without rewriting an existing good object.
+3. Check every shared object with `shared.Has(ctx, pin)`. Configure both
+   environment variables on the service and restart it. Open the original
+   authenticated links, including a video range. Reads verify age decryption,
+   size and digest before serving from an anonymous, seekable temporary file.
+   Allow temporary space for concurrent downloads. There is no persistent
+   plaintext cache or fallback to an old local copy during an outage.
+4. To roll back, copy any new shared payloads through `shared.Get` and
+   `local.Put` first. Verify the local inventory. Unset both variables and
+   restart. Verify the same links before retiring any storage.
+
+Editable drawings stay in Canvas. A revision shared as evidence uses the
+selected payload store. The server does not expose NAS credentials, paths,
+or decryption keys to a client.
 
 ## Using a store
 

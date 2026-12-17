@@ -6,7 +6,7 @@ import { boardScene, basename, W, H, DX, DY } from "./graph.js";
 const enc = encodeURIComponent;
 const states = { ready: "Ready", in_progress: "Working", done: "Done", verify: "Verify", triage: "Triage", backlog: "Backlog" };
 
-function hierarchy(data, scope) {
+export function hierarchy(data, scope) {
   const all = data.nodes || [], byID = new Map(all.map(n => [n.id, n]));
   const roots = all.filter(n => !byID.has(n.parent));
   const root = roots.length === 1 && roots[0].type === "epic" ? roots[0] : null;

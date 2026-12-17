@@ -42,7 +42,9 @@ globalThis.host = {
     appHome: () => "/synthetic", checking: () => false, nextCommand: () => new Promise(() => {}),
     agents: () => [], panes: () => [], terminals: () => [], spaces: () => [], focused: () => null,
     props: () => ({}), settings: () => ({}), theme: () => ({}),
-    exec: (_, args) => new Promise(resolve => server.calls.push({ ...JSON.parse(args[2]), resolve })),
+    run: (...action) => server.actions.push(action), closeOverlay: () => server.actions.push("close"),
+    hc: async (...args) => server.actions.push(args),
+    exec: (bin, args) => bin === "/usr/bin/open" ? Promise.resolve({ code: server.opened.push(args[0]) && 0 }) : new Promise(resolve => server.calls.push({ ...JSON.parse(args[2]), resolve })),
   },
 };
 Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
@@ -66,6 +68,8 @@ const project = (name, account = "a", done = 1) => ({ viewer: "amythest", base, 
 
 function view() {
   server.calls = [];
+  server.actions = [];
+  server.opened = [];
   const ui = new Strand(), cx = { notify() {}, stop_propagation() {}, timer: { after() {} },
     focus_handle: () => ({ focus() {} }), spawn: fn => fn(cx) };
   ui.init({}, cx);
@@ -235,4 +239,126 @@ test("the chat action rechecks for an existing pane after the history lookup", a
   done({found:true});
   await settle();
   assert.equal(actions.length,1);
+});
+
+const desk = { machine: "desk", id: "studio" }, lab = { machine: "lab", id: "studio" };
+const choices = { base, spaces: [{ ...desk, online: true }, { ...lab, online: false }] };
+const paired = (bead, patch = {}) => ({ ...choices, space: { ...desk, online: true }, pairing: { state: "selected", project: "Alpha",
+  projectId: "verified-a", graph: "g", title: "Compiler", bead: { id: bead, title: "Title " + bead },
+  pinned: true, launch: false, draft: true, ...patch } });
+const nested = { ...project("Alpha"), nodes: [
+  { id: "top", type: "epic", title: "Top" }, { id: "g", type: "epic", parent: "top", title: "Compiler" },
+  { id: "inner", type: "epic", parent: "g", title: "Parser" }, { id: "x", parent: "inner", title: "Title x" },
+  { id: "other", parent: "top", title: "Outside" }] };
+const tap = async (ui, cx, id) => {
+  const el = all(ui.render(cx)).find(el => el.id_ === id);
+  assert.ok(el, "missing " + id);
+  el.on_click_({}, cx);
+  await settle();
+};
+async function atPairing(value = paired("x")) {
+  const v = await loaded();
+  await tap(v.ui, v.cx, "workspace");
+  await reply(server.calls[0], { ...choices, last: lab });
+  await tap(v.ui, v.cx, "workspace-0");
+  await reply(server.calls[0], value);
+  return v;
+}
+
+test("a person picks the exact workspace, with none chosen from Herdr or the web", async () => {
+  host.api.spaces = () => [{ id: "studio", name: "studio", active: true, tabs: [] }];
+  try {
+    const { ui, cx, screen } = await loaded();
+    await tap(ui, cx, "workspace");
+    assert.deepEqual(server.calls.map(({ resolve, ...call }) => call), [{ op: "workspace" }]);
+    await reply(server.calls[0], { ...choices, last: lab });
+    assert.match(screen(), /studio on desk .*studio on lab Last used on the web Offline/);
+    assert.equal(server.calls.length, 0);
+    await tap(ui, cx, "workspace-1");
+    assert.deepEqual(server.calls[0].space, lab);
+    await reply(server.calls[0], { ...choices, space: { ...lab, online: false }, pairing: { state: "none" } });
+    assert.match(screen(), /studio on lab \(offline\).*No Strand is selected/);
+    ui.workspaceBack(cx);
+    await reply(server.calls[0], { ...choices, last: null });
+    ui.workspaceBack(cx);
+    assert.equal(ui.workspacePanel, null);
+    assert.match(screen(), /6 projects/);
+    assert.deepEqual([server.actions, server.opened], [[], []]);
+  } finally { host.api.spaces = () => []; }
+});
+
+test("opening a pairing checks it again and shows the exact nested bead", async () => {
+  const { ui, cx, screen } = await atPairing();
+  assert.match(screen(), /Compiler verified-a \/ g .*Title x verified-a \/ x .*Default for new sessions here .* Private draft saved/);
+  await tap(ui, cx, "pairing-open");
+  ui.openPairing(cx);
+  assert.deepEqual(server.calls.map(c => [c.op, c.space]), [["workspace", desk]]);
+  await reply(server.calls[0], paired("x"));
+  assert.deepEqual([server.calls[0].op, server.calls[0].project], ["viewer", "Alpha"]);
+  await reply(server.calls[0], nested);
+  assert.deepEqual([ui.workspacePanel, ui.remote.project, ui.scope, ui.beadPanel.node.id], [null, "Alpha", "inner", "x"]);
+  assert.equal(server.calls[0].op, "session-links");
+  assert.deepEqual([server.actions, server.opened], [[], []]);
+});
+
+test("the browser link opens only on its own click and names the paired graph", async () => {
+  const { ui, cx } = await atPairing(paired("a & b"));
+  assert.deepEqual(server.opened, []);
+  await tap(ui, cx, "pairing-web");
+  await reply(server.calls[0], paired("a & b"));
+  const url = new URL(server.opened[0]);
+  assert.equal(url.origin + url.pathname, base + "/_strand");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { project: "Alpha", view: "graph", scope: "g", bead: "a & b" });
+  assert.equal(server.opened.length, 1);
+  assert.deepEqual(server.actions, []);
+});
+
+test("a changed, denied or moved pairing never opens another bead", async () => {
+  for (const changed of [paired("y"), paired("x", { projectId: "verified-b" }), paired("x", { state: "moved" }),
+      { ...paired("x"), pairing: { state: "none" } }, { ...paired("x"), base: "https://elsewhere.invalid/kanban" }]) {
+    const { ui, cx, screen } = await atPairing();
+    await tap(ui, cx, "pairing-web");
+    await reply(server.calls[0], changed);
+    assert.match(screen(), /The pairing changed/);
+    assert.deepEqual([server.calls.length, server.opened], [0, []]);
+  }
+  const { ui, cx, screen } = await atPairing();
+  await tap(ui, cx, "pairing-open");
+  await reply(server.calls[0]);
+  assert.match(screen(), /denied/);
+  assert.doesNotMatch(screen(), /Compiler|Title x/);
+  for (const data of [{ ...nested, nodes: nested.nodes.map(n => n.id === "x" ? { ...n, parent: "top" } : n) },
+      { ...nested, base: "https://elsewhere.invalid/kanban" }, { ...nested, project: "Beta" }, { viewer: "local" }]) {
+    const { ui, cx, screen } = await atPairing();
+    await tap(ui, cx, "pairing-open");
+    await reply(server.calls[0], paired("x"));
+    await reply(server.calls[0], data);
+    assert.match(screen(), /no longer in this Strand|Amythest changed/);
+    assert.equal(ui.beadPanel, null);
+  }
+  const moved = await atPairing(paired("x", { state: "moved" }));
+  assert.match(moved.screen(), /No longer in this Strand/);
+  assert.ok(!all(moved.ui.render(moved.cx)).some(el => /^pairing-/.test(el.id_)));
+});
+
+test("a missing picker leaves the rest of Strand usable and late replies are ignored", async () => {
+  const { ui, cx, screen } = await loaded();
+  await tap(ui, cx, "workspace");
+  await reply(server.calls[0]);
+  assert.match(screen(), /denied/);
+  ui.workspaceBack(cx);
+  assert.match(screen(), /6 projects/);
+  // Refresh rereads the exact workspace. A reply after Back changes nothing.
+  ui.readWorkspace(cx, desk);
+  const late = server.calls[0];
+  await tap(ui, cx, "workspace-refresh");
+  await reply(server.calls[1], paired("x"));
+  await reply(late, paired("y"));
+  assert.match(screen(), /Title x/);
+  await tap(ui, cx, "pairing-open");
+  const check = server.calls[0];
+  ui.readServer(cx);
+  await reply(check, paired("x"));
+  assert.deepEqual(pending(), [""]);
+  assert.equal(ui.workspacePanel, null);
 });

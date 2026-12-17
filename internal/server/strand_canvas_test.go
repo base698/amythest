@@ -199,7 +199,7 @@ func TestStrandCanvasPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err = l.attach(ctx, objects, m, "writer", 0, nil)
+	m, err = l.attach(ctx, objects, objects, m, "writer", 0, nil)
 	if err != nil || len(m.Inputs) != 1 {
 		t.Fatalf("link: %v", err)
 	}
@@ -220,11 +220,11 @@ func TestStrandCanvasPins(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, err = l.attach(ctx, objects, m, "writer", meta.Rev, raw)
+		m, err = l.attach(ctx, objects, objects, m, "writer", meta.Rev, raw)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = l.attach(ctx, objects, m, "writer", meta.Rev, raw); !errors.Is(err, store.ErrStale) {
+		if _, err = l.attach(ctx, objects, objects, m, "writer", meta.Rev, raw); !errors.Is(err, store.ErrStale) {
 			t.Fatal("duplicate revision")
 		}
 	}

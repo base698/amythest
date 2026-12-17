@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -471,5 +472,130 @@ func TestStrandInboxEnrolled(t *testing.T) {
 	f.call(t, "POST", strandInboxPath, last, 401)
 	if len(starts) != 1 {
 		t.Fatal(starts)
+	}
+}
+
+// One decision can take several journaled writes. Closing the page must neither
+// stop it halfway nor let it run twice.
+func TestStrandInboxClientLeaves(t *testing.T) {
+	dir, run := syncReplica(t)
+	run("create", "--id=wg-b", "--title=Free")
+	ctx := t.Context()
+	base, err := store.Open(ctx, dir)
+	syncMust(t, err)
+	initial, err := base.Read(ctx)
+	syncMust(t, err)
+	f := newInboxFixture(t, dir, initial.ProjectID)
+	f.src.Grants[access.User("second")] = []access.Capability{access.Read, access.Review}
+	var starts atomic.Int32
+	f.opts = strandInboxOptions{Ceremony: &inboxPerson{asked: map[string]gates.Challenge{}},
+		Start: func(context.Context, inbox.Release) error { starts.Add(1); return nil }}
+	f.mount(t)
+	key, err := hex.DecodeString(f.src.KeyHex)
+	syncMust(t, err)
+	authority := gates.Authority{Key: [32]byte(key), Verifier: f.server.kanbanAuth,
+		Grants: func(string) map[access.Identity][]access.Capability { return f.src.Grants }}
+	syncMust(t, base.ForRequest(authority, access.Proof{}).EnableGates(ctx, initial.Revision, []review.Rule{
+		{Scope: review.Bead, Target: "wg-a", At: review.Start}, {Scope: review.Bead, Target: "wg-b", At: review.Spawn}}))
+	bd := pauseBD(t)
+
+	view := func() (v strandInboxView) {
+		t.Helper()
+		syncMust(t, json.Unmarshal(f.call(t, "GET", strandInboxPath, "", 200), &v))
+		return v
+	}
+	request := func(v strandInboxView, bead string, a inbox.Action) inbox.Request {
+		t.Helper()
+		i := slices.IndexFunc(v.Items, func(it inbox.Item) bool { return it.Bead == bead })
+		if i < 0 {
+			t.Fatalf("no review for %s: %+v", bead, v.Items)
+		}
+		return inbox.Request{ProjectID: v.ProjectID, Revision: v.Revision, Review: v.Items[i].Review, Action: a}
+	}
+	text := func(v any) string {
+		t.Helper()
+		b, err := json.Marshal(v)
+		syncMust(t, err)
+		return string(b)
+	}
+	node := func(id string) *strand.Node {
+		t.Helper()
+		v, err := base.Read(ctx)
+		syncMust(t, err)
+		return v.Nodes[slices.IndexFunc(v.Nodes, func(n *strand.Node) bool { return n.ID == id })]
+	}
+
+	// Listing reviews and asking for a prompt record nothing, so both stop with
+	// their client. Nothing releases bd here until the handler is done.
+	start := view()
+	waitClosed(t, "the abandoned list", bd.leave(t, f.editFixture, "list", "GET", strandInboxPath, ""))
+	bd.release(t)
+	approve := request(start, "wg-a", inbox.Approve)
+	waitClosed(t, "the abandoned prompt", bd.leave(t, f.editFixture, "list", "POST", strandInboxConfirm, text(approve)))
+	bd.release(t)
+	waitClosed(t, "the decision that never began", bd.leave(t, f.editFixture, "context", "POST", strandInboxPath, text(approve)))
+	bd.release(t)
+	if v := view(); v.Revision != start.Revision || len(v.History) != 0 || bd.writes(t) != 0 {
+		t.Fatalf("an abandoned request changed the project: %+v", v)
+	}
+
+	confirm := func(req inbox.Request) inbox.Request {
+		t.Helper()
+		var out struct{ Prompt string }
+		syncMust(t, json.Unmarshal(f.call(t, "POST", strandInboxConfirm, req, 200), &out))
+		req.Confirmation = out.Prompt
+		return req
+	}
+	// The page comes back and sends the same decision while the first one still
+	// runs. Its prompt is used up, so a second decision would be refused.
+	twice := func(req inbox.Request) inbox.Result {
+		t.Helper()
+		body := text(req)
+		done := bd.leave(t, f.editFixture, "update", "POST", strandInboxPath, body)
+		again := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			r := httptest.NewRequest("POST", strandInboxPath+"?project=fixture", strings.NewReader(body))
+			r.Header.Set("Content-Type", "application/json")
+			syncBrowser(f.editFixture)(r)
+			w := httptest.NewRecorder()
+			f.server.handler.ServeHTTP(w, r)
+			again <- w
+		}()
+		bd.release(t)
+		waitClosed(t, "the abandoned decision", done)
+		noStrandJournal(t, dir)
+		w := <-again
+		var out inbox.Result
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.Replayed {
+			t.Fatalf("repeated decision got %d: %s", w.Code, w.Body)
+		}
+		return out
+	}
+
+	// The abandoned approval reopens the bead and starts it, once.
+	if s := node("wg-a").Status; s != "blocked" {
+		t.Fatal(s)
+	}
+	approve = confirm(approve)
+	out := twice(approve)
+	if !out.Decision.Current || !slices.Equal(out.Released, []string{"wg-a"}) || out.Started == nil || out.Started.State != "started" {
+		t.Fatalf("%+v", out)
+	}
+	var later inbox.Result
+	syncMust(t, json.Unmarshal(f.call(t, "POST", strandInboxPath, approve, 200), &later))
+	approve.Action = inbox.Reject
+	f.call(t, "POST", strandInboxPath, approve, 409)
+	v := view()
+	if !later.Replayed || starts.Load() != 1 || bd.writes(t) != 1 || len(v.History) != 1 || v.History[0].Action != inbox.Approve || node("wg-a").Status != "open" {
+		t.Fatalf("%d starts, %d writes: %+v", starts.Load(), bd.writes(t), v.History)
+	}
+
+	// Taking over is an assignment, with the same two failure modes.
+	twice(confirm(request(v, "wg-b", inbox.TakeOver)))
+	if n := node("wg-b"); n.Assignee != "writer" || n.Status != "in_progress" || bd.writes(t) != 2 || starts.Load() != 1 {
+		t.Fatalf("%d starts, %d writes: %+v", starts.Load(), bd.writes(t), n)
+	}
+	if v := view(); len(v.History) != 2 || v.History[1].Action != inbox.TakeOver {
+		t.Fatalf("%+v", v.History)
 	}
 }

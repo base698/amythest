@@ -257,10 +257,19 @@ func (b strandCanvasBinding) items(c *canvas.Store) ([]strandCanvasItem, error) 
 }
 
 func (s *Server) saveStrandCanvas(w http.ResponseWriter, r *http.Request, client *store.Store, a strandCanvasAction, b strandCanvasBinding, author string) {
+	links, err := storage.NewLocal(filepath.Join(s.cfg.DataDir, "strand-objects"))
+	if err != nil {
+		strandEditError(w, err)
+		return
+	}
+	objects, err := strandPayloads(links)
+	if err != nil {
+		strandEditError(w, err)
+		return
+	}
 	ctx := r.Context()
 	var scene []byte
 	var current canvas.Meta
-	var err error
 	if a.Action == "create" {
 		current, err = s.canvases.Create(a.Title, canvas.Placement{})
 		if err != nil {
@@ -292,17 +301,17 @@ func (s *Server) saveStrandCanvas(w http.ResponseWriter, r *http.Request, client
 			}
 		}
 	}
-	objects, err := storage.NewLocal(filepath.Join(s.cfg.DataDir, "strand-objects"))
-	if err != nil {
-		strandEditError(w, err)
-		return
-	}
 	l := strandCanvasLink{b.ref, current.ID}
-	next, err := l.attach(ctx, objects, b.manifest, author, current.Rev, scene)
+	next, err := l.attach(ctx, links, objects, b.manifest, author, current.Rev, scene)
 	if err == nil {
 		// Publish rechecks the caller, grants and exact project revision
 		// under the writer lock and advances the reviewed task version.
-		err = client.Publish(ctx, a.Revision, b.ref, next)
+		if err = ctx.Err(); err == nil {
+			// A disconnected browser must not interrupt a journaled commit.
+			writeCtx, cancel := strandWriteContext(ctx)
+			defer cancel()
+			err = client.Publish(writeCtx, a.Revision, b.ref, next)
+		}
 	}
 	if err != nil {
 		strandEditError(w, err)
@@ -328,7 +337,12 @@ func (s *Server) strandCanvasDownload(w http.ResponseWriter, r *http.Request, re
 			strandEditError(w, err)
 			return
 		}
-		src, err := objects.Get(r.Context(), p)
+		payloads, err := strandPayloads(objects)
+		if err != nil {
+			strandEditError(w, err)
+			return
+		}
+		src, err := payloads.Get(r.Context(), p)
 		if err != nil {
 			strandEditError(w, err)
 			return

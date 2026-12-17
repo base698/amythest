@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -60,10 +61,13 @@ func mustSync(t *testing.T, err error) {
 // Use the CLI fixture's isolated HOME, bd environment allowlist and generated
 // project. Copy only before enrollment. No key, authority state, object store
 // or path to the server database is given to the replica.
-func syncFixture(t *testing.T) (string, func(...string) []byte, remote.Server, *syncLogins) {
+func syncFixture(t *testing.T, setup ...[]string) (string, func(...string) []byte, remote.Server, *syncLogins) {
 	t.Helper()
 	repo, bd := fixture(t)
 	bd("create", "--id=wg-one", "--title=base", "--description=initial", `--metadata={"other":"private"}`)
+	for _, args := range setup {
+		bd(args...)
+	}
 	serverRepo := t.TempDir()
 	mustSync(t, os.CopyFS(filepath.Join(serverRepo, ".beads"), os.DirFS(filepath.Join(repo, ".beads"))))
 	base, err := store.Open(t.Context(), serverRepo)
@@ -250,6 +254,119 @@ func TestRemoteSync(t *testing.T) {
 	mustSync(t, err)
 	if bytes.Contains(raw, []byte(testToken)) || bytes.Contains(raw, []byte("private")) {
 		t.Fatal("credential or metadata persisted")
+	}
+}
+
+// The server refuses content edits to closed beads without saying why. One
+// such edit must not hold back other beads or be blamed on the token.
+func TestRemoteRefusedEdits(t *testing.T) {
+	// Both closed beads sort before wg-one, so each is tried first.
+	repo, bd, server, login := syncFixture(t,
+		[]string{"create", "--id=wg-a", "--title=Closed on the server"}, []string{"close", "wg-a"},
+		[]string{"create", "--id=wg-b", "--title=Closed everywhere"}, []string{"close", "wg-b"})
+	bd("reopen", "wg-a") // The replica does not know that the server closed it.
+	link := &testLink{h: server.Handler()}
+	type report struct {
+		Freshness, Retry string
+		ServerRevision   string `json:"server_revision"`
+		Applied          []string
+		Changes          []struct {
+			ID, Refused string
+			Outgoing    []string
+		}
+	}
+	st := func(token, code string, args ...string) (report, string) {
+		t.Helper()
+		t.Setenv("STRAND_TOKEN_ORIGIN", token)
+		var out bytes.Buffer
+		err := runRemote(t.Context(), append([]string{"--repo", repo, "--json"}, args...), &out, link)
+		var result struct {
+			Code   string
+			Report report
+		}
+		raw := out.String()
+		if err != nil {
+			raw = err.Error()
+			mustSync(t, json.Unmarshal([]byte(raw), &result))
+		} else {
+			mustSync(t, json.Unmarshal(out.Bytes(), &result.Report))
+		}
+		if result.Code != code {
+			t.Fatalf("%v: code %q, want %q: %s", args, result.Code, code, raw)
+		}
+		return result.Report, raw
+	}
+	refused := func(r report) (ids []string) {
+		for _, c := range r.Changes {
+			if c.Refused != "" {
+				ids = append(ids, c.ID)
+			}
+		}
+		return ids
+	}
+	start, _ := st(testToken, "", "remote", "add", "origin", "https://sync.invalid", "--project", server.ProjectID)
+	link.offline = true
+	for _, id := range []string{"wg-a", "wg-b", "wg-one"} {
+		bd("update", id, "--description=offline "+id)
+	}
+	st(testToken, "offline", "push")
+	link.offline = false
+
+	r, raw := st(testToken, "refused", "push")
+	if !slices.Equal(r.Applied, []string{"wg-one"}) || !slices.Equal(refused(r), []string{"wg-a", "wg-b"}) || len(r.Changes) != 2 || r.Freshness != "live" {
+		t.Fatalf("independent edit held back: %s", raw)
+	}
+	// The token just wrote wg-one, so do not blame it. Name the beads and
+	// fields, but no content, metadata or credential. Only the replica's own
+	// status may be stated as a fact.
+	if strings.Contains(r.Retry, "lack edit access") || strings.Contains(r.Changes[0].Refused, "closed") || !strings.Contains(r.Changes[1].Refused, "closed in this checkout") {
+		t.Fatalf("misleading reason: %s", raw)
+	}
+	for _, secret := range []string{testToken, "private", "Closed on the server", "offline wg"} {
+		if strings.Contains(raw, secret) {
+			t.Fatalf("report contains %q: %s", secret, raw)
+		}
+	}
+	v, err := server.Store.Read(t.Context())
+	mustSync(t, err)
+	for _, n := range v.Nodes {
+		want := map[string]string{"wg-one": "offline wg-one"}[n.ID]
+		if n.Description != want || (n.ID != "wg-one") != (n.Status == "closed") {
+			t.Fatalf("unexpected server bead: %+v", n)
+		}
+	}
+	if !strings.Contains(string(bd("--readonly", "show", "wg-a")), "offline wg-a") {
+		t.Fatal("refused edit lost from the replica")
+	}
+
+	// Repeating the push sends nothing that was already accepted.
+	again, raw := st(testToken, "refused", "push")
+	if len(again.Applied) != 0 || again.ServerRevision != r.ServerRevision || len(refused(again)) != 2 {
+		t.Fatalf("repeated push: %s", raw)
+	}
+	// A read-only token can still compare. It cannot write any bead, and
+	// the advice covers both causes.
+	bd("update", "wg-one", "--title=Read only")
+	read, raw := st("reader", "refused", "push")
+	if len(read.Applied) != 0 || len(refused(read)) != 3 || !strings.Contains(read.Retry, "lack edit access") || read.ServerRevision != r.ServerRevision {
+		t.Fatalf("read-only push: %s", raw)
+	}
+	st("outsider", "forbidden", "push")
+	t.Setenv("STRAND_TOKEN_ORIGIN", testToken)
+	if err := runRemote(t.Context(), []string{"--repo", repo, "push"}, io.Discard, link); err == nil ||
+		!strings.Contains(err.Error(), "Applied  wg-one") || !strings.Contains(err.Error(), "Refused  wg-a  ") {
+		t.Fatalf("text report: %v", err)
+	}
+	// Undoing the local edits clears the refusals.
+	bd("update", "wg-a", "--description=")
+	bd("update", "wg-b", "--description=")
+	if r, raw := st(testToken, "", "push"); len(r.Changes) != 0 {
+		t.Fatalf("refusal persisted: %s", raw)
+	}
+	login.revoked.Store(true)
+	st(testToken, "unauthenticated", "push")
+	if start.ServerRevision == r.ServerRevision {
+		t.Fatal("expected a new server revision")
 	}
 }
 

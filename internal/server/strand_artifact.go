@@ -149,6 +149,17 @@ func (s *Server) mountStrandArtifacts(raw string) {
 	s.mux.HandleFunc(strandArtifactFile, serve)
 }
 
+// Local pins, link metadata and authorization remain on this server. Only
+// the operator can choose where the immutable content behind a pin lives.
+func strandPayloads(local storage.Store) (storage.Store, error) {
+	dir, hasDir := os.LookupEnv("AMYTHEST_STRAND_SHARED_DIR")
+	key, hasKey := os.LookupEnv("AMYTHEST_STRAND_IDENTITY")
+	if !hasDir && !hasKey {
+		return local, nil
+	}
+	return storage.NewShared(dir, key)
+}
+
 // Build a complete immutable registry before mounting either route. Each
 // binding has its own policy so a project Read grant cannot cross bundles.
 func (s *Server) strandBundles(raw string) map[strand.BeadRef]strandBundle {
@@ -164,6 +175,11 @@ func (s *Server) strandBundles(raw string) map[strand.BeadRef]strandBundle {
 	}
 	store, err := storage.NewLocal(root)
 	if err != nil {
+		return nil
+	}
+	payloads, err := strandPayloads(store)
+	if err != nil {
+		slog.Warn("Strand payload store unavailable", "err", err)
 		return nil
 	}
 	out := make(map[strand.BeadRef]strandBundle, len(grants))
@@ -200,7 +216,7 @@ func (s *Server) strandBundles(raw string) map[strand.BeadRef]strandBundle {
 		}
 		out[ref] = strandBundle{files: files, handler: preview.Handler{
 			Policy: policy, SessionCookie: kanbanSessionCookie, Goal: goal,
-			Stores: map[string]storage.Store{ref.Project: store},
+			Stores: map[string]storage.Store{ref.Project: payloads},
 		}}
 	}
 	return out

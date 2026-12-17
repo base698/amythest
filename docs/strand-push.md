@@ -13,6 +13,12 @@ If the client disconnects during a push, the server gives the write up to
 four minutes to finish. This allows the store to complete its journaled
 edit. Compare the local and server revisions again before retrying.
 
+If the server refuses a particular edit but still allows a project read,
+`st push` can send the other independent edits. The command reports the
+refused bead and exits nonzero while refused edits remain. A local closed
+or archived status describes your checkout. The server can have other reasons to refuse the edit. Compare
+again before resolving the unsent work.
+
 ## Connect a checkout
 
 Start with a trusted copy of the same project. The project ID and full

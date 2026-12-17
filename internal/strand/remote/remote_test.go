@@ -134,6 +134,118 @@ func TestStaleStopsAndCheckpointsPrefix(t *testing.T) {
 	}
 }
 
+// Script the exact requests a push may send after a write gets a 403.
+func TestRefusedWrites(t *testing.T) {
+	base := Fields{Title: "base"}
+	type reply struct {
+		request string // the method, then the bead and revision of a PATCH
+		code    int
+		view    *View
+	}
+	seen := func(revision string, rows map[string]Fields) *View {
+		v := &View{ProjectID: "p", Revision: revision, Actor: "client:one", Beads: map[string]Fields{"a": base, "b": base, "c": base}}
+		for id, row := range rows {
+			v.Beads[id] = row
+		}
+		return v
+	}
+	two, three := Fields{Title: "two"}, Fields{Title: "three"}
+	for _, tc := range []struct {
+		name      string
+		script    []reply
+		want      error
+		freshness string
+		applied   []string
+		refused   []string
+		pending   int
+	}{
+		{"continues from the fresh revision", []reply{
+			{"PATCH a r1", 403, nil}, {"GET", 200, seen("r2", nil)},
+			{"PATCH b r2", 200, seen("r3", map[string]Fields{"b": two})},
+			{"PATCH c r3", 200, seen("r4", map[string]Fields{"b": two, "c": three})},
+		}, ErrRefused, "live", []string{"b", "c"}, []string{"a"}, 1},
+		{"reads again only once", []reply{
+			{"PATCH a r1", 403, nil}, {"GET", 200, seen("r1", nil)}, {"PATCH b r1", 403, nil}, {"PATCH c r1", 403, nil},
+		}, ErrRefused, "live", nil, []string{"a", "b", "c"}, 3},
+		{"stops when the project is denied", []reply{
+			{"PATCH a r1", 403, nil}, {"GET", 403, nil},
+		}, access.ErrForbidden, "denied", nil, nil, 3},
+		{"stops when the token is revoked", []reply{
+			{"PATCH a r1", 403, nil}, {"GET", 401, nil},
+		}, access.ErrUnauthenticated, "denied", nil, nil, 3},
+		{"stops on a later stale guard", []reply{
+			{"PATCH a r1", 403, nil}, {"GET", 200, seen("r1", nil)}, {"PATCH b r1", 409, nil},
+		}, store.ErrStale, "stale", nil, []string{"a"}, 3},
+		{"stops on a conflict in the fresh read", []reply{
+			{"PATCH a r1", 403, nil}, {"GET", 200, seen("r2", map[string]Fields{"c": {Title: "theirs"}})},
+		}, ErrConflict, "live", nil, []string{"a"}, 3},
+		// The write landed, but its read-back was denied for a moment.
+		{"accepts a committed edit", []reply{
+			{"PATCH a r1", 403, nil}, {"GET", 200, seen("r2", map[string]Fields{"a": {Title: "one"}})},
+			{"PATCH b r2", 200, seen("r3", map[string]Fields{"a": {Title: "one"}, "b": two})},
+			{"PATCH c r3", 200, seen("r4", map[string]Fields{"a": {Title: "one"}, "b": two, "c": three})},
+		}, nil, "live", []string{"b", "c"}, nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := store.Snapshot{Graph: strand.Graph{ProjectID: "p", Nodes: []*strand.Node{
+				{ID: "a", Title: "one", Status: "open"}, {ID: "b", Title: "two", Status: "open"}, {ID: "c", Title: "three", Status: "open"},
+			}}}
+			st := &state{Name: "origin", URL: "https://sync.invalid", Version: 1, Other: otherFields(v), Server: *seen("r1", nil),
+				Base: map[string]Fields{"a": base, "b": base, "c": base}}
+			calls := 0
+			c := Client{Bearer: "synthetic", Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+				got := r.Method
+				if r.Method == http.MethodPatch {
+					var edit Patch
+					if err := json.NewDecoder(r.Body).Decode(&edit); err != nil {
+						t.Fatal(err)
+					}
+					got += " " + edit.ID + " " + edit.Revision
+				}
+				if calls == len(tc.script) || got != tc.script[calls].request {
+					t.Fatalf("request %d: unexpected %s", calls, got)
+				}
+				next := tc.script[calls]
+				calls++
+				w := httptest.NewRecorder()
+				w.WriteHeader(next.code)
+				if next.view != nil {
+					json.NewEncoder(w).Encode(next.view)
+				} else {
+					w.WriteString("server-only detail")
+				}
+				return w.Result(), nil
+			})}
+			dir := t.TempDir()
+			s := session{state: st, dir: dir, client: c, local: v}
+			err := s.transfer(t.Context(), "push")
+			report := s.report("live")
+			if tc.freshness != "live" {
+				report, err = s.failed(err)
+			}
+			var refused []string
+			for _, change := range report.Changes {
+				if change.Refused != "" {
+					refused = append(refused, change.ID)
+				}
+			}
+			if !errors.Is(err, tc.want) || calls != len(tc.script) || report.Freshness != tc.freshness || len(report.Changes) != tc.pending ||
+				!slices.Equal(report.Applied, tc.applied) || !slices.Equal(refused, tc.refused) {
+				t.Fatalf("%v after %d requests: %+v", err, calls, report)
+			}
+			data, jsonErr := json.Marshal(report)
+			if jsonErr != nil || bytes.Contains(data, []byte("server-only")) {
+				t.Fatalf("%v: %s", jsonErr, data)
+			}
+			// The edit stays pending, so a later push tries it again.
+			saved, loadErr := load(dir, "origin", "p")
+			if tc.want == ErrRefused && (loadErr != nil || saved.Base["a"] != base || saved.Failure != "" || len(saved.plans(v, false)) != tc.pending) {
+				t.Fatalf("refusal changed the saved base: %v %+v", loadErr, saved)
+			}
+		})
+	}
+}
+
 func TestPatchBoundary(t *testing.T) {
 	for _, body := range []string{
 		`{"id":"b","title":"new"}`,

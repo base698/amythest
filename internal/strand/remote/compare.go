@@ -30,6 +30,7 @@ type Change struct {
 	Incoming    []string `json:"incoming,omitempty"`
 	Conflicts   []string `json:"conflicts,omitempty"`
 	Unsupported string   `json:"unsupported,omitempty"`
+	Refused     string   `json:"refused,omitempty"` // by the server, during this push
 	Base        *Fields  `json:"base,omitempty"`
 	Local       *Fields  `json:"local,omitempty"`
 	Server      *Fields  `json:"server,omitempty"`

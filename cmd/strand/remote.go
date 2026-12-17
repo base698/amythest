@@ -167,6 +167,9 @@ func formatReport(r remote.Report) string {
 		if c.Unsupported != "" {
 			fmt.Fprintf(&b, "Unsent   %s  %s\n", c.ID, c.Unsupported)
 		}
+		if c.Refused != "" {
+			fmt.Fprintf(&b, "Refused  %s  %s\n", c.ID, c.Refused)
+		}
 		if len(c.Conflicts) > 0 {
 			fmt.Fprintf(&b, "Conflict %s  %s\n", c.ID, strings.Join(c.Conflicts, ", "))
 			show := func(label string, fields *remote.Fields) {
@@ -206,6 +209,8 @@ func (e remoteFailure) Error() string {
 		code = "offline"
 	case errors.Is(e.err, remote.ErrUnsupported):
 		code = "unsupported"
+	case errors.Is(e.err, remote.ErrRefused):
+		code = "refused"
 	case errors.Is(e.err, access.ErrUnauthenticated):
 		code = "unauthenticated"
 	case errors.Is(e.err, access.ErrForbidden):

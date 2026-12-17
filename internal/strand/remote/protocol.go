@@ -32,6 +32,7 @@ var (
 	ErrProtocol    = errors.New("invalid Strand sync request or response")
 	ErrConflict    = errors.New("conflicting edits, compare both versions before resolving")
 	ErrUnsupported = errors.New("changes outside content sync remain, inspect remote status")
+	ErrRefused     = errors.New("server refused edits to some beads, inspect the report before retrying")
 )
 
 // Fields is the complete sync surface. In particular, accepting a replica's

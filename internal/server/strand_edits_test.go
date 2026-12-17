@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -384,5 +385,195 @@ func TestStrandEditUnsupportedChanges(t *testing.T) {
 		if !errors.Is(err, errStrandEditUnsupported) || edit.Title != nil {
 			t.Fatalf("unsafe plan %v", edge)
 		}
+	}
+}
+
+// pausedBD stands in for bd on PATH. It logs every write and can wait before a
+// chosen command. Only the server uses it, so set up the project first.
+type pausedBD struct{ dir string }
+
+func pauseBD(t *testing.T) pausedBD {
+	t.Helper()
+	real, err := exec.LookPath("bd")
+	syncMust(t, err)
+	bin, b := t.TempDir(), pausedBD{t.TempDir()}
+	script := fmt.Sprintf(`#!/bin/sh
+for arg; do
+	case "$arg" in update|batch|create) echo "$arg" >> %[1]q/writes;; esac
+	if [ -e %[1]q/hold ] && [ "$arg" = "$(cat %[1]q/hold)" ]; then
+		: > %[1]q/started
+		while [ -e %[1]q/hold ]; do sleep 0.02; done
+	fi
+done
+exec %[2]q "$@"
+`, b.dir, real)
+	syncMust(t, os.WriteFile(filepath.Join(bin, "bd"), []byte(script), 0700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return b
+}
+
+func (b pausedBD) writes(t *testing.T) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(b.dir, "writes"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return strings.Count(string(data), "\n")
+}
+
+func (b pausedBD) release(t *testing.T) {
+	t.Helper()
+	syncMust(t, errors.Join(os.Remove(filepath.Join(b.dir, "hold")), os.Remove(filepath.Join(b.dir, "started"))))
+}
+
+func waitClosed(t *testing.T, what string, c <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-c:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for " + what)
+	}
+}
+
+// leave sends one request over a real connection and drops it while bd waits
+// before the named command. bd stays paused until release. The returned channel
+// closes when the handler has finished.
+func (b pausedBD) leave(t *testing.T, f editFixture, command, method, path, body string) <-chan struct{} {
+	t.Helper()
+	gone, done := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		go func() { <-r.Context().Done(); close(gone) }()
+		f.server.handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	syncMust(t, os.WriteFile(filepath.Join(b.dir, "hold"), []byte(command), 0600))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r, err := http.NewRequestWithContext(ctx, method, srv.URL+path+"?project=fixture", strings.NewReader(body))
+	syncMust(t, err)
+	r.Header.Set("Content-Type", "application/json")
+	syncBrowser(f)(r)
+	reply := make(chan error, 1)
+	go func() {
+		res, err := srv.Client().Do(r)
+		if err == nil {
+			res.Body.Close()
+			err = fmt.Errorf("unexpected reply %d", res.StatusCode)
+		}
+		reply <- err
+	}()
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(b.dir, "started")); err == nil {
+			break
+		}
+		select {
+		case err := <-reply:
+			t.Fatalf("%s %s ended before bd %s: %v", method, path, command, err)
+		default:
+		}
+		if time.Now().After(end) {
+			t.Fatal("bd never reached " + command)
+		}
+	}
+	cancel()
+	if err := <-reply; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	waitClosed(t, "the server to see the client leave", gone)
+	return done
+}
+
+func noStrandJournal(t *testing.T, repo string) {
+	t.Helper()
+	if _, err := os.Lstat(filepath.Join(repo, ".beads", "strand-pending.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("an unfinished write blocks the project", err)
+	}
+}
+
+func TestStrandEditClientLeaves(t *testing.T) {
+	dir, run := syncReplica(t)
+	run("create", "--id=wg-b", "--title=Dependency")
+	base, err := store.Open(t.Context(), dir)
+	syncMust(t, err)
+	v, err := base.Read(t.Context())
+	syncMust(t, err)
+	f, src := newEditFixture(t), editSource(dir, v.ProjectID)
+	f.mount(t, src)
+	a := f.server.strandEditProjects(os.Getenv("AMYTHEST_STRAND_EDITS"), map[string]string{"fixture": f.view})["fixture"].authority
+	syncMust(t, base.ForRequest(a, access.Proof{}).EnableGates(t.Context(), v.Revision, nil))
+	bd := pauseBD(t)
+	load := func() (view strandEditResponse) {
+		t.Helper()
+		syncMust(t, json.Unmarshal([]byte(f.call(t, "GET", "", 200)), &view))
+		return view
+	}
+	patch := func(revision, title string, add ...strand.Dependency) string {
+		b, err := json.Marshal(strandEditPatch{ProjectID: v.ProjectID, Revision: revision, Bead: "wg-a", Title: &title, Add: add})
+		syncMust(t, err)
+		return string(b)
+	}
+
+	// Reads still stop with their client, and so does a save that the store
+	// hasn't accepted. Nothing releases bd here until the handler is done.
+	start := load()
+	waitClosed(t, "the abandoned read", bd.leave(t, f, "list", "GET", strandEditsPath, ""))
+	bd.release(t)
+	waitClosed(t, "the save that never began", bd.leave(t, f, "context", "PATCH", strandEditsPath, patch(start.Revision, "Too early")))
+	bd.release(t)
+	if next := load(); next.Revision != start.Revision || bd.writes(t) != 0 {
+		t.Fatal("an abandoned request changed the project")
+	}
+
+	// A save that reached bd is finished exactly once, in both of its steps.
+	for _, tc := range []struct {
+		command, title string
+		add            []strand.Dependency
+		writes         int
+	}{
+		{"update", "First", nil, 1},
+		{"batch", "Second", []strand.Dependency{{Type: "blocks", Target: "wg-b"}}, 2},
+	} {
+		before, wrote := load(), bd.writes(t)
+		body := patch(before.Revision, tc.title, tc.add...)
+		done := bd.leave(t, f, tc.command, "PATCH", strandEditsPath, body)
+		// The page comes back and saves again while the first one still runs.
+		again := make(chan int, 1)
+		go func() {
+			r := httptest.NewRequest("PATCH", strandEditsPath+"?project=fixture", strings.NewReader(body))
+			r.Header.Set("Content-Type", "application/json")
+			syncBrowser(f)(r)
+			w := httptest.NewRecorder()
+			f.server.handler.ServeHTTP(w, r)
+			again <- w.Code
+		}()
+		bd.release(t)
+		waitClosed(t, "the abandoned save", done)
+		noStrandJournal(t, dir)
+		if code := <-again; code != 409 {
+			t.Fatalf("repeated save got %d", code)
+		}
+		after := load()
+		if !editContainsTitle(after, tc.title) || after.Revision == before.Revision || bd.writes(t) != wrote+tc.writes {
+			t.Fatalf("%s: %d writes: %+v", tc.command, bd.writes(t)-wrote, after)
+		}
+		f.call(t, "PATCH", body, 409)
+		if bd.writes(t) != wrote+tc.writes {
+			t.Fatal("saved twice")
+		}
+	}
+}
+
+func TestStrandWriteContextIsBounded(t *testing.T) {
+	type key struct{}
+	parent, cancel := context.WithCancel(context.WithValue(t.Context(), key{}, "kept"))
+	cancel()
+	ctx, stop := strandWriteContext(parent)
+	end, ok := ctx.Deadline()
+	if left := time.Until(end); ctx.Err() != nil || !ok || left <= 0 || left > strandSyncWriteLimit || ctx.Value(key{}) != "kept" {
+		t.Fatal(ctx.Err(), ok, left)
+	}
+	if stop(); !errors.Is(ctx.Err(), context.Canceled) {
+		t.Fatal("the handler can't release it")
 	}
 }

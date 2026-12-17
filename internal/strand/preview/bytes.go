@@ -28,7 +28,7 @@ func open(ctx context.Context, store storage.Store, pin artifact.Pointer) (io.Re
 		return nil, err
 	}
 	switch store.(type) {
-	case *storage.Local, *storage.SFTP, *gcs.Store:
+	case *storage.Local, *storage.Shared, *storage.SFTP, *gcs.Store:
 		if f, ok := rc.(io.ReadSeekCloser); ok {
 			return f, nil
 		}

@@ -6,7 +6,8 @@ catalog and verified Strand projects. By default the control is absent.
 The web integration saves personal preferences and text drafts, and previews
 routes. It cannot launch, resume, cancel, move or focus terminals.
 `amy workspace strand` [reads the same selection](#reading-it-in-a-terminal)
-in a terminal.
+in a terminal, and **Workspace** in the Herdr Strand panel
+[shows it there](#reading-it-in-herdr).
 
 ## Using the picker
 
@@ -73,6 +74,30 @@ Machine and workspace IDs must be exact and given together. The command
 doesn't infer them from the Herdr pane or a workspace name, as the same ID can
 exist on another machine. Plain output shows only the length of a private
 draft. `-json` includes its text, so keep that output out of shared logs.
+
+## Reading it in Herdr
+
+The optional Strand mod shows the same selection when it reads Amythest. It
+needs the `amy` command and settings above, and no setting of its own.
+
+1. Choose **Workspace** at the top of the Strand panel, then the exact
+   workspace by ID and machine. The list holds only workspaces your sign-in
+   may read. **Last used on the web** marks the one last selected there.
+2. The view shows the paired Strand, the selected bead, both routing
+   preferences and whether a private draft is saved. The draft's text never
+   reaches the panel.
+3. **Open this bead** shows the bead in the panel, under its project.
+   **Open in Amythest** opens the same link as the web picker in your browser.
+   Both read the pairing again first. If it changed, the panel shows the new
+   pairing and opens nothing.
+4. **Refresh** reads again. **Workspaces**, **Strand** or Escape goes back.
+
+Herdr reports no verified machine ID for its own workspace, so the panel asks
+each time instead of matching on an ID or name. It doesn't save the choice.
+It can't pair, change a preference, start a session or move focus. Without
+`amy` or with the `local` viewer there is no **Workspace** button. If the
+picker is disabled or denied, the view says so and the rest of the panel works
+as before.
 
 ## Private configuration
 
@@ -173,9 +198,11 @@ the Go package also supports an empty world.
 
 ## Remaining host connections
 
-- **Herdr Strand** can use `State.Pick` and `Store.Update` for the
-  verified workspace. For an existing pane use `State.ResolveJump` with the
-  exact bead association and fresh live inventory on this machine. Keep
+- **Herdr Strand** has the read-only view above. Selecting the open workspace
+  automatically needs a verified machine ID from Herdr. Pairing from Herdr can
+  use `State.Pick` and `Store.Update` for the verified workspace. For an
+  existing pane use `State.ResolveJump` with the exact bead association and
+  fresh live inventory on this machine. Keep
   that target host-side. On click call `Store.RecheckJump` with refreshed
   evidence before Herdr's guarded **Jump to workspace** focus branch.
   Require the provider-qualified session ID or original terminal ID and
@@ -225,6 +252,8 @@ go vet -mod=readonly ./internal/strand/pairing ./internal/server ./internal/apic
 node --experimental-strip-types --test web/kanban-ui/strandPicker.test.ts
 node_modules/.bin/tsc --noEmit --strict --allowImportingTsExtensions --jsx react-jsx --target es2022 --module esnext --moduleResolution bundler --skipLibCheck web/kanban-ui/StrandWorkspace.tsx
 node web/kanban-ui/StrandPicker.dom.mjs /path/to/existing/linkedom
+node --test herdr/mods/strand/*.test.mjs
+python3 -B -m unittest discover -s herdr/mods/strand -p 'test_*.py'
 ```
 
 The server tests generate isolated authenticated sessions, enrolled stores
@@ -234,5 +263,7 @@ runs the real StrandWorkspace React tree against the private HTTP mux through
 pipes. There is no listener, network or live service. Without that path the
 integrated DOM check skips. The `amy` tests run the whole private server on a
 temporary loopback listener and compare the command with the web response
-after each switch, restart, unpair and revocation. These tests do not verify native Herdr focus,
+after each switch, restart, unpair and revocation. The Herdr tests drive the
+real view with a synthetic host, and the real bridge with a synthetic `amy`.
+These tests do not verify native Herdr rendering or focus,
 production credentials, actual Dolt behavior or browser layout.

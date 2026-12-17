@@ -43,7 +43,7 @@ shape with a placeholder manifest pin.
 1. Provision `<data_dir>/strand-objects` as a private `storage.Local` store
    outside the served vault. A publisher can use `gcs.Publish` with that
    local destination to write the files and their [manifest](strand-artifacts.md).
-   Keep the directory and its ancestors stable. The server never publishes
+   For shared storage, [copy the payloads](strand-storage.md#server-storage) before enabling a grant. Keep the directory and its ancestors stable. The server never publishes
    files through these routes.
 2. Supply the manifest pointer's exact OID and byte size from a trusted
    publication record. Set `project` to the inspector's verified project ID
@@ -193,6 +193,6 @@ STRAND_ARTIFACT_BROWSER=/path/to/playwright-core node --experimental-strip-types
 The browser fixture intercepts requests offline and uses a temporary context
 and synthetic Lax cookie. No listener or real account is needed. The package
 also tests an in-memory [GCS](strand-gcs.md) transport and offline cache
-reads. The private server mount currently uses only the local store. Remote
-provisioning, automatic publication refresh, automatic attachment discovery
-in Herdr and real backend checks remain outside this wiring.
+reads. The private server uses local storage by default and supports an
+explicit encrypted shared directory. Provisioning the share and refreshing
+publication grants remain operator actions.

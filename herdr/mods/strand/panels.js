@@ -3,6 +3,7 @@ import { h_flex, v_flex, Input } from "gpui-base";
 import { closeOverlay, props, pickFiles, pickFolder, focused } from "herdr";
 import { TYPES, basename, gateReady, statusOf, beadActivity, isTest, testBoard, hierarchy, ancestors, jumpLabel, strandArtifactLink } from "./graph.js";
 import { drawing, icon, when } from "./draw.js";
+import { spaceLabel } from "./workspace.js";
 
 const row = () => h_flex().items_center().flex_none();
 const filler = () => div().flex_1();
@@ -648,6 +649,46 @@ function beadRail(ui, c) {
         .child(icon(f.kind, c.blue, 16)).child(text(f.title).flex_1()).child(text("↗")))));
 }
 
+function workspacePage(ui, c) {
+  const { space, spaces, last, pairing, loading, opening, error } = ui.workspacePanel;
+  const fact = (label, title, detail) => row().gap(14).items_start()
+    .child(div().w(62).flex_none().text_color(c.muted).child(label))
+    .child(v_flex().flex_1().min_w(0).gap(3).child(div().child(title).font_semibold().text_size(15))
+      .child(text(detail).text_size(12).text_color(c.muted).tooltip(detail)));
+  const note = label => div().child(label).text_color(c.muted);
+  const body = v_flex().id("workspace-pairing").flex_1().min_h(0).overflow_y_scrollbar().p(24).gap(12)
+    .when(!!loading, d => d.child(note("Reading the workspace picker…")))
+    .when(!!error, d => d.child(div().child(error).text_color(c.orange)));
+  if (!space && spaces) body
+    .child(note("Herdr has no verified machine ID for the open workspace. Choose the exact one to read. This doesn't pair anything or move focus."))
+    .children(spaces.map((s, i) => row().id("workspace-" + i).h(54).px(16).gap(12).rounded(9).bg(c.raised)
+      .border_1().border_color(c.border).hover(d => d.border_color(c.blue)).cursor_pointer()
+      .on_click((_, cx) => ui.readWorkspace(cx, s))
+      .child(text(spaceLabel(s)).font_semibold().flex_1())
+      .when(last?.machine === s.machine && last?.id === s.id, d => d.child(text("Last used on the web").text_size(12).text_color(c.muted)))
+      .when(!s.online, d => d.child(text("Offline").text_size(12).text_color(c.muted)))
+      .child(icon("chevron-right", c.muted))));
+  if (pairing?.state === "none") body.child(note("No Strand is selected in this workspace. Choose one in Workspace on the Strand web page."));
+  else if (pairing) {
+    const moved = pairing.state === "moved";
+    const notes = [pairing.pinned && "Default for new sessions here", pairing.launch && "Launches prefer this workspace",
+      pairing.draft && "Private draft saved on the web"].filter(Boolean);
+    body.child(fact("Strand", pairing.title, pairing.projectId + " / " + pairing.graph))
+      .child(moved ? fact("Bead", pairing.bead.id, "No longer in this Strand. Choose another on the web.") :
+        fact("Bead", pairing.bead.title, pairing.projectId + " / " + pairing.bead.id))
+      .when(!!notes.length, d => d.child(note(notes.join("   ·   "))))
+      .when(!moved, d => d.child(row().gap(8).mt(6)
+        .child(button(c, "pairing-open", opening ? "Checking…" : "Open this bead", cx => ui.openPairing(cx), true))
+        .child(button(c, "pairing-web", "Open in Amythest ↗", cx => ui.openPairing(cx, true)))));
+  }
+  return v_flex().flex_1().min_h(0)
+    .child(row().h(48).px(16).gap(10).border_b_1().border_color(c.border)
+      .child(button(c, "workspace-back", space ? "← Workspaces" : "← Strand", cx => ui.workspaceBack(cx)))
+      .child(text(space ? spaceLabel(space) + (space.online === false ? " (offline)" : "") : "Workspace pairing").font_semibold().flex_1().text_size(15))
+      .child(button(c, "workspace-refresh", "Refresh", cx => ui.readWorkspace(cx, space), false, "refresh")))
+    .child(body);
+}
+
 // Only explicit local matches open the native inspector. Server-supplied
 // terminal commands and paths are never used to jump to a session.
 function serverPanel(ui, c) {
@@ -656,11 +697,15 @@ function serverPanel(ui, c) {
     .child(icon("graph", c.blue, 22)).child(text("Strand").text_size(17).font_semibold())
     .child(button(c, "server", "Amythest", cx => ui.readServer(cx), true))
     .child(button(c, "local", "Local Beads", cx => ui.local(cx)))
+    .when(!!data || !!ui.error, d => d.child(button(c, "workspace", "Workspace", cx => ui.readWorkspace(cx), !!ui.workspacePanel)
+      .tooltip("Read the Strand and bead selected for a workspace in the web picker")))
     .child(text(data?.base?.split("/")[2] || "").text_color(c.muted).flex_1())
     .child(text("Read-only").text_color(c.graphInk).tooltip("Counts use Amythest bead status. Choose Local Beads for live session activity."))
-    .child(button(c, "server-reload", "", cx => ui.readServer(cx, data?.project, ui.scope, ui.activityKind), false, "refresh").tooltip("Refresh from Amythest"))
+    .child(button(c, "server-reload", "", cx => ui.workspacePanel ? ui.readWorkspace(cx, ui.workspacePanel.space) :
+      ui.readServer(cx, data?.project, ui.scope, ui.activityKind), false, "refresh").tooltip("Refresh from Amythest"))
     .child(button(c, "dismiss", "", () => closeOverlay(props().overlay), false, "x"));
   const panel = v_flex().flex_1().min_h(0).child(top);
+  if (ui.workspacePanel) return panel.child(workspacePage(ui, c));
   if (!data) return panel.child(text(ui.error || "Opening Strand…").m(22).text_color(ui.error ? c.orange : c.muted));
   if (!scene) {
     const projects = data.projects || [];
@@ -714,7 +759,8 @@ export function render(ui, c) {
     .track_focus(ui.handle).on_key_down((e, cx) => {
       if (ui.page === "server") {
         if (e.key !== "escape") return;
-        if (ui.activityKind) ui.activityKind = null;
+        if (ui.workspacePanel) ui.workspaceBack(cx);
+        else if (ui.activityKind) ui.activityKind = null;
         else if (ui.beadPanel) ui.beadPanel = null;
         else if (ui.canvasPanel) ui.canvasPanel = null;
         else ui.serverBack(cx);

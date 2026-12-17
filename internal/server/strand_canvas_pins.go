@@ -118,7 +118,7 @@ func strandCanvasScene(c *canvas.Store, expected canvas.Meta) ([]byte, error) {
 
 // Append to the existing result. Re-sharing replaces only this drawing's
 // selection in place. Earlier bytes and all other inputs remain available.
-func (l strandCanvasLink) attach(ctx context.Context, objects storage.Store, m artifact.Manifest, author string, rev int64, scene []byte) (artifact.Manifest, error) {
+func (l strandCanvasLink) attach(ctx context.Context, links, objects storage.Store, m artifact.Manifest, author string, rev int64, scene []byte) (artifact.Manifest, error) {
 	linked, pins, err := strandCanvasIndex(l.BeadRef, m)
 	if err != nil {
 		return m, err
@@ -127,7 +127,7 @@ func (l strandCanvasLink) attach(ctx context.Context, objects storage.Store, m a
 	m.Inputs = slices.Clone(m.Inputs)
 	if !linked[l.ID] {
 		p, raw := l.pointer(author)
-		if err := objects.Put(ctx, p, bytes.NewReader(raw)); err != nil {
+		if err := links.Put(ctx, p, bytes.NewReader(raw)); err != nil {
 			return m, err
 		}
 		m.Artifacts = append(m.Artifacts, p)

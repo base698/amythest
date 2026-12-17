@@ -167,6 +167,11 @@ func (s *Server) serveStrandInbox(w http.ResponseWriter, r *http.Request, dir st
 		prompt, err = service.Begin(ctx, req)
 		out = map[string]string{"prompt": prompt}
 	case write:
+		// One decision can take several journaled writes. Finish it once, even
+		// if the person closes the page. Asking for a prompt records nothing,
+		// so that still stops with its client.
+		ctx, cancel := strandWriteContext(ctx)
+		defer cancel()
 		out, err = service.Decide(ctx, req)
 	default:
 		var queue inbox.Queue

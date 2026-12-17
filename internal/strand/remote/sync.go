@@ -27,6 +27,7 @@ type session struct {
 	local   store.Snapshot
 	replica *store.Store
 	applied []string
+	refused map[string]bool // beads whose edit got a 403 during this push
 }
 
 // Sync opens only the explicitly selected replica. The authority can only
@@ -117,7 +118,7 @@ func (c Client) Sync(ctx context.Context, o Options) (Report, error) {
 	case "resolve":
 		err = s.resolve(ctx, o)
 	}
-	if err != nil && !errors.Is(err, ErrConflict) && !errors.Is(err, ErrUnsupported) {
+	if err != nil && !errors.Is(err, ErrConflict) && !errors.Is(err, ErrUnsupported) && !errors.Is(err, ErrRefused) {
 		return s.failed(err)
 	}
 	return s.report("live"), err
@@ -173,13 +174,53 @@ func (s *session) report(freshness string) Report {
 			r.Retry = "Inspect the writer and run remote check before retrying."
 		}
 	}
+	var conflict, refused bool
 	for _, p := range s.plans(s.local, false) {
-		r.Changes = append(r.Changes, p.Change)
-		if len(p.Conflicts) > 0 && s.Failure == "" {
-			r.Retry = "Inspect both values with remote check, then resolve the conflict before retrying."
+		if s.refused[p.ID] && p.push.editable() {
+			refused = true
+			p.Refused = s.refusal(p.ID)
 		}
+		conflict = conflict || len(p.Conflicts) > 0
+		r.Changes = append(r.Changes, p.Change)
+	}
+	switch {
+	case s.Failure != "":
+	case conflict:
+		r.Retry = "Inspect both values with remote check, then resolve the conflict before retrying."
+	case refused && len(s.applied) > 0:
+		r.Retry = "The server accepted other edits from this token. The refused beads may be closed or archived there. Reopen them on the server or undo the local edits, which are kept, then push again."
+	case refused:
+		r.Retry = "The server allows reads but refused these edits. The beads may be closed or archived there, or this token may lack edit access. The local edits are kept."
 	}
 	return r
+}
+
+// A 403 carries no reason, and the server's bead status is not part of sync.
+// State only what this checkout already knows.
+func (s *session) refusal(id string) string {
+	for _, n := range s.local.Nodes {
+		if n.ID == id && (n.Status == "closed" || n.Status == "archived") {
+			return "refused by the server, " + n.Status + " in this checkout"
+		}
+	}
+	return "refused by the server"
+}
+
+// Set one refused edit aside so that independent edits can continue. The first
+// refusal is checked against a fresh read. If that is denied too, the token
+// has lost the project, so stop instead of trying every remaining bead.
+func (s *session) refuse(ctx context.Context, id string) error {
+	if s.refused == nil {
+		if err := s.fetch(ctx, nil); err != nil {
+			return err
+		}
+		if err := s.checkpoint(); err != nil {
+			return err
+		}
+		s.refused = map[string]bool{}
+	}
+	s.refused[id] = true
+	return nil
 }
 
 func (s *session) updateLocal(ctx context.Context, id string, p Patch) error {
@@ -200,6 +241,7 @@ func (s *session) updateLocal(ctx context.Context, id string, p Patch) error {
 
 // Recompute after every guarded write. A stale response stops the command.
 // There is no retry loop, and no attempt to replay a previous request body.
+// Each refused bead is tried once per push.
 func (s *session) transfer(ctx context.Context, op string) error {
 	for {
 		plans := s.plans(s.local, false)
@@ -208,11 +250,15 @@ func (s *session) transfer(ctx context.Context, op string) error {
 				return ErrConflict
 			}
 		}
-		var unsupported bool
+		var unsupported, refused bool
 		var next *plan
 		for i, p := range plans {
 			if p.Unsupported != "" {
 				unsupported = true
+				continue
+			}
+			if op == "push" && p.push.editable() && s.refused[p.ID] {
+				refused = true
 				continue
 			}
 			if op == "push" && p.push.editable() || op == "pull" && p.pull.editable() {
@@ -221,6 +267,9 @@ func (s *session) transfer(ctx context.Context, op string) error {
 			}
 		}
 		if next == nil {
+			if refused {
+				return ErrRefused
+			}
 			if unsupported {
 				return ErrUnsupported
 			}
@@ -229,7 +278,14 @@ func (s *session) transfer(ctx context.Context, op string) error {
 		if op == "push" {
 			p := next.push
 			p.Revision, p.ID = s.Server.Revision, next.ID
-			if err := s.fetch(ctx, &p); err != nil {
+			err := s.fetch(ctx, &p)
+			if errors.Is(err, access.ErrForbidden) {
+				if err := s.refuse(ctx, next.ID); err != nil {
+					return err
+				}
+				continue
+			}
+			if err != nil {
 				return err
 			}
 		} else if err := s.updateLocal(ctx, next.ID, next.pull); err != nil {

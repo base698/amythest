@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -115,13 +116,19 @@ func (s *Server) mountStrandEdits(views map[string]string) {
 				return
 			}
 		}
-		base, err := store.Open(r.Context(), p.repo)
+		ctx := r.Context()
+		base, err := store.Open(ctx, p.repo)
 		if err != nil {
 			strandEditError(w, err)
 			return
 		}
+		if patch != nil {
+			var cancel context.CancelFunc
+			ctx, cancel = strandWriteContext(ctx)
+			defer cancel()
+		}
 		client := base.ForRequest(p.authority, proof)
-		next, err := strandEditSync(r.Context(), client, p.id, r.Header.Values("If-Match"), patch)
+		next, err := strandEditSync(ctx, client, p.id, r.Header.Values("If-Match"), patch)
 		if err != nil {
 			strandEditError(w, err)
 			return
@@ -129,6 +136,14 @@ func (s *Server) mountStrandEdits(views map[string]string) {
 		w.Header().Set("ETag", `"`+next.revision+`"`)
 		s.writeJSON(w, next.response(alias, canEdit))
 	})
+}
+
+// strandWriteContext lets an accepted write finish after its client leaves. The
+// store journals each write before it runs bd. Stopping there would strand the
+// journal, and every read of the project would fail until an operator recovered
+// it. Use it for one write, never for a read, and never to try a write again.
+func strandWriteContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), strandSyncWriteLimit)
 }
 
 type strandEditProject struct {
