@@ -520,7 +520,7 @@ esac
 		t.Fatal(p, err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(dir, "calls"))
-	want := "run --json --bg --no-parent --name wg-1 --label strand.run=k1 --label workgraph.bead=wg-1 --label herdr.space=space-1 --cwd /work -- /bin/sh -c check"
+	want := "run --json --bg --no-parent --name wg-1-k1 --label strand.run=k1 --label workgraph.bead=wg-1 --label herdr.space=space-1 --cwd /work -- /bin/sh -c check"
 	if got := strings.Split(string(raw), "\nget\n")[0]; got != strings.ReplaceAll(want, " ", "\n")+"\na b; $(c)" {
 		t.Fatal(got)
 	}

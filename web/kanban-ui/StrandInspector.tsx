@@ -8,7 +8,7 @@ import { StrandHistoryInspector } from './StrandHistoryInspector'
 import { KANBAN_MOUNT, NOTES_BASE } from './mount.ts'
 import { StrandNotesInspector } from '../src/strandNotesInspector'
 import { StrandArtifacts } from './StrandArtifacts'
-import { asCard, isPrerequisite, linkError, reaches, strandPath, type Bead, type Draft, type Hierarchy } from './strandViews.ts'
+import { asCard, waitReasons, isPrerequisite, linkError, reaches, strandPath, type Bead, type Draft, type Hierarchy } from './strandViews.ts'
 
 type Props = {
   node: Bead; hierarchy: Hierarchy; draft?: Draft; hidden: boolean
@@ -25,6 +25,7 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
   const [kind, setKind] = useState('blocks')
   const { nodes, children, ordered } = hierarchy
   const card = asCard(node)
+  const waits = waitReasons(node, nodes)
   // The workspace passes its session and draft base in the existing edit
   // control. Its history refresh counter is not a store revision.
   const edits = isValidElement<StrandEditsProps>(saveControl) && saveControl.type === StrandEdits &&
@@ -61,9 +62,18 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
       <span className="card-state" data-status={node.column}>{node.status.replaceAll('_', ' ')}</span>
       <span>{node.type}</span><span>P{node.priority}</span>
       {node.archived && <span>Archived</span>}
-      {node.blocked && <span className="strand-held">Blocked</span>}
+      {!!waits.length && <span className="strand-held">{node.card ? 'Blocked' : 'Waiting'}</span>}
       {node.assignee && <span>{node.assignee}</span>}
     </div>
+    {!!waits.length && <section className="strand-reasons">
+      <h3>{node.card ? 'Why this card is blocked' : 'What’s holding this up'}</h3>
+      {waits.map(({ id, label, title }, i) => <p key={i}>{label}{' '}
+        {id ? <button type="button" onClick={() => onSelect(id)}>{title} ›</button> : title}
+      </p>)}
+      {waits.some(w => w.kind === 'approval') && !source?.projectId &&
+        <p>This snapshot does not include approval decisions. Check the source workgraph for the latest review.</p>}
+      {node.card && <p>The board records a flag only. Check the original card and its comments for context.</p>}
+    </section>}
     <CardSections prefix="strand" cardId={node.id} selected={section} workEnabled={false} disabled={false} onSelect={setSection} />
     <div role="tabpanel" id="strand-panel-canvas" aria-labelledby="strand-tab-canvas" hidden={section !== 'canvas'}>
       <Activity mode={section === 'canvas' ? 'visible' : 'hidden'}>
@@ -125,7 +135,9 @@ export function StrandInspector({ node, hierarchy, draft, hidden, source, editab
               csrf={source.projectId ? canvasCSRF : edits.csrf} />}
           <StrandArtifacts project={source.projectId || source.project} bead={node.id} />
         </Fragment>}
-      {node.parent && link(node.parent, 'Parent')}
+      {node.parent && link(node.parent, node.parent === hierarchy.root?.id ? 'Project' : 'Parent')}
+      {!!node.inputs?.length && <><h3>Handoffs</h3>
+        {node.inputs.map(id => <div key={id}>{link(id, 'Input from')}</div>)}</>}
       <h3>Dependencies</h3>
       {editing && <form className="strand-edit" onSubmit={event => {
         event.preventDefault()

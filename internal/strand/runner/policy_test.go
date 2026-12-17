@@ -44,6 +44,13 @@ func TestExplicitOrdersOnly(t *testing.T) {
 		t.Fatal("inspect changed something")
 	}
 
+	// An interrupted write is reported, not repaired.
+	pending := true
+	cut := l.runner(func(c *Config) { c.Store = cutOff{l.project(), &pending} })
+	if _, err := cut.Inspect(ctx); !errors.Is(err, store.ErrPending) || !pending {
+		t.Fatal(err, pending)
+	}
+
 	r = l.runner(func(c *Config) { c.HerdrQueue = false })
 	if out := l.sweep(r); len(out.Launched) != 1 || out.Launched[0].Bead != l.at("mine") || len(out.Waiting) != 1 {
 		t.Fatalf("%+v", out)

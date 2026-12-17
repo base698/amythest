@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cardCanvases } from './CardCanvasData.ts'
-import { layoutGraph } from './strandLayout.ts'
+import { layoutGraph, workgraphScene } from './strandLayout.ts'
 import {
-  ancestors, asCard, draftConflict, linkError, projectBeads, reaches, strandPath, strandRoute, visibleBeads,
+  ancestors, asCard, draftConflict, linkedGraph, linkError, projectBeads, reaches, strandPath, strandRoute, visibleBeads, waitSummary,
   type Bead, type Drafts, type StrandRoute,
 } from './strandViews.ts'
 
@@ -109,4 +109,45 @@ test('an issue ID matching a board card cannot inherit its Canvas placement', ()
   const read = (text: string) => cardCanvases([canvas], at, text, 'https://test.local/kanban/_strand', '/', [], true)
   assert.equal(read('').linked.length, 0)
   assert.equal(read('/canvas/abcdefghijkl').linked.length, 1)
+})
+
+test('an enclosing epic stays addressable but never connects unrelated cards', () => {
+  const root = task('board', { type: 'epic' })
+  const a = task('first', { parent: root.id, card: { board: 'one', id: 'a' } })
+  const b = task('second', { parent: root.id, card: { board: 'one', id: 'b' }, blocked: true })
+  const tree = projectBeads([root, a, b], new Map())
+  assert.equal(tree.root?.id, 'board')
+  assert.deepEqual(visibleBeads(tree, '', '').map(n => n.id), ['first', 'second'])
+  assert.deepEqual(layoutGraph(tree.ordered).edges, [])
+  assert.equal(tree.activity.get(root.id)?.waiting, 1)
+  assert.match(waitSummary(b, tree.nodes), /original card/)
+  assert.equal(visibleBeads(projectBeads([root], new Map()), '', '').length, 1)
+  const link = { project: 'Build', bead: 'step', title: 'Step', state: 'open' }
+  a.related = [link]
+  assert.equal(linkedGraph({ project: 'List', nodes: [a, b] }), 'Build')
+  b.related = [{ ...link, project: 'Another' }]
+  assert.equal(linkedGraph({ project: 'List', nodes: [a, b] }), undefined)
+  const route: StrandRoute = { project: 'List', source: 'Build', scope: 'outline', bead: 'step', view: 'graph' }
+  assert.deepEqual(strandRoute(new URL(strandPath(route), 'https://example.test')), route)
+})
+
+test('workgraph handoffs fold onto immediate branches and drill back to their tasks', () => {
+  const group = (id: string, parent?: string) => task(id, { type: 'epic', workgraph: true, parent })
+  const first = task('first', { parent: 'build', title: 'Assemble' })
+  const last = task('last', { parent: 'check', blocked: true, inputs: ['build'], waiting: [{ kind: 'approval', bead: 'build' }] })
+  const other = task('other', { parent: 'check', inputs: ['build'], dependencies: [blocks('last')] })
+  const tree = projectBeads([group('root'), group('build', 'root'), first, group('check', 'root'), last, other], new Map())
+  const list = visibleBeads(tree, '', '')
+  const scene = workgraphScene(tree, '', '', list, false)
+  assert.deepEqual(scene.beads.map(n => n.id), ['build', 'check'])
+  assert.deepEqual(layoutGraph(scene.beads).edges, [{ from: 'build', to: 'check', type: 'handoff', kind: 'handoff' }])
+  const deep = workgraphScene(tree, '', 'last', list, false)
+  assert.equal(deep.scope, 'check')
+  assert.deepEqual(deep.beads.map(n => n.id), ['last', 'other'])
+  assert.equal(layoutGraph(deep.beads).edges[0].kind, 'blocks')
+  assert.equal(waitSummary(last, tree.nodes), 'Approval unconfirmed build')
+  assert.equal(tree.activity.get('check')?.waiting, 1)
+  assert.equal(tree.activity.get('root')?.waiting, 1)
+  assert.equal(workgraphScene(tree, '', '', [last], true).beads[0].id, 'last')
+  assert.deepEqual(tree.nodes.get('last')!.inputs, ['build'])
 })

@@ -41,13 +41,16 @@ type strandEditResponse struct {
 }
 
 func (v strandEditRead) response(alias string, canEdit bool) strandEditResponse {
-	view := projectView(alias, v.graph)
-	// Verified gate readiness supersedes the export's conservative evaluation.
-	for i, n := range view.Nodes {
-		if task := v.reviews.Tasks[n.ID]; task != nil {
-			view.Nodes[i].Blocked = task.Block() || task.Readiness.Blocked
+	// Verified holds must replace both the export's badge and its explanation.
+	verified := make(map[string]strand.Readiness, len(v.reviews.Tasks))
+	for id, task := range v.reviews.Tasks {
+		if task != nil {
+			r := task.Readiness
+			r.Blocked = r.Blocked || task.Block()
+			verified[id] = r
 		}
 	}
+	view := projectViewWithReadiness(alias, v.graph, verified)
 	return strandEditResponse{view, v.graph.ProjectID, v.revision, canEdit}
 }
 

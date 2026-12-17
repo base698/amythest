@@ -215,3 +215,33 @@ func TestStrandViewsPlainBD(t *testing.T) {
 		})
 	}
 }
+
+func TestStrandViewHandoffsAndWaits(t *testing.T) {
+	t.Setenv("KANBAN_ROOT", t.TempDir())
+	path := filepath.Join(t.TempDir(), "fixture.jsonl")
+	strandFixture(t, path, `{"id":"root","issue_type":"epic","status":"open","metadata":{"workgraph":{"id":"private-root","flows":[{"from":"workgraph:private-source","to":"workgraph:private-dest","gate":"approval","entry":"start"},{"from":"private-session","to":"private-next"}]}}}
+{"id":"source","issue_type":"epic","status":"open","parent":"root","metadata":{"workgraph":{"id":"private-source"}}}
+{"id":"dest","issue_type":"epic","status":"open","parent":"root","metadata":{"workgraph":{"id":"private-dest"}}}
+{"id":"start","issue_type":"task","status":"open","parent":"dest","metadata":{"workgraph":{"member":{"id":"private-start"}}}}
+{"id":"prior","issue_type":"task","status":"open","parent":"root","metadata":{"workgraph":{"member":{"id":"private-session"}}}}
+{"id":"next","issue_type":"task","status":"open","parent":"root","metadata":{"workgraph":{"member":{"id":"private-next"}}},"dependencies":[{"type":"blocks","depends_on_id":"start"}]}`)
+	t.Setenv("AMYTHEST_STRAND_VIEWS", `{"Demo":"`+path+`"}`)
+	w := strandRequest(t, privateTestServer(t))("GET", "?project=Demo")
+	var v strandView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || strings.Contains(w.Body.String(), "private-") {
+		t.Fatal("unexpected response or exposed metadata", w.Code)
+	}
+	nodes := map[string]strandViewNode{}
+	for _, n := range v.Nodes {
+		nodes[n.ID] = n
+	}
+	a, b := nodes["start"], nodes["next"]
+	if !nodes["root"].Workgraph || !a.Blocked || len(a.Inputs) != 1 || a.Inputs[0] != "source" ||
+		len(a.Waiting) != 1 || a.Waiting[0] != (strandWait{"approval", "source"}) {
+		t.Fatal(a)
+	}
+	if !b.Blocked || len(b.Inputs) != 1 || b.Inputs[0] != "prior" || len(b.Waiting) != 2 ||
+		b.Waiting[0] != (strandWait{"prerequisite", "start"}) || b.Waiting[1].Kind != "handoff" {
+		t.Fatal(b)
+	}
+}

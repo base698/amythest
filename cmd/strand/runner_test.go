@@ -775,3 +775,21 @@ func TestRunnerArguments(t *testing.T) {
 		t.Fatal(err, out.String())
 	}
 }
+
+func TestReportFromCleanShell(t *testing.T) {
+	dir := t.TempDir() + "/runner ' $top"
+	exe := filepath.Join(t.TempDir(), "strand's binary")
+	err := os.WriteFile(exe, []byte(`#!/bin/sh
+printf '%s\n' "$STRAND_RUNNER" "$STRAND_PROJECT" "$STRAND_BEAD" "$STRAND_RUN" "$@"
+`), 0700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := runner.RunRef{Bead: strand.BeadRef{Project: "project", Bead: "task-1"}, Key: "run-key"}
+	cmd := exec.Command("/bin/sh", "-c", strings.Split(runInstructions(exe, dir, ref), "\n")[1])
+	cmd.Env = []string{}
+	got, err := cmd.CombinedOutput()
+	if err != nil || string(got) != dir+"\nproject\ntask-1\nrun-key\nrunner\nreport\n--outcome\nsuccess\n" {
+		t.Fatalf("report lost the run identity: %q, %v", got, err)
+	}
+}

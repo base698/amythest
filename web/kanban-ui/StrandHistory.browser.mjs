@@ -55,6 +55,10 @@ try {
       if (url.pathname === '/notes/kanban/api/strand/edits') return route.fulfill({ status: 404 })
       if (q.get('project') === project) {
         if (url.pathname === '/notes/kanban/api/strand') return route.fulfill({ json: { project, nodes } })
+        if (url.pathname === '/notes/kanban/api/strand/notes' &&
+            nodes.some(n => n.id === q.get('bead')) && /^[a-f0-9]{64}$/.test(q.get('view_hash'))) {
+          return route.fulfill({ status: 404 })
+        }
         if (url.pathname === '/notes/kanban/api/strand/history') {
           const bead = q.get('bead')
           reads.push(bead)

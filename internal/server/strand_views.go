@@ -148,6 +148,9 @@ type strandViewNode struct {
 	Status        string              `json:"status"`
 	Column        strand.Column       `json:"column"`
 	Blocked       bool                `json:"blocked,omitempty"`
+	Waiting       []strandWait        `json:"waiting,omitempty"`
+	Inputs        []string            `json:"inputs,omitempty"`
+	Workgraph     bool                `json:"workgraph,omitempty"`
 	Archived      bool                `json:"archived,omitempty"`
 	Priority      int                 `json:"priority"`
 	Description   string              `json:"description,omitempty"`
@@ -166,17 +169,73 @@ type strandView struct {
 	Nodes   []strandViewNode `json:"nodes"`
 }
 
+type strandWait struct {
+	Kind string `json:"kind"`
+	Bead string `json:"bead,omitempty"`
+}
+
+// Only expose a finite set of reasons and references to visible beads. Raw
+// evaluator details can contain session identities or untrusted metadata.
+func (n *strandViewNode) setReadiness(r strand.Readiness, refs map[string]string) {
+	n.Blocked = r.Blocked
+	n.Waiting = nil
+	if !r.Blocked || n.Column == strand.ColumnDone {
+		return
+	}
+	for _, h := range r.Holds {
+		var wait strandWait
+		wait.Kind = string(h.Kind)
+		switch h.Kind {
+		case strand.HoldPrerequisite, strand.HoldAncestor:
+			wait.Bead = h.Source
+		case strand.HoldHandoff:
+			wait.Bead = refs[h.Source]
+			switch h.Detail {
+			case "pending review", "review pending":
+				wait.Kind = "review"
+			case "no approval verdict":
+				wait.Kind = "approval"
+			case "unknown source session", "unknown source workgraph", "unresolved entry", "epic entry":
+				wait.Kind = "unresolved"
+			case "handoff cycle":
+				wait.Kind = "cycle"
+			}
+		case strand.HoldNative, strand.HoldStatus:
+		default:
+			continue
+		}
+		if !slices.Contains(n.Waiting, wait) {
+			n.Waiting = append(n.Waiting, wait)
+		}
+	}
+}
+
 func projectView(project string, g strand.Graph) strandView {
+	return projectViewWithReadiness(project, g, nil)
+}
+
+func projectViewWithReadiness(project string, g strand.Graph, verified map[string]strand.Readiness) strandView {
 	status := strand.Evaluate(g, nil)
+	inputs := strand.HandoffSources(g)
+	refs := map[string]string{}
+	for _, n := range g.Nodes {
+		if n.Type == "epic" && n.Workgraph != nil && n.Workgraph.ID != "" {
+			refs["workgraph:"+n.Workgraph.ID] = n.ID
+		}
+	}
 	view := strandView{Project: project, Nodes: make([]strandViewNode, 0, len(g.Nodes))}
 	for _, n := range g.Nodes {
 		place := status[n.ID]
 		node := strandViewNode{
 			ID: n.ID, Title: n.Title, Type: n.Type, Status: n.Status, Column: place.Column,
-			Blocked: place.Blocked, Archived: n.Status == "archived" || n.Workgraph != nil && n.Workgraph.Archived,
+			Inputs: inputs[n.ID], Workgraph: n.Type == "epic" && n.Workgraph != nil, Archived: n.Status == "archived" || n.Workgraph != nil && n.Workgraph.Archived,
 			Priority: n.Priority, Description: n.Description, Acceptance: n.Acceptance, Assignee: n.Assignee,
 			Labels: n.Labels, Parent: n.Parent, ChildProgress: n.ChildProgress,
 		}
+		if v, ok := verified[n.ID]; ok {
+			place = v
+		}
+		node.setReadiness(place, refs)
 		for _, d := range n.Dependencies {
 			if d.Type != "parent-child" {
 				node.Dependencies = append(node.Dependencies, d)

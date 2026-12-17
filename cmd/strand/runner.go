@@ -201,8 +201,7 @@ func (c runnerCommand) execute(ctx context.Context, out io.Writer, launcher runn
 	}
 	config.Store, config.Objects, config.Allow, config.Route = s, objects, p.allow, p.route
 	config.Env = []string{"STRAND_RUNNER=" + p.dir}
-	config.Note = fmt.Sprintf("As your last step, run: %q runner report --outcome success\nUse failed instead if the turn failed. "+
-		"This records your turn. It doesn't complete the task.", exe)
+	config.Note = func(ref runner.RunRef) string { return runInstructions(exe, p.dir, ref) }
 	if c.op == "sweep" {
 		config.Launcher = launcher
 	}
@@ -287,4 +286,15 @@ func (c runnerCommand) enqueue(ctx context.Context, enc *json.Encoder, r *runner
 		Bead  strand.BeadRef `json:"bead"`
 		Order runner.Order   `json:"order"`
 	}{ref, order})
+}
+
+// Agent tools may start a clean login shell. Supply the same scoped identity
+// as the launch environment so reports and child orders retain their parent.
+func runInstructions(exe, dir string, ref runner.RunRef) string {
+	quote := func(v string) string { return "'" + strings.ReplaceAll(v, "'", "'\"'\"'") + "'" }
+	command := fmt.Sprintf("STRAND_RUNNER=%s STRAND_PROJECT=%s STRAND_BEAD=%s STRAND_RUN=%s %s",
+		quote(dir), quote(ref.Bead.Project), quote(ref.Bead.Bead), quote(ref.Key), quote(exe))
+	return "As your last step, run this exact command, including the variable assignments:\n" +
+		command + " runner report --outcome success\nUse failed instead if the turn failed. " +
+		"This records your turn. It doesn't complete the task. For delegated orders use the same prefix before runner enqueue."
 }

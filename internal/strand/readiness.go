@@ -373,3 +373,27 @@ func (e *evaluator) sessions(f Flow) []*Node {
 	}
 	return found
 }
+
+// HandoffSources resolves input workgraphs and sessions to local bead IDs.
+// It shares the evaluator's ownership rules, including repeated session IDs.
+// A handoff is a navigation edge, never an editable bd dependency.
+func HandoffSources(g Graph) map[string][]string {
+	e := newEvaluator(g, nil)
+	out := make(map[string][]string)
+	for _, n := range g.Nodes {
+		for _, f := range n.Handoffs {
+			if key, cross := strings.CutPrefix(f.From, "workgraph:"); cross {
+				if src := e.graphs[key]; src != nil {
+					out[n.ID] = append(out[n.ID], src.ID)
+				}
+				continue
+			}
+			for _, src := range e.sessions(f) {
+				out[n.ID] = append(out[n.ID], src.ID)
+			}
+		}
+		slices.Sort(out[n.ID])
+		out[n.ID] = slices.Compact(out[n.ID])
+	}
+	return out
+}

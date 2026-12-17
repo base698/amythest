@@ -14,8 +14,7 @@ import (
 	"strings"
 )
 
-// Herdr starts agents in background terminals through the hc command. It has only
-// been tested with a fake one.
+// Herdr starts agents in background terminals through the hc command.
 type Herdr struct {
 	Command string // hc by default
 }
@@ -42,7 +41,10 @@ func (h Herdr) Fingerprint() (string, error) {
 const runLabel = "strand.run="
 
 func (h Herdr) Launch(ctx context.Context, s Spec) (Process, error) {
-	args := []string{"run", "--json", "--bg", "--no-parent", "--name", s.Bead.Bead,
+	// A prior agent may stay interactive long after it reports. Terminal
+	// names are global across workspaces, even for unrelated projects.
+	name := s.Bead.Bead + "-" + s.Key[:min(10, len(s.Key))]
+	args := []string{"run", "--json", "--bg", "--no-parent", "--name", name,
 		"--label", runLabel + s.Key}
 	if s.Workgraph != "" {
 		// Herdr takes a terminal with this label for its own, by bead ID alone.

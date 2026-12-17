@@ -1,7 +1,7 @@
 import type { Card, Comment, Priority, Status } from './BoardView'
 import { KANBAN_MOUNT } from './mount.ts'
 
-export type StrandRoute = { project: string; view: 'board' | 'graph'; scope: string; bead: string }
+export type StrandRoute = { project: string; view: 'board' | 'graph'; scope: string; bead: string; source?: string }
 export const strandAPI = KANBAN_MOUNT + '/api/strand'
 const path = KANBAN_MOUNT + '/_strand'
 
@@ -10,12 +10,14 @@ export function strandRoute(location: Pick<Location, 'pathname' | 'search'>): St
   const params = new URLSearchParams(location.search)
   return {
     project: params.get('project') || '', view: params.get('view') === 'graph' ? 'graph' : 'board',
+    ...(params.get('source') ? { source: params.get('source')! } : {}),
     scope: params.get('scope') || '', bead: params.get('bead') || '',
   }
 }
 
-export function strandPath({ project, view, scope, bead }: StrandRoute): string {
+export function strandPath({ project, view, scope, bead, source }: StrandRoute): string {
   const params = new URLSearchParams({ project, view })
+  if (source) params.set('source', source)
   if (scope) params.set('scope', scope)
   if (bead) params.set('bead', bead)
   return path + '?' + params
@@ -26,6 +28,7 @@ export type Bead = {
   id: string; title: string; type: string; status: string; column: Status; priority: number
   description?: string; acceptance?: string; assignee?: string; labels?: string[]
   parent?: string; blocked?: boolean; archived?: boolean; dependencies?: Dependency[]
+  workgraph?: boolean; inputs?: string[]; waiting?: { kind: string; bead?: string }[]
   childProgress?: Card['childProgress']
   card?: { board: string; id: string; doneAt?: string; comments?: Comment[] }
   related?: { project: string; bead: string; title: string; state: string; note?: string }[]
@@ -86,7 +89,7 @@ export function ancestors(nodes: Map<string, Bead>, id: string): Bead[] {
 }
 
 export function projectBeads(source: Bead[], drafts: Drafts) {
-  const nodes = new Map(source.map(n => [n.id, { ...n, ...drafts.get(n.id) }]))
+  const nodes = new Map(source.map(n => [n.id, { ...n, ...drafts.get(n.id), workgraph: n.workgraph === true }]))
   const children = new Map<string, Bead[]>()
   for (const node of nodes.values()) {
     const parent = node.parent && nodes.has(node.parent) ? node.parent : ''
@@ -122,17 +125,31 @@ export function projectBeads(source: Bead[], drafts: Drafts) {
       }
     }
   }
-  return { nodes, children, ordered }
+  const roots = children.get('') || []
+  const root = roots.length === 1 && roots[0].type === 'epic' && !roots[0].parent &&
+    (children.has(roots[0].id) || roots[0].childProgress || roots[0].workgraph) ? roots[0] : undefined
+  const activity = new Map<string, { waiting: number; working: number }>()
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const n = ordered[i]
+    if (!n.parent || n.archived) continue
+    const own = activity.get(n.id)
+    const parent = activity.get(n.parent) || { waiting: 0, working: 0 }
+    parent.waiting += (own?.waiting || 0) + Number(!!n.blocked && n.column !== 'done')
+    parent.working += (own?.working || 0) + Number(n.column === 'in_progress')
+    activity.set(n.parent, parent)
+  }
+  return { nodes, children, ordered, root, activity }
 }
 
 export type Hierarchy = ReturnType<typeof projectBeads>
 
-export function visibleBeads({ ordered, nodes }: Hierarchy, scope: string, filter: string) {
+export function visibleBeads({ ordered, nodes, root }: Hierarchy, scope: string, filter: string) {
   const inside = new Set<string>()
   const query = filter.trim().toLowerCase()
   return ordered.filter(n => {
     if (scope && scope !== n.id && !inside.has(n.parent || '')) return false
     inside.add(n.id)
+    if (n === root) return false
     return !query || [n.id, n.title, n.type, n.status, n.assignee, n.description, n.acceptance, ...(n.labels || []),
       nodes.get(n.parent || '')?.title].some(field => field?.toLowerCase().includes(query))
   })
@@ -158,4 +175,34 @@ export function draftConflict(base: StrandSnapshot, next: StrandSnapshot, drafts
     if (patch?.description !== undefined && old.description !== n.description) return true
   }
   return false
+}
+
+// Follow only confirmed correspondences from a board. Multiple workgraphs
+// require choosing a link explicitly. A direct card URL stays on its board.
+export function linkedGraph(snapshot?: StrandSnapshot) {
+  const links = new Set(snapshot?.nodes.flatMap(n => n.card ? n.related?.map(r => r.project) || [] : []))
+  return links.size === 1 ? [...links][0] : undefined
+}
+
+export function waitReasons(node: Bead, nodes: Map<string, Bead>) {
+  if (!node.blocked || node.column === 'done') return []
+  const labels: Record<string, string> = {
+    prerequisite: 'Waiting on', ancestor: 'Parent on hold', approval: 'Approval unconfirmed',
+    review: 'Review pending', handoff: 'Waiting for handoff', unresolved: 'Handoff could not be resolved',
+    cycle: 'Circular handoff', bd: 'Beads has not marked this task ready',
+    status: 'Status in Beads is ' + node.status.replaceAll('_', ' '),
+  }
+  const items = node.waiting?.length ? node.waiting : [{ kind: node.card ? 'manual' : 'unknown', bead: undefined }]
+  return items.map(({ kind, bead }) => {
+    const source = bead && nodes.get(bead)
+    const label = kind === 'manual' ? 'Marked blocked on the original card' : labels[kind] || 'No reason recorded'
+    return { kind, id: source ? source.id : '', label, title: source ? source.title || source.id : bead || '' }
+  })
+}
+
+export function waitSummary(node: Bead, nodes: Map<string, Bead>) {
+  const items = waitReasons(node, nodes)
+  if (!items.length) return ''
+  const { label, title } = items[0]
+  return [label, title, items.length > 1 ? '+' + (items.length - 1) + ' more' : ''].filter(Boolean).join(' ')
 }

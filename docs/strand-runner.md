@@ -5,7 +5,7 @@ a bead once, hands over only the selected files and records who asked. An agent 
 queue work for the other provider in the same way, to any depth up to a limit.
 
 **Status.** It is off until you opt a project in, and it works only on
-[isolated projects](#what-keeps-it-off). The integration tests run fake agents in temporary projects. Launches
+[isolated projects](#what-keeps-it-off). The automated tests use fake agents and a fake host. Both providers also passed a manual check with a real host and disposable tasks. Launches
 require a [local check of the Herdr launcher](#trying-the-launcher).
 
 ## Opting a project in
@@ -67,7 +67,12 @@ Put the flags after `runner`. Results are JSON. `--json` makes errors JSON too.
 **From inside an agent.** The runner sets `STRAND_PROJECT`, `STRAND_BEAD`,
 `STRAND_RUN`, `STRAND_INPUTS` and `STRAND_RUNNER`, so `--dir` isn't needed. `enqueue`
 records the agent's run as the parent, and `report` applies to that run only. The
-prompt ends with the exact `report` command. Agents can't sweep, so a person starts
+prompt ends with the exact `report` command, including the run identity for shells
+that reset their environment. Keep those assignments when delegating too.
+The agent needs write access to its private run records to report. For the
+manual check, a dedicated workspace held a disposable project and a separate
+runner directory alongside it. Keep personal data out of a test workspace.
+Agents can't sweep, so a person starts
 every round of delegated work.
 
 **Finished turns.** A report changes the run, never the bead. The bead stays
@@ -113,8 +118,8 @@ hc get ADDRESS --json
 
 Run the last two while it sleeps and again after it exits. `ls` must list exactly that
 terminal both times. `get` must show a `state` of `live`, then something else, and the
-same `created_ms`. Then put the fingerprint in `launcher` and set `launch` to `true`.
-`inspect` prints the fingerprint, or:
+same `created_ms`. Then set `launch` to `true` and put the fingerprint in `launcher`.
+`inspect` prints it while the two don't match, or:
 
 ```sh
 echo "hc:sha256:$(shasum -a 256 "$(command -v hc)" | cut -d' ' -f1)"
@@ -132,7 +137,8 @@ For each queued bead:
    the bead stays open.
 3. Claim the bead in the store, under a name unique to this runner's record.
 4. Check everything again, confirm the claim at that revision, record the launch, then
-   launch.
+   launch. A suffix from the run key keeps an idle terminal from reserving
+   the name for future turns on the same bead.
 
 A sweep never waits for an agent, a person or another bead. A bead that can't start
 is listed under `waiting` with the reason, and the sweep moves on. Each launcher call

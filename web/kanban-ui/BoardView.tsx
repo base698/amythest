@@ -54,6 +54,7 @@ interface BoardViewProps {
   strand?: {
     selection: string
     context: (card: Card) => ReactNode
+    reason?: (card: Card) => string
     parent: (card: Card) => string | undefined
     childrenLink: (card: Card) => ReactNode
   }
@@ -138,11 +139,12 @@ export function BoardView({ cards, focusCardId, onMove, onOpen, onBlockedChange,
                   <button className="card-open" data-card-id={card.id} aria-pressed={strand && strand.selection === card.id} aria-label={`Open ${card.title}`} onClick={() => { setActions(''); onOpen(card) }} type="button">
                     <span className="card-signals">
                       <span className={`priority-badge ${card.priority || 'p2'}`}>{(card.priority || 'p2').toUpperCase()}</span>
-                      {card.blocked && <span className="blocked-flag">Blocked</span>}
+                      {card.blocked && <span className="blocked-flag">{strand?.reason?.(card) ? 'Waiting' : 'Blocked'}</span>}
                       {strand ? strand.context(card) : <WorkPill card={card.id} />}
                       {card.dueDate && <span className="card-deadline"><CardIcon name="time" size={13} />{formatDueDate(card.dueDate)}</span>}
                     </span>
                     <span className="card-title">{card.title}</span>
+                    {card.blocked && strand?.reason?.(card) && <span className="strand-wait">{strand.reason(card)}</span>}
                     <CardProgress card={card} compact />
                     {(card.milestone || card.labels?.length > 0) && (
                       <span className="labels">
@@ -153,7 +155,7 @@ export function BoardView({ cards, focusCardId, onMove, onOpen, onBlockedChange,
                     )}
                     <span className="card-footer">
                       <span className="card-owner" title={card.assignee || 'Unassigned'}>{card.assignee || 'Unassigned'}</span>
-                      {strand && <span className="strand-parent">{strand.parent(card) || 'Project root'}</span>}
+                      {strand && <span className="strand-parent">{strand.parent(card)}</span>}
                       {!!card.attachments?.length && <span title="Attachments"><CardIcon name="file" size={14} />{card.attachments.length}</span>}
                       {!!card.comments?.length && <span title="Comments"><CardIcon name="comment" size={14} />{card.comments.length}</span>}
                       {card.createdAt && !card.attachments?.length && !card.comments?.length && <time dateTime={card.createdAt} title="Created">{formatCreatedDate(card.createdAt)}</time>}
