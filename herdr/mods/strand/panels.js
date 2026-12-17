@@ -40,16 +40,18 @@ function activity(c, state) {
     .when(!!(state.done && (state.working || state.blocked)), d => d.child(div().text_color(c.mint).child(state.done + "/" + state.total + " done")));
 }
 
-const activityNames = { review: "Needs review", working: "Working", done: "Done", queued: "Queued",
+const activityNames = { review: "Needs review", working: "Working", progress: "In progress", done: "Done", queued: "Queued",
   outstanding: "Outstanding", open: "Open", waiting: "Waiting" };
-const activityInk = (c, kind) => ({ working: c.blue, review: c.orange, done: c.mint, queued: c.graphInk,
+const activityInk = (c, kind) => ({ working: c.blue, progress: c.foreground, review: c.orange, done: c.mint, queued: c.graphInk,
   outstanding: c.graphInk, open: c.foreground, waiting: c.muted })[kind];
 
 function counts(ui, c, state, graph) {
-  const compact = ui.width < 810;
+  const compact = ui.width < (state.sessions ? 970 : 810);
   // A cached state has totals only. Its chips still open the current tasks.
   const size = kind => state.cached ? state.counts[kind] || 0 : state.buckets[kind].length;
-  const kinds = ["review", "working"];
+  const kinds = ["review"];
+  if (ui.page !== "server" || state.sessions) kinds.push("working");
+  if (ui.page === "server") kinds.push("progress");
   if (size("queued")) kinds.push("queued");
   kinds.push("outstanding", "done");
   return row().gap(6).when(!!state.cached, d => d.opacity(0.68)).children(kinds.map(kind => {
@@ -58,7 +60,8 @@ function counts(ui, c, state, graph) {
     const color = total ? activityInk(c, kind) : c.muted;
     const name = compact && kind === "review" ? "Review" : compact && kind === "outstanding" ? "Left" : activityNames[kind];
     const tip = state.cached ? "Last known count. Checking Amythest…" :
-      ui.page === "server" && kind === "working" ? "Beads marked in progress in Amythest. Live sessions appear in Local Beads." :
+      ui.page === "server" && kind === "working" ? "Unfinished beads with a linked agent working in Herdr right now" :
+      kind === "progress" ? "Beads marked in progress in Amythest, including paused work" :
       kind === "outstanding" ? "All unfinished tasks in this Strand and its children, including active and waiting tasks" :
       total ? "Show " + activityNames[kind].toLowerCase() + " · " + state.buckets[kind].slice(0, 3).map(i => i.title).join(" · ") :
       "No tasks in this group";
@@ -68,7 +71,7 @@ function counts(ui, c, state, graph) {
       .tooltip(tip).when(total > 0 || active, d => d.cursor_pointer().hover(s => s.bg(c.hover))
         .on_click((_, cx) => { cx.stop_propagation(); ui.showActivity(kind, cx, graph); }))
       .when(!compact, d => d.child(kind === "outstanding" ? icon("layers", color, 14) : kind === "done" ? icon("circle-check", color, 14) :
-        kind === "review" ? icon("review", color, 14) : kind === "queued" ? icon("clock", color, 14) :
+        kind === "review" ? icon("review", color, 14) : kind === "queued" || kind === "progress" ? icon("clock", color, 14) :
         div().size(7).rounded_full().bg(color)))
       .child(div().font_semibold().child(value)).child(name);
   }));
@@ -88,7 +91,12 @@ function activityBar(ui, c) {
       .child(text(lead.title).text_size(12).font_semibold()).child(icon("chevron-right", color, 14))))
     .when(!lead && ui.width >= 760, el => el.child(text(state.offline ? "Workspace offline" :
       state.done === state.total && state.total ? "All work complete" :
+      state.sessions && state.progress ? "No linked agent working" :
       [state.buckets.open.length + " open", state.buckets.waiting.length + " waiting"].join("   ·   ")).text_color(c.muted).text_size(12)));
+}
+
+function sessionLabel(session) {
+  return ({done:"Turn finished", idle:"Idle", blocked:"Needs input", working:"Working"})[session?.status];
 }
 
 function activityRail(ui, c) {
@@ -106,8 +114,10 @@ function activityRail(ui, c) {
         const path = item.path.slice(1).join("  ›  ") || ui.serverView?.title || ui.graph.name;
         const all = kind === "outstanding", ink = all ? activityInk(c, item.kind) : color;
         const pending = all ? item.pending : [];
-        const provider = item.provider && item.provider !== "Test" ? item.provider : "";
-        const status = !all ? [provider, item.reason] :
+        const session = ui.activity.sessions?.get(item.id);
+        const provider = session?.provider || (item.provider && item.provider !== "Test" ? item.provider : "");
+        const status = item.kind === "progress" && ui.activity.sessions ?
+          [all && item.reason, provider, sessionLabel(session) || "No live session"] : !all ? [provider, item.reason] :
           item.kind === "working" ? ["Working", provider] :
           item.kind === "review" ? ["Needs review", item.reason] :
           item.kind === "queued" && pending.length ? ["Queued", item.reason] : [item.reason];
@@ -629,7 +639,7 @@ function beadRail(ui, c) {
       .when(loading, d => d.child(text("Checking local sessions…").text_color(c.muted)))
       .when(!loading && !matches.length, d => d.child(div().child(error || "No local session linked to this bead.").text_color(c.muted)))
       .children(matches.map((m, i) => v_flex().p(10).rounded(8).gap(8).bg(c.raised)
-        .child(text(m.group).text_size(12).text_color(c.muted).tooltip(m.group))
+        .child(text([m.group, sessionLabel(ui.chatTarget(m))].filter(Boolean).join(" · ")).text_size(12).text_color(c.muted).tooltip(m.group))
         .child(div().child(m.title).font_medium())
         .child(row().gap(6)
           .child(button(c, "session-" + i, opening === m.bead ? "Opening…" :
@@ -700,7 +710,7 @@ function serverPanel(ui, c) {
     .when(!!data || !!ui.error, d => d.child(button(c, "workspace", "Workspace", cx => ui.readWorkspace(cx), !!ui.workspacePanel)
       .tooltip("Read the Strand and bead selected for a workspace in the web picker")))
     .child(text(data?.base?.split("/")[2] || "").text_color(c.muted).flex_1())
-    .child(text("Read-only").text_color(c.graphInk).tooltip("Counts use Amythest bead status. Choose Local Beads for live session activity."))
+    .child(text("Read-only").text_color(c.graphInk).tooltip("In progress comes from Amythest. Working appears for projects linked to Herdr."))
     .child(button(c, "server-reload", "", cx => ui.workspacePanel ? ui.readWorkspace(cx, ui.workspacePanel.space) :
       ui.readServer(cx, data?.project, ui.scope, ui.activityKind), false, "refresh").tooltip("Refresh from Amythest"))
     .child(button(c, "dismiss", "", () => closeOverlay(props().overlay), false, "x"));
@@ -717,7 +727,7 @@ function serverPanel(ui, c) {
         .child(icon("graph", c.blue, 20))
         .child((ui.width < 690 ? v_flex() : h_flex().items_center()).flex_1().min_w(0).gap(8)
           .child(text(name).when(ui.width >= 690, d => d.flex_1()).font_semibold().text_size(15))
-          .child(ui.summaries.get(name) ? counts(ui, c, ui.summaries.get(name), {id:name}) :
+          .child(ui.summaries.get(name) ? counts(ui, c, ui.serverCounts(ui.summaries.get(name)), {id:name}) :
             text(ui.summaries.has(name) ? "Counts unavailable" : "Loading…").text_color(c.muted)))
         .child(icon("chevron-right", c.muted)))));
   }

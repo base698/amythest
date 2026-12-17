@@ -40,11 +40,15 @@ amy strand -project "$project" -bead "$bead"
 ```
 
 The server panel reads published projects. Select a status chip on a
-project or branch to see the matching beads. **Working** counts beads
-marked in progress. **Outstanding** includes work waiting on prerequisites.
+project or branch to see the matching beads. **In progress** is the saved
+task status. It can stay set between turns. On locally linked projects,
+**Working** counts unfinished beads whose linked agent is working in Herdr
+right now. A bead can appear in both lists. **Outstanding** counts each
+unfinished bead once, including work waiting on prerequisites.
 Completed cards count toward **Done** even when hidden from the graph.
 The picker shows cached counts while it refreshes up to four projects at a time.
-The cache stores counts under a key for the endpoint, signed-in account and project.
+The cache stores task counts under a key for the endpoint, signed-in account and project.
+Live agent activity is checked in Herdr and never cached.
 Select a task to see its artifacts and local matches in Herdr. **Jump to chat**
 focuses the original pane, including a pane in another workspace. **Resume
 chat** reopens a saved conversation when Herdr can verify its history and

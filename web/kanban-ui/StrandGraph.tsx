@@ -3,7 +3,7 @@ import { artifactHref } from './StrandArtifacts'
 import { layoutGraph } from './strandLayout.ts'
 import { waitSummary, type Bead, type Drafts, type Hierarchy } from './strandViews.ts'
 
-const statuses = { ready: 'Ready', in_progress: 'Working', done: 'Done', verify: 'Verify', triage: 'Triage', backlog: 'Backlog' }
+const statuses = { ready: 'Ready', in_progress: 'In progress', done: 'Done', verify: 'Verify', triage: 'Triage', backlog: 'Backlog' }
 
 export function StrandGraph({ project, zoom, scope, beads, selection, drafts, onSelect, tree, onDrill }: {
   project: string; zoom: number; scope: string; beads: Bead[]; selection: string; drafts: Drafts; onSelect: (id: string) => void
@@ -64,7 +64,7 @@ export function StrandGraph({ project, zoom, scope, beads, selection, drafts, on
         const count = n.childProgress
         const { waiting, working } = tree.activity.get(n.id) || { waiting: 0, working: 0 }
         const state = wait || waiting ? 'waiting' : working ? 'in_progress' : count && count.completed === count.total ? 'done' : n.column
-        const label = wait ? 'Waiting' : waiting ? waiting + ' waiting' : working ? working + ' working' : statuses[state as Bead['column']]
+        const label = wait ? 'Waiting' : waiting ? waiting + ' waiting' : working ? working + ' in progress' : statuses[state as Bead['column']]
         const upstream = (n.dependencies?.length || 0) + (n.inputs?.length || 0)
         const hint = wait || (count ? count.completed + '/' + count.total + ' done' : upstream ? upstream + ' upstream' : n.assignee || '')
         return <div key={n.id} className="strand-point" style={{ left: x, top: y, width: graph.width, height: graph.height }}>

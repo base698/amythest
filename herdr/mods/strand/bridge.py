@@ -17,20 +17,26 @@ import workspace
 from index import index
 
 
-def session_matches(graphs, roots, refs):
+def session_matches(graphs, roots, refs=None):
     """Resolve exact beads beneath locally paired roots, never a remote session ID."""
     library = {g["id"]: g for g in graphs}
-    wanted = {(roots.get(r["project"]), r["bead"]) for r in refs if roots.get(r["project"])}
+    wanted = {(roots.get(r["project"]), r["bead"]) for r in refs or [] if roots.get(r["project"])}
     result = []
     for graph in graphs:
         parent, visited = graph, set()
         while parent and parent.get("parentId") and parent["id"] not in visited:
             visited.add(parent["id"])
             parent = library.get(parent["parentId"])
-        if not parent or parent.get("parentId"):
+        if not parent or parent.get("parentId") or parent.get("epic") not in roots.values():
             continue
         for m in graph["members"]:
-            if (parent.get("epic"), m.get("bead")) in wanted:
+            if refs is None:
+                # Activity needs only the identity for a direct match. Never
+                # pass launch data, file paths or a command to the counter.
+                if m.get("bead") and m["provider"] != "Test" and not m.get("queued"):
+                    result.append(dict(bead=m["bead"], space=graph["space"], provider=m["provider"],
+                                       id=m["id"], terminalKey=m.get("terminalKey")))
+            elif (parent.get("epic"), m.get("bead")) in wanted:
                 result.append({"graph": graph["id"], "bead": m["bead"], "provider": m["provider"],
                                "title": m["title"], "group": graph["name"], "space": graph["space"],
                                "id": m["id"], "terminalKey": m.get("terminalKey"), "cwd": m.get("cwd"),
@@ -68,7 +74,16 @@ def find_amy():
 
 def bridge(req):
     op = req["op"]
-    if op == "agent-tree":
+    if op in ("agent-tree", "activity-links"):
+        if op == "activity-links":
+            path = store.ROOT / "server-links.json"
+            if not path.is_file():
+                return []
+            roots = json.loads(path.read_bytes())
+            projects = [(key, name, roots[key][name]) for name, key in req["keys"].items()
+                        if re.fullmatch("[0-9a-f]{32}", key) and roots.get(key, {}).get(name)]
+            if not projects:
+                return []
         # A sidebar refresh must never initialize a library, run queued work
         # or attempt recovery. Read the same local snapshot under its lock.
         if not (store.REPO / ".beads/metadata.json").is_file():
@@ -78,7 +93,10 @@ def bridge(req):
             if store.JOURNAL.exists():
                 return []
             issues = {i["id"]: i for i in store.bd("list", "--all", "--limit", "0")}
-            return agent_tree(store.read_graphs(issues))
+            graphs = store.read_graphs(issues)
+            if op == "activity-links":
+                return [[key, session_matches(graphs, {name: root})] for key, name, root in projects]
+            return agent_tree(graphs)
     if op == "viewer":
         binary = find_amy()
         if not binary:

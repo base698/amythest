@@ -108,8 +108,10 @@ function card(n, view, c, ui, hit) {
   const test = isTest(n);
   const color = a ? c[a.kind] : test && n.beadStatus === "closed" ? c.mint : n.provider === "Claude" ? c.orange : c.blue;
   const label = a ? a.title : n.title;
-  const kind = n.remoteKind || beadActivity(n)[0];
-  const state = n.remoteState || ({ done: "Done", review: "Needs review", working: "Working", waiting: "Waiting",
+  const running = n.remoteKind && n.remoteKind !== "review" && n.remoteKind !== "done" &&
+    ui.activity?.sessions && (n.tasks || [n.id]).filter(id => ui.activity.sessions.get(id)?.status === "working").length;
+  const kind = running ? "working" : n.remoteKind || beadActivity(n)[0];
+  const state = running ? (n.child ? running + " working" : "Working") : n.remoteState || ({ done: "Done", review: "Needs review", working: "Working", waiting: "Waiting",
     queued: n.waiting ? "Waiting · " + n.waiting : "Queued" })[kind] ||
     (test ? "Open" : n.address ? "Live" : n.unavailable ? "Unavailable" : n.helper ? "Helper" : "Saved");
   const status = kind === "review" ? c.orange : kind === "done" ? c.mint : kind === "working" ? c.blue : c.soft;

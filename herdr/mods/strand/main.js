@@ -2,10 +2,10 @@ import { View } from "gpui-kit";
 import { InputState, ScrollHandle } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, focused, hc, nextCommand, panes, props,
   run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
-import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands, liveSessions, sessionPanes, locateSession, member, openAction, PR, project,
+import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands, liveSessions, sessionPanes, locateSession, linkedSessions, member, openAction, PR, project,
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
 import { palette } from "./draw.js";
-import { serverScene, serverActivity, beadFiles, liveDrawings, countCache, sameSource, limiter } from "./server.js";
+import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, countCache, sameSource, limiter } from "./server.js";
 import { render } from "./panels.js";
 import { pairingPlace, pairingURL, samePairing } from "./workspace.js";
 import { readPosition, writePosition, restoredProject } from "./position.js";
@@ -18,6 +18,7 @@ function sessionIndex(all) {
   const ps = panes(), ts = terminals(), reports = agents();
   const local = new Map(), locations = new Map();
   return {
+    reports: new Map(reports.map(a => [a.address, a])),
     live(space) {
       if (!space) return [];
       if (!local.has(space.id)) local.set(space.id, liveSessions(space, ps, ts, reports));
@@ -81,6 +82,8 @@ export default class Strand extends View {
     if (jumped) writePosition(localStorage, jumpKey, null);
     this.readServer(cx, "", "", null, jumped || readPosition(localStorage, this.originSpace));
     const watch = cx => {
+      // Re-read the current agent reports even while an open panel is idle.
+      if (this.page === "server" && this.activityLinks?.size) cx.notify();
       if (!this.saving && !this.loading && !this.reading && !this.plan && !this.organize && !this.linking &&
           this.page !== "edit" && (this.page === "board" || this.page === "home")) {
         this.poll(cx);
@@ -225,14 +228,16 @@ export default class Strand extends View {
             if (n) this.inspectServer(n, cx);
             if (resume.view && (!resume.bead || n)) this.view = this.pendingView = resume.view;
           }
-          if (this.activity.buckets[kind]?.length) this.activityKind = kind;
+          if (this.activity.buckets[kind]?.length || kind === "working") this.activityKind = kind;
           this.countCache.save(data.keys?.[project], serverActivity(data));
+          this.readActivityLinks(cx, data);
         } else {
           // Show the last counts for this verified list, then check them all.
           // Opening a project cancels the remaining reads and always fetches
           // that project's current data.
           this.countKeys = data.keys;
           this.summaries = this.countCache.open(data);
+          this.readActivityLinks(cx, data);
           cx.notify();
           await Promise.all((data.projects || []).map(name =>
             this.countSlot(() => this.readCounts(cx, id, data, name))));
@@ -319,9 +324,29 @@ export default class Strand extends View {
     this.remote = data;
     this.showDone = place.done;
     this.serverScope(place.scope, cx);
+    this.readActivityLinks(cx, data);
     const node = this.serverView.nodes.find(n => n.id === place.bead && !n.child);
     if (node) this.inspectServer(node, cx);
     this.countCache.save(data.keys?.[data.project], serverActivity(data));
+  }
+
+  // One local lookup per verified list or project. Never block rendering
+  // the remote counts on the local store or write session data to the cache.
+  readActivityLinks(cx, data) {
+    this.activityLinks = new Map();
+    if (!data.keys) return;
+    cx.spawn(async cx => {
+      try {
+        const links = await this.call({op:"activity-links", keys:data.keys});
+        if (this.remote !== data) return;
+        this.activityLinks = new Map(links);
+        cx.notify();
+      } catch { /* The published task status is still usable on its own. */ }
+    });
+  }
+
+  serverCounts(state) {
+    return withSessions(state, this.sessionStatus?.get(state?.key));
   }
 
   async readCounts(cx, id, list, name) {
@@ -344,6 +369,7 @@ export default class Strand extends View {
       if (data.project !== name) throw new Error();
       state = serverActivity(data);
       key = data.keys?.[name];
+      if (key && key === list.keys?.[name]) state.key = key;
     } catch {
       if (id !== this.loadId) return;
     }
@@ -359,6 +385,7 @@ export default class Strand extends View {
     this.beadPanel = this.canvasPanel = this.activityKind = null;
     this.scope = scope;
     this.serverView = serverScene(this.remote, scope, this.size, this.showDone);
+    this.serverView.activity.key = this.remote.keys?.[this.remote.project];
     this.activity = this.serverView.activity;
     this.scene = this.serverView.scene;
     this.showOutputs = true;
@@ -1212,6 +1239,15 @@ export default class Strand extends View {
     this.spaces = spaces();
     this.scale = Number(settings().zoom) || 1;
     if (this.graph) this.rebuild();
+    if (this.page === "server" && this.remote) {
+      this.sessionStatus = new Map();
+      if (this.activityLinks?.size) {
+        const index = sessionIndex(this.spaces);
+        for (const [key, members] of this.activityLinks)
+          this.sessionStatus.set(key, linkedSessions(members, this.spaces, index.panes, index.reports));
+      }
+      if (this.serverView) this.activity = this.serverCounts(this.serverView.activity);
+    }
     this.remember();
     return render(this, palette(theme(), settings().dark !== false));
   }

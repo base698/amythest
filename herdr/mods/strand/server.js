@@ -4,7 +4,7 @@
 import { boardScene, basename, W, H, DX, DY } from "./graph.js";
 
 const enc = encodeURIComponent;
-const states = { ready: "Ready", in_progress: "Working", done: "Done", verify: "Verify", triage: "Triage", backlog: "Backlog" };
+const states = { ready: "Ready", in_progress: "In progress", done: "Done", verify: "Verify", triage: "Triage", backlog: "Backlog" };
 
 export function hierarchy(data, scope) {
   const all = data.nodes || [], byID = new Map(all.map(n => [n.id, n]));
@@ -18,7 +18,7 @@ function taskKind(n) {
   if (n.column === "done") return "done";
   if (n.column === "verify" || n.waiting?.some(w => w.kind === "review")) return "review";
   if (n.blocked) return "waiting";
-  return n.column === "in_progress" ? "working" : "open";
+  return n.column === "in_progress" ? "progress" : "open";
 }
 
 const reasons = { approval: "Approval unconfirmed", prerequisite: "Prerequisite", ancestor: "Parent",
@@ -28,7 +28,7 @@ const reasons = { approval: "Approval unconfirmed", prerequisite: "Prerequisite"
 // and how many handoffs cross the branch. No live session state is inferred.
 export function serverActivity(data, scope = "") {
   const {all, byID, root, parent} = hierarchy(data, scope);
-  const buckets = {working: [], review: [], done: [], queued: [], waiting: [], open: []};
+  const buckets = {progress: [], working: [], review: [], done: [], queued: [], waiting: [], open: []};
   const title = parent?.title || data.project;
   const seen = new Set();
   for (const n of all) {
@@ -44,19 +44,31 @@ export function serverActivity(data, scope = "") {
     seen.add(n.id);
     const kind = taskKind(n);
     const pending = (n.waiting || []).map(w => [reasons[w.kind] || "Waiting", byID.get(w.bead)?.title].filter(Boolean).join(" · "));
-    const reason = { working: "Marked in progress", review: "Needs review", done: "Done",
+    const reason = { progress: "In progress", review: "Needs review", done: "Done",
       waiting: pending[0] || "Waiting", open: states[n.column] || "Open" }[kind];
     buckets[kind].push({id:n.id, key:n.id, path:[title, ...path], title:n.title || n.id, provider:n.provider,
       scope: n.parent === root?.id ? "" : n.parent || "", reason, kind, pending});
   }
-  const outstanding = [...buckets.review, ...buckets.working, ...buckets.open, ...buckets.waiting];
-  return { buckets: {...buckets, outstanding}, working:buckets.working.length, blocked:buckets.review.length,
+  const outstanding = [...buckets.review, ...buckets.progress, ...buckets.open, ...buckets.waiting];
+  return { buckets: {...buckets, outstanding}, progress:buckets.progress.length, working:0, blocked:buckets.review.length,
     total:seen.size, done:buckets.done.length };
+}
+
+// Live activity overlaps bead status. Keep totals and the offline cache
+// independent of whether any linked pane is currently working.
+export function withSessions(activity, sessions) {
+  if (!sessions || !activity || activity.cached) return activity;
+  const working = [];
+  for (const item of activity.buckets.outstanding) {
+    const live = sessions.get(item.id);
+    if (live?.status === "working") working.push({...item, kind:"working", reason:"Session running", provider:live.provider});
+  }
+  return {...activity, sessions, working:working.length, buckets:{...activity.buckets, working}};
 }
 
 // Last known chip counts. Storage holds only amy's opaque project keys and
 // four numbers each, never a project name, title, account or session.
-const COUNTS = "strand:counts", kinds = ["review", "working", "outstanding", "done"];
+const COUNTS = "strand:counts", kinds = ["review", "progress", "outstanding", "done"];
 const validKey = key => typeof key === "string" && /^[0-9a-f]{32}$/.test(key);
 const validCounts = v => Array.isArray(v) && v.length === kinds.length && v.every(n => Number.isSafeInteger(n) && n >= 0);
 
@@ -195,9 +207,10 @@ export function serverScene(data, scope, size, showDone = false) {
     if (!n.child) continue;
     const count = serverActivity(data, n.id), waiting = count.buckets.waiting.length;
     n.nickname = count.done + "/" + count.total + " done  ›";
-    n.remoteKind = count.blocked ? "review" : count.working ? "working" :
+    n.tasks = count.buckets.outstanding.map(item => item.id);
+    n.remoteKind = count.blocked ? "review" : count.progress ? "progress" :
       count.done && count.done === count.total ? "done" : waiting ? "waiting" : "open";
-    n.remoteState = count.blocked ? count.blocked + " to review" : count.working ? count.working + " working" :
+    n.remoteState = count.blocked ? count.blocked + " to review" : count.progress ? count.progress + " in progress" :
       n.remoteKind === "done" ? "Done" : waiting ? waiting + " waiting" : "Open";
   }
   const view = boardScene({nodes, edges, results}, true, false, size);

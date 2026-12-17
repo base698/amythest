@@ -35,16 +35,23 @@ const input = () => { let v = ""; return { on() {}, focus() {}, value: () => v, 
 const base = "https://example.invalid/notes/kanban", names = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"];
 const key = (account, name) => (account + Buffer.from(name).toString("hex")).padEnd(32, "0").slice(0, 32);
 const server = {};
+globalThis.window = {paint_path: element};
 globalThis.host = {
-  ui: { div: element, image: element, svg: element, h_flex: element, v_flex: element, PathBuilder: {},
+  ui: { div: element, image: element, svg: element, h_flex: element, v_flex: element, PathBuilder: {stroke:element},
     Input: { new: element }, InputState: { new: input }, ScrollHandle: { new: () => ({ scroll_to_item() {} }) } },
   api: {
     appHome: () => "/synthetic", checking: () => false, nextCommand: () => new Promise(() => {}),
-    agents: () => [], panes: () => [], terminals: () => [], spaces: () => [], focused: () => null,
+    agents: () => server.agents || [], panes: () => server.panes || [], terminals: () => server.terminals || [],
+    spaces: () => server.spaces || [], focused: () => null,
     props: () => ({}), settings: () => ({}), theme: () => ({}),
     run: (...action) => server.actions.push(action), closeOverlay: () => server.actions.push("close"),
     hc: async (...args) => server.actions.push(args),
-    exec: (bin, args) => bin === "/usr/bin/open" ? Promise.resolve({ code: server.opened.push(args[0]) && 0 }) : new Promise(resolve => server.calls.push({ ...JSON.parse(args[2]), resolve })),
+    exec: (bin, args) => {
+      if (bin === "/usr/bin/open") return Promise.resolve({ code: server.opened.push(args[0]) && 0 });
+      const request = JSON.parse(args[2]);
+      if (request.op === "activity-links") return Promise.resolve({code:0, stdout:JSON.stringify(server.links || [])});
+      return new Promise(resolve => server.calls.push({ ...request, resolve }));
+    },
   },
 };
 Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
@@ -92,7 +99,9 @@ test("the first list loads four projects at a time and stores no text", async ()
   assert.match(screen(), /Loading…/);
   // A slow project does not hold back the others.
   await reply(find("Beta"), project("Beta"));
-  assert.equal(chip("Alpha", "working"), undefined);
+  assert.equal(chip("Alpha", "progress"), undefined);
+  assert.equal(chip("Beta", "working"), undefined);
+  assert.match(words(chip("Beta", "progress")), /1 In progress/);
   assert.match(words(chip("Beta", "done")), /1\/2/);
   assert.deepEqual(pending(), ["Alpha", "Gamma", "Delta", "Epsilon"]);
   while (server.calls.length) await reply(server.calls[0], project(server.calls[0].project));
@@ -119,11 +128,53 @@ test("cached chips wait for the verified list, then update and stay clickable", 
   assert.match(words(chip("Alpha", "done")), /5\/6/);
   assert.doesNotMatch(chip("Alpha", "done").tooltip_, /Last known/);
   // A cached chip opens current data, with the chosen group selected.
-  chip("Zeta", "working").on_click_({}, cx);
+  chip("Zeta", "progress").on_click_({}, cx);
   assert.equal(ui.remote, null);
   await reply(server.calls.findLast(c => c.project === "Zeta"), project("Zeta"));
-  assert.equal(ui.activityKind, "working");
-  assert.equal(ui.activity.buckets.working[0].title, "Private title");
+  assert.equal(ui.activityKind, "progress");
+  assert.equal(ui.activity.buckets.progress[0].title, "Private title");
+  assert.doesNotMatch(screen(), /Working|Follow/);
+});
+
+test("Working follows the linked Agents row, independent of the cached bead column", async () => {
+  const member = {space:"studio", id:"hc:t1:42", provider:"Claude", bead:"w"};
+  server.links = [[key("a","Alpha"), [member, {...member, bead:"d0"}]]];
+  server.spaces = [{id:"studio", tabs:[{id:"tab"}]}];
+  server.terminals = [{address:"t1", state:"live", created_ms:42, status:"working"}];
+  server.panes = [{terminal:"t1", tab:"tab", pane:"pane"}];
+  server.agents = [{address:"t1", app:"claude-code", status:"done"}];
+  try {
+    const {ui, cx, chip, screen} = await loaded();
+    assert.match(words(chip("Alpha", "working")), /0 Working/);
+    assert.equal(chip("Beta", "working"), undefined);
+    assert.match(words(chip("Alpha", "progress")), /1 In progress/);
+    const cached = server.store.get("strand:counts");
+    server.agents[0].status = "working";
+    assert.match(words(chip("Alpha", "working")), /1 Working/);
+    chip("Alpha", "working").on_click_({}, cx);
+    await reply(find("Alpha"), project("Alpha"));
+    assert.match(screen(), /Follow Private title/);
+    assert.equal(ui.activityKind, "working");
+    assert.deepEqual(ui.activity.buckets.working.map(i => i.id), ["w"]);
+    assert.equal(ui.activity.buckets.outstanding.length, 1);
+    assert.equal(ui.activity.total, 2);
+    server.agents[0].status = "idle";
+    assert.match(words(chip("Alpha", "working")), /0 Working/);
+    chip("Alpha", "progress").on_click_({}, cx);
+    assert.match(screen(), /Claude · Idle/);
+    server.agents[0].status = "done";
+    assert.match(screen(), /Claude · Turn finished/);
+    assert.doesNotMatch(screen(), /Follow/);
+    server.agents[0].status = "working";
+    server.terminals[0].created_ms++;
+    assert.match(words(chip("Alpha", "working")), /0 Working/);
+    server.terminals[0].created_ms--;
+    server.agents = [];
+    assert.match(words(chip("Alpha", "working")), /0 Working/);
+    assert.equal(server.store.get("strand:counts"), cached);
+  } finally {
+    for (const field of ["agents", "terminals", "spaces", "links", "panes"]) delete server[field];
+  }
 });
 
 test("a late reply cannot change the screen or the cache after navigation", async () => {

@@ -274,6 +274,22 @@ export function locateSession(n, home, locations) {
   return n;
 }
 
+// A bead can outlive an agent turn. Use the same exact pane match as
+// Jump to chat, and require a current report from the Agents list.
+export function linkedSessions(members, spaces, locations, reports) {
+  const sessions = new Map();
+  for (const m of members) {
+    const home = spaces.find(s => s.id === m.space);
+    if (!home) continue;
+    const hit = locateSession(m, home.id, locations(home));
+    const report = hit.address && reports.get(hit.address);
+    if (!report || hit.jumpProblem) continue;
+    if (sessions.get(m.bead)?.status !== "working")
+      sessions.set(m.bead, {provider:m.provider, status:report.status});
+  }
+  return sessions;
+}
+
 export function jumpLabel(n) {
   if (n.jumpProblem) return "Check session";
   if (n.jumpSpace) return "Jump to " + n.jumpSpace;

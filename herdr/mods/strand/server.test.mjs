@@ -19,7 +19,7 @@ const data = {
 test("server view scopes links, aggregates status and never inherits local actions", () => {
   const {scene} = serverScene(data, "", size);
   assert.equal(scene.placed.size, 2);
-  assert.equal(scene.placed.get("first").remoteState,"1 working");
+  assert.equal(scene.placed.get("first").remoteState,"1 in progress");
   assert.equal(scene.placed.get("second").remoteState,"1 waiting");
   assert.deepEqual(scene.wires,[{from:"first",to:"second",handoff:true}]);
   const {nodes,results,scene:inner} = serverScene(data,"first",size);
@@ -52,7 +52,8 @@ test("server chips count distinct tasks by containment and expose actionable pat
   project.nodes[5].waiting = [{kind:"prerequisite", bead:"b"}, {kind:"approval"}];
   const {activity, scene} = serverScene(project,"",size);
   assert.equal(activity.total, 5);
-  assert.equal(activity.working, 1);
+  assert.equal(activity.progress, 1);
+  assert.equal(activity.working, 0);
   assert.equal(activity.done, 1);
   assert.equal(activity.blocked, 1);
   assert.equal(activity.buckets.review[0].scope, "first");
@@ -93,7 +94,7 @@ test("the count cache keeps only opaque keys and numbers for the verified list",
   cache.save(key(2), serverActivity(data));
   assert.deepEqual(JSON.parse(store.value), {[key(1)]:[0,1,3,0], [key(2)]:[0,1,3,0]});
   const found = cache.open({projects:["Plan","New"], keys:{Plan:key(1), New:key(3)}});
-  assert.deepEqual([...found], [["Plan", {cached:true, total:3, counts:{review:0, working:1, outstanding:3, done:0}}]]);
+  assert.deepEqual([...found], [["Plan", {cached:true, total:3, counts:{review:0, progress:1, outstanding:3, done:0}}]]);
   // Another account, endpoint or project has another key. Old entries go away.
   assert.deepEqual(Object.keys(JSON.parse(store.value)), [key(1)]);
   assert.equal(cache.open({projects:["Plan"], keys:{Plan:key(4)}}).size, 0);
