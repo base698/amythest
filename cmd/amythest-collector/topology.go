@@ -210,6 +210,11 @@ func hcPanes(terms []herdr.HCTerminal, session func(herdr.HCTerminal) string, sk
 			provider = fmt.Sprintf("hc:%s@%d", t.Address, t.CreatedMs)
 		}
 		pane := hub.Pane{ID: t.Address, Provider: provider, Agent: agent, Project: project, Tab: tab, Dir: t.Dir(), Status: status}
+		// Codex can keep the launcher's cwd after resuming a different
+		// thread. Route by the directory Herdr displays for this terminal.
+		if agent == "codex" && t.Cwd != "" {
+			pane.Dir = t.Cwd
+		}
 		routePane(&pane, repos, t.Labels["workgraph.bead"])
 		if agent != "codex" || pane.Routed {
 			panes = append(panes, pane)

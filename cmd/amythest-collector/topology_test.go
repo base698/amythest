@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/base698/amythest/internal/collector/collect"
 	"github.com/base698/amythest/internal/collector/herdr"
 	"github.com/base698/amythest/internal/collector/hub"
 )
@@ -232,5 +233,16 @@ func TestHCPanesDriveQueueRuns(t *testing.T) {
 	}
 	if len(s.Jobs) != 1 || s.Jobs[0].Outcome != "success" || s.Jobs[0].Session.Pane.Dir != "/w/app/sub" {
 		t.Fatalf("job: %+v", s.Jobs)
+	}
+}
+
+func TestCodexUsesHerdrThreadDirectory(t *testing.T) {
+	var terminal herdr.HCTerminal
+	if err := json.Unmarshal([]byte(`{"address":"t7","state":"live","cwd":"/w/robot","status":{"app":"codex","state":"idle"},"foreground":{"cwd":"/w/editor","argv":["codex","resume","074d753d-5be9-4c0f-a097-669b39332617"]}}`), &terminal); err != nil {
+		t.Fatal(err)
+	}
+	got := hcPanes([]herdr.HCTerminal{terminal}, providerSession, false, collect.Repositories{{Path: "/w/robot", Project: "Robot"}, {Path: "/w/editor", Project: "Editor"}})
+	if len(got) != 1 || got[0].Project != "Robot" || got[0].Provider != "074d753d-5be9-4c0f-a097-669b39332617" {
+		t.Fatal(got)
 	}
 }
