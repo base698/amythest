@@ -19,6 +19,7 @@ export async function readAmy(exec, home, request) {
     }
   } else if (op === "viewer") {
     if (project) args.push("-project", project);
+    else if (request.areas) args.push("-areas");
     if (canvases) {
       if (!project || !bead) throw new Error(failure);
       args.push("-bead", bead, "-canvases");
@@ -28,19 +29,26 @@ export async function readAmy(exec, home, request) {
     }
   } else throw new Error(failure);
 
-  // Match the previous bridge's binary preference. A nonzero exit or a
-  // malformed response is final, including when the account lost access.
-  let result;
+  // Use PATH only when the preferred binary cannot start. A rejected
+  // account or malformed response must never switch the source.
+  let result, binary = home + "/bin/amy";
   try {
-    result = await exec(home + "/bin/amy", args, {timeout:16000});
+    result = await exec(binary, args, {timeout:16000});
   } catch {
     try {
-      result = await exec("amy", args, {timeout:16000});
+      binary = "amy";
+      result = await exec(binary, args, {timeout:16000});
     } catch {
       // Not an answer from amy, so it can't turn off a saved remoteOnly.
       if (!picker && !project) return {viewer:"local", missing:true};
       throw new Error(failure);
     }
+  }
+  // Older clients reject this flag before reading a session. Retry only that
+  // usage error, with the same binary and the original list command.
+  if (args[1] === "-areas" && result.code !== 0 &&
+      /^flag provided but not defined: -areas(?:\r?\n|$)/.test(result.stderr)) {
+    result = await exec(binary, ["strand"], {timeout:16000});
   }
   if (result.code !== 0) {
     const message = result.stderr.trim();

@@ -4,7 +4,7 @@ import { closeOverlay, props, pickFiles, pickFolder, focused } from "herdr";
 import { TYPES, basename, gateReady, statusOf, beadActivity, isTest, testBoard, hierarchy, ancestors, jumpLabel, strandArtifactLink } from "./graph.js";
 import { drawing, icon, when } from "./draw.js";
 import { strandGraph } from "./server.js";
-import { spaceLabel, workspaceReviews } from "./workspace.js";
+import { areaURL, browseAreas, spaceLabel, workspaceReviews } from "./workspace.js";
 
 const row = () => h_flex().items_center().flex_none();
 const filler = () => div().flex_1();
@@ -751,6 +751,90 @@ function workspacePage(ui, c) {
     .child(body);
 }
 
+function projectBrowser(ui, c, data) {
+  const projects = data.projects || [], catalog = new Map(projects.map((name,i) => [name,i]));
+  const reviews = workspaceReviews(ui.spaces);
+  const state = name => ui.serverCounts(ui.summaries.get(name));
+  const {groups, other} = browseAreas(data, state);
+  const web = data.base?.endsWith("/kanban") && data.base.slice(0,-7);
+  const last = ui.resumeProject;
+  const body = v_flex().id("server-projects").flex_1().min_h(0).overflow_y_scrollbar().px(22).py(16).gap(9)
+    .child(row().gap(10).flex_wrap()
+      .child(text(groups.length ? "Browse by area" : "Projects").font_semibold().text_size(20))
+      .child(text(number(projects.length, "project") + (ui.reading && projects.length ? "   ·   Updating counts…" : "")).text_color(c.muted))
+      .child(filler())
+      .when(!!last, d => d.child(button(c, "resume-project", "Resume " + last.name, cx =>
+        ui.readServer(cx, last.name, last.saved.scope, last.saved.activity, last.saved), false, "graph")))
+      .when(!!web, d => d.child(button(c, "strand-home", "Now ↗", cx => ui.openServerURL(web + "/strand/", cx)))
+        .child(button(c, "strand-focus", "Focus ↗", cx => ui.openServerURL(web + "/strand/focus", cx)))));
+  // Workspaces are real, open Herdr spaces. They are shortcuts, independent
+  // of the account's areas, board names and the optional web pairing service.
+  if (groups.length && ui.spaces.length) {
+    body.child(row().gap(6).flex_wrap()
+      .child(text("Workspaces").text_color(c.muted).text_size(12).mr(4))
+      .children(ui.spaces.map(s => {
+        const tabs = s.tabs.filter(t => !t.settled).length;
+        const label = (s.machine ? s.machine + " / " : "") + s.name;
+        return button(c, "browse-space-" + s.id, label + "  " + tabs, () => ui.selectWorkspace(s), s.active)
+          .tooltip((s.active ? "Current workspace" : "Switch to " + label) + " · " + number(tabs, "open tab"));
+      })));
+  }
+
+  function projectRow(name, nested = false, heading = null) {
+    const summary = state(name);
+    const stack = ui.width < (heading ? 1020 : 690);
+    const title = heading || text(name).font_medium().text_size(14);
+    return row().id("project-" + catalog.get(name)).min_h(46).py(8).px(nested ? 28 : 14).gap(10)
+      .rounded(7).hover(d => d.bg(c.hover)).cursor_pointer().on_click((_,cx) => ui.readServer(cx, name))
+      .child(icon("graph", heading ? c.graphInk : c.blue, heading ? 19 : 16))
+      .child((stack ? v_flex() : h_flex().items_center()).flex_1().min_w(0).gap(6)
+        .child(title.when(!stack, d => d.flex_1()))
+        .child(summary ? counts(ui, c, summary, {id:name}) :
+          text(ui.summaries.has(name) ? "Counts unavailable" : "Loading…").text_color(c.muted)))
+      .child(icon("chevron-right", c.muted));
+  }
+
+  function areaBlock(group, index) {
+    const expanded = ui.expandedArea === group.name;
+    const picks = expanded || !group.highlights.length ? group.items : group.highlights;
+    const extra = group.items.length - group.highlights.length;
+    const primary = group.projects.includes(group.name);
+    const header = v_flex().min_w(0).gap(2)
+      .child(row().gap(8).child(text(group.name).font_semibold().text_size(15))
+        .when(group.parked, d => d.child(text("Parked").text_color(c.muted).text_size(12))));
+    const links = row().flex_wrap().gap(12);
+    if (web) {
+      for (const item of picks) {
+        const kind = item.pinned ? "★ " : item.placement === "decision" ? "Decide · " : item.placement === "followup" ? "Follow up · " : "";
+        links.child(button(c, "area-item-" + item.key, "",
+          cx => ui.openServerURL(areaURL(data.base, item.key), cx)).h(24).px(0)
+          .child(text(kind + item.title + " ↗").max_w(Math.max(160, Math.min(320, ui.width - 156))))
+          .text_color(item.pinned ? c.mint : item.placement === "decision" ? c.orange : c.blue)
+          .tooltip("Open " + item.title + " in Amythest"));
+      }
+      if (extra && group.highlights.length) links.child(button(c, "more-area-" + index, expanded ? "Less" : "+" + extra + " more",
+        () => { ui.expandedArea = expanded ? null : group.name; }).h(25).text_color(c.muted));
+    }
+    if (web && picks.length) header.child(links);
+    return v_flex().flex_none().rounded(9).border_1().border_color(c.border).bg(c.raised)
+      .child(primary ? projectRow(group.name, false, header) : header.px(14).py(8))
+      .children(group.projects.filter(name => name !== group.name).map(name => projectRow(name, true)));
+  }
+
+  const heading = label => text(label).flex_none().mt(5).font_semibold().text_size(12).text_color(c.muted);
+  const active = groups.filter(g => g.rank).length;
+  groups.forEach((group,i) => {
+    if (i === 0 && active) body.child(heading("Active"));
+    if (i === active) body.child(heading(active ? "Other areas" : "Areas"));
+    body.child(areaBlock(group,i));
+  });
+  if (groups.length && other.length) body.child(heading("Other projects"));
+  for (const name of other) body.child(projectRow(name).bg(c.raised));
+  if (reviews.length) body.child(text("Review workspaces · " + reviews.join(" · ")).text_color(c.muted)
+    .tooltip("Keep running or blocked work. Check that idle sessions can resume before parking their tabs."));
+  return body;
+}
+
 // Only explicit local matches open the native inspector. Server-supplied
 // terminal commands and paths are never used to jump to a session.
 function serverPanel(ui, c) {
@@ -759,7 +843,7 @@ function serverPanel(ui, c) {
     .child(icon("graph", c.blue, 22)).child(text("Strand").text_size(17).font_semibold())
     .child(button(c, "server", "Amythest", cx => ui.readServer(cx), true))
     .when(!ui.remoteOnly, d => d.child(button(c, "local", "Local Beads", cx => ui.local(cx))))
-    .when(!!data || !!ui.error, d => d.child(button(c, "workspace", "Workspace", cx => ui.readWorkspace(cx), !!ui.workspacePanel)
+    .when(!!data || !!ui.error, d => d.child(button(c, "workspace", "Workspace pairing", cx => ui.readWorkspace(cx), !!ui.workspacePanel)
       .tooltip("Read the Strand and bead selected for a workspace in the web picker")))
     .child(text(data?.base?.split("/")[2] || "").text_color(c.muted).flex_1())
     .child(text("Read-only").text_color(c.graphInk).tooltip("In progress comes from Amythest. Working appears for projects linked to Herdr."))
@@ -769,29 +853,10 @@ function serverPanel(ui, c) {
   const panel = v_flex().flex_1().min_h(0).child(top);
   if (ui.workspacePanel) return panel.child(workspacePage(ui, c));
   if (!data) return panel.child(text(ui.error || "Opening Strand…").m(22).text_color(ui.error ? c.orange : c.muted));
-  if (!scene) {
-    const projects = data.projects || [];
-    const reviews = workspaceReviews(ui.spaces);
-    return panel.child(v_flex().id("server-projects").flex_1().min_h(0).overflow_y_scrollbar().p(24).gap(10)
-      .child(row().gap(12)
-        .when(data.base?.endsWith("/kanban"), d => d.child(button(c, "strand-home", "Now ↗",
-          cx => ui.openServerURL(data.base.slice(0,-7) + "/strand/", cx))))
-        .child(text(number(projects.length, "project") + (ui.reading && projects.length ? "   ·   Updating counts…" : "")).text_color(c.muted)))
-      .when(!!reviews.length, d => d.child(text("Review workspaces · " + reviews.join(" · ")).text_color(c.muted)
-        .tooltip("Keep running or blocked work. Check that idle sessions can resume before parking their tabs.")))
-      .children(projects.map((name, i) => row().id("project-" + i).h(ui.width < 690 ? 88 : 62).px(18).gap(14).rounded(9)
-        .bg(c.raised).border_1().border_color(c.border).hover(d => d.border_color(c.blue)).cursor_pointer()
-        .on_click((_, cx) => ui.readServer(cx, name))
-        .child(icon("graph", c.blue, 20))
-        .child((ui.width < 690 ? v_flex() : h_flex().items_center()).flex_1().min_w(0).gap(8)
-          .child(text(name).when(ui.width >= 690, d => d.flex_1()).font_semibold().text_size(15))
-          .child(ui.summaries.get(name) ? counts(ui, c, ui.serverCounts(ui.summaries.get(name)), {id:name}) :
-            text(ui.summaries.has(name) ? "Counts unavailable" : "Loading…").text_color(c.muted)))
-        .child(icon("chevron-right", c.muted)))));
-  }
+  if (!scene) return panel.child(projectBrowser(ui, c, data));
   const files = scene.results;
   return panel.child(activityBar(ui, c)).child(row().h(48).px(16).gap(10).border_b_1().border_color(c.border)
-    .child(button(c, "server-back", "← " + (ui.scope ? "Parent" : "Projects"), cx => ui.serverBack(cx)))
+    .child(button(c, "server-back", "← " + (ui.scope ? "Parent" : ui.hasAreas ? "Areas" : "Projects"), cx => ui.serverBack(cx)))
     .child(text(scene.title).font_semibold().flex_1().min_w(0).text_size(15))
     .when(!!scene.controller, d => d.child(button(c, "server-controller", "Controller · " + scene.controller.title, cx => {
       const {scope, id} = scene.controller;

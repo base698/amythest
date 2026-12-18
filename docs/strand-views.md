@@ -11,7 +11,9 @@ Now shows decisions, pinned work, follow-ups and selected Focus cards.
 It includes up to four items due within a week, three overdue items and three
 reviews. The same item appears once. With no priorities or deadlines, the
 page suggests work using the board rules in Focus. Open **Focus** for the
-full daily view. Select the Strand name on a board or graph to come back.
+full daily view. Boards and graphs keep the Amythest navigation bar with
+**Browse** highlighted. Use **Now** to return home or **Notes** to open
+the vault. The project selector, Board and Graph controls stay below the bar.
 
 ## Browse by area
 

@@ -97,3 +97,20 @@ test("server Work results light up the matching local artifact", () => {
   assert.deepEqual([...found.keys()], ["/Users/j/w/out/field-review.html"]);
   assert.deepEqual(found.get("/Users/j/w/out/field-review.html").words, ["field", "review"]);
 });
+
+test("only the catalog asks for areas, with a narrow fallback for an older amy", async () => {
+  const calls = [];
+  const older = async (bin,args) => {
+    assert.equal(bin,home + "/bin/amy");
+    calls.push(args);
+    return args.includes("-areas") ? {code:2, stderr:"flag provided but not defined: -areas\nUsage of amy strand:"} :
+      ok({viewer:"amythest"});
+  };
+  await readAmy(older,home,{op:"viewer",areas:true});
+  await readAmy(older,home,{op:"viewer",areas:true,project:"Beta"});
+  assert.deepEqual(calls,[["strand","-areas"],["strand"],["strand","-project","Beta"]]);
+  let attempts = 0;
+  await assert.rejects(readAmy(async () => { attempts++; return {code:1,stderr:"denied"}; },
+    home,{op:"viewer",areas:true}), /Cannot load/);
+  assert.equal(attempts,1);
+});

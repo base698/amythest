@@ -22,6 +22,7 @@ interface. It has no separate Amythest executable.
 ```sh
 amy -check
 amy strand
+amy strand -areas
 amy strand -project "$project"
 amy strand -project "$project" -bead "$bead"
 amy strand -project "$project" -bead "$bead" -canvases
@@ -32,6 +33,9 @@ Use an exact name from the catalog and a full bead ID from that project.
 The [viewer setting](strand.md#choosing-a-source-in-herdr) defaults to local.
 In local mode `amy strand` tells Herdr to use its local library. With
 `strand.viewer: amythest`, the panel calls `amy` directly for server reads.
+Add `-areas` to include the signed-in user's Browse groups, item titles,
+pins and project names. The plain project list stays available when the
+server has no home preferences.
 The [workspace picker](strand-picker.md) needs server configuration.
 Its `-panel` format omits private draft text. The `-json` format includes it.
 

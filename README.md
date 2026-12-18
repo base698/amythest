@@ -16,6 +16,10 @@ other Strands. In **Browse**, use **+ Add** beside an area to link an
 existing note or a web page, then **Pin in Now** to keep it on the home
 page. Areas stay available when you close a workspace.
 
+In the [Herdr App panel](docs/strand.md#boards-and-their-strands), press
+**⌘⇧G** to browse by area. Select a project's status chip to see its
+matching beads or a workspace button to switch to its open tabs.
+
 The Go server ships as one binary. Its reading experience draws on
 [Quartz](https://github.com/jackyzha0/quartz). The terminal and Strand
 clients ship separately.

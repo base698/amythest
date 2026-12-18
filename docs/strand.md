@@ -8,8 +8,24 @@ See the [command guide](strand-commands.md) to choose between `amy`,
 
 ## Boards and their Strands
 
-Use **Now ↗** in the Herdr server project list to open the [Amythest home
-page](strand-views.md). Herdr suggests reviewing a workspace with more
+In Herdr, press **⌘⇧G** to open **Browse by area** for the connected
+[Amythest home page](strand-views.md). Areas with working agents come first,
+followed by decisions and reviews, pinned work, projects in progress and
+follow-ups. Within each group, Herdr keeps your Browse order. **Other areas**
+includes parked work and collections of links or notes. Projects without an
+area remain accessible under **Other projects**.
+
+Select a star or a link marked **↗** to open that item in Amythest. Use
+**Now ↗** or **Focus ↗** for a broader view. Choose **Resume** to return to
+your last graph in this workspace. If Browse hasn't been configured, the
+panel keeps the project list and its previous automatic resume behavior.
+
+The **Workspaces** row shows open Herdr spaces with their unsettled tab
+counts. Select one to switch spaces. This leaves all tabs and project
+pairings intact. Use **Workspace pairing** to inspect a selection made in
+the optional [web picker](strand-picker.md).
+
+Herdr suggests reviewing a workspace with more
 than eight unsettled tabs, or an inactive workspace where every unsettled
 tab reports at least a week of idle time. Missing timestamps never imply
 inactivity. The reminder leaves all sessions in place.
@@ -95,7 +111,7 @@ there is no live pane. **Details** opens the local inspector. **Open in
 Amythest** opens the browser. Select a group to enter it. If a report is
 pinned, **Open goal** opens the [group goal](strand-preview.md#group-goals).
 
-Press **⌘⇧G** from the chat to return to the same group, selected bead and
+After **Jump to chat**, press **⌘⇧G** from that pane to return to the same group, selected bead and
 graph position. Herdr remembers the last view per workspace. Server views
 are scoped to the configured endpoint, account and project. Reopening the
 viewer does not start an agent. Refresh to read an updated snapshot.

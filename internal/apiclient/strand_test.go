@@ -296,3 +296,59 @@ func TestRemoteOnlyStrand(t *testing.T) {
 		t.Fatal(v, err)
 	}
 }
+
+func TestStrandAreas(t *testing.T) {
+	var homeStatus atomic.Int32
+	var homeCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case "/kanban/api/strand":
+			io.WriteString(w, `["Board","Child","Unsorted"]`)
+		case "/kanban/api/session":
+			io.WriteString(w, `{"user":"owner"}`)
+		case "/kanban/api/strand/home":
+			homeCalls.Add(1)
+			if status := homeStatus.Load(); status != 0 && r.Header.Get("Cookie") == sessionCookie+"=initial" {
+				w.WriteHeader(int(status))
+				return
+			}
+			io.WriteString(w, `{"pins":["x"],"areas":[
+				{"name":"Library","items":[{"key":"n","title":"Read","placement":"followup","links":[{"note":"secret"},{"project":"Board"}]}]},
+				{"name":"Build","board":"demo","items":[{"key":"x","title":"Launch","summary":"secret","workspace":"secret","links":[{"project":"Child"},{"project":"Child"},{"project":"secret"},{"url":"https://secret"}]}]}
+			]}`)
+		case "/kanban/api/strand?bindings":
+			io.WriteString(w, `{"Board":"demo"}`)
+		case "/kanban/api/login":
+			http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "different"})
+			io.WriteString(w, `{"user":"different","csrf":"csrf"}`)
+		default:
+			t.Error("unexpected request", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("KANBAN_USERNAME", "owner")
+	t.Setenv("KANBAN_PASSWORD", "test")
+	cfg := Config{Endpoint: server.URL, SessionFile: filepath.Join(t.TempDir(), "session.json"), Strand: StrandConfig{Viewer: "amythest"}}
+	if _, err := New(cfg).storeSession(sessionCookie+"=initial", "csrf"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := StrandViewer(t.Context(), cfg, ""); err != nil || len(v.Areas) != 0 || homeCalls.Load() != 0 {
+		t.Fatal("ordinary catalog fetched private preferences", err)
+	}
+	v, err := ReadStrandAreas(t.Context(), cfg)
+	if err != nil || len(v.Areas) != 2 {
+		t.Fatal(v, err)
+	}
+	raw, _ := json.Marshal(v)
+	if strings.Contains(string(raw), "secret") || len(v.Areas[0].Projects) != 0 || v.Areas[0].Items[0].Placement != "followup" ||
+		strings.Join(v.Areas[1].Projects, ",") != "Board,Child" || !v.Areas[1].Items[0].Pinned || len(v.Projects) != 3 {
+		t.Fatal(string(raw))
+	}
+	for _, code := range []int32{404, 401} {
+		homeStatus.Store(code)
+		if v, err := ReadStrandAreas(t.Context(), cfg); err != nil || len(v.Areas) != 0 || len(v.Projects) != 3 {
+			t.Fatal("expected only the original catalog after missing home or changed session", v, err)
+		}
+	}
+}

@@ -69,7 +69,21 @@ type StrandDetail struct {
 		} `json:"comments,omitempty"`
 	} `json:"card,omitempty"`
 }
+type StrandArea struct {
+	Name     string           `json:"name"`
+	Projects []string         `json:"projects"`
+	Items    []StrandAreaItem `json:"items"`
+}
+
+type StrandAreaItem struct {
+	Key       string `json:"key"`
+	Title     string `json:"title"`
+	Placement string `json:"placement,omitempty"`
+	Pinned    bool   `json:"pinned,omitempty"`
+}
+
 type StrandView struct {
+	Areas      []StrandArea  `json:"areas,omitempty"`
 	RemoteOnly bool          `json:"remoteOnly,omitempty"`
 	Bead       *StrandDetail `json:"bead,omitempty"`
 	Viewer     string        `json:"viewer"`
@@ -115,6 +129,14 @@ func StrandViewer(ctx context.Context, cfg Config, project string) (StrandView, 
 }
 
 func ReadStrand(ctx context.Context, cfg Config, project, bead string) (StrandView, error) {
+	return readStrand(ctx, cfg, project, bead, false)
+}
+
+func ReadStrandAreas(ctx context.Context, cfg Config) (StrandView, error) {
+	return readStrand(ctx, cfg, "", "", true)
+}
+
+func readStrand(ctx context.Context, cfg Config, project, bead string, areas bool) (StrandView, error) {
 	if bead != "" && project == "" {
 		return StrandView{}, errors.New("specify a project with the bead")
 	}
@@ -140,6 +162,9 @@ func ReadStrand(ctx context.Context, cfg Config, project, bead string) (StrandVi
 	if project == "" {
 		if err = c.do(ctx, http.MethodGet, path, nil, &view.Projects); err == nil {
 			view.Keys = strandKeys(ctx, c, view.Projects...)
+			if areas && view.Keys != nil {
+				view.Areas = strandAreas(ctx, c, view.Projects)
+			}
 		}
 	} else if bead != "" {
 		var data struct {
@@ -181,6 +206,61 @@ func ReadStrand(ctx context.Context, cfg Config, project, bead string) (StrandVi
 		return StrandView{}, errors.New("Cannot read Strand. Check the endpoint, sign-in and project access.")
 	}
 	return view, nil
+}
+
+// Browse is optional. Never combine a different login's private preferences
+// with this catalog, or pass through URLs, paths, notes or workspace hints.
+func strandAreas(ctx context.Context, c *Client, projects []string) []StrandArea {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	sess := c.session
+	var home struct {
+		Pins  []string
+		Areas []struct {
+			Name, Board string
+			Items       []struct {
+				Key, Title, Placement string
+				Links                 []struct{ Project string }
+			}
+		}
+	}
+	if err := c.do(ctx, http.MethodGet, "/kanban/api/strand/home", nil, &home); err != nil || c.session != sess || len(home.Areas) == 0 {
+		return nil
+	}
+	var bindings map[string]string
+	if err := c.do(ctx, http.MethodGet, "/kanban/api/strand?bindings", nil, &bindings); err != nil || c.session != sess {
+		return nil
+	}
+	pinned := make(map[string]bool)
+	for _, key := range home.Pins {
+		pinned[key] = true
+	}
+	// An explicit board binding wins over cross-links from another area.
+	owner := make(map[string]string)
+	for _, area := range home.Areas {
+		if area.Board != "" {
+			owner[area.Board] = area.Name
+		}
+	}
+	var result []StrandArea
+	for _, a := range home.Areas {
+		area := StrandArea{Name: a.Name, Projects: []string{}, Items: []StrandAreaItem{}}
+		linked := make(map[string]bool)
+		for _, item := range a.Items {
+			area.Items = append(area.Items, StrandAreaItem{Key: item.Key, Title: item.Title, Placement: item.Placement, Pinned: pinned[item.Key]})
+			for _, ref := range item.Links {
+				linked[ref.Project] = true
+			}
+		}
+		for _, name := range projects {
+			boardArea := owner[bindings[name]]
+			if boardArea == a.Name || boardArea == "" && linked[name] {
+				area.Projects = append(area.Projects, name)
+			}
+		}
+		result = append(result, area)
+	}
+	return result
 }
 
 func strandClient(cfg Config) (*Client, error) {

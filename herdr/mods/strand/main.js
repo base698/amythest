@@ -8,7 +8,7 @@ import { readAmy, searchAmy, artifactHits } from "./client.js";
 import { palette } from "./draw.js";
 import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, handoffRoutes, strandGraph, countCache, sameSource, limiter } from "./server.js";
 import { render } from "./panels.js";
-import { pairingPlace, pairingURL, samePairing } from "./workspace.js";
+import { areaURL, pairingPlace, pairingURL, samePairing } from "./workspace.js";
 import { readPosition, writePosition, restoredProject, readRemoteOnly, saveRemoteOnly } from "./position.js";
 
 const empty = () => ({ sessions: [], artifacts: [], warnings: [] });
@@ -83,7 +83,7 @@ export default class Strand extends View {
     const jumpKey = here?.pane && "jump:" + here.pane;
     const jumped = readPosition(localStorage, jumpKey);
     if (jumped) writePosition(localStorage, jumpKey, null);
-    this.readServer(cx, "", "", null, jumped || readPosition(localStorage, this.originSpace));
+    this.readServer(cx, "", "", null, jumped || readPosition(localStorage, this.originSpace), !!jumped);
     const watch = cx => {
       // Re-read the current agent reports even while an open panel is idle.
       if (this.page === "server" && this.activityLinks?.size) cx.notify();
@@ -201,7 +201,7 @@ export default class Strand extends View {
     this.load(cx, id, target);
   }
 
-  readServer(cx, project = "", scope = "", kind = null, resume = null) {
+  readServer(cx, project = "", scope = "", kind = null, resume = null, jump = false) {
     this.pendingView = null;
     this.returnToServer = this.beadPanel = null;
     if (project !== this.remote?.project) this.showDone = false;
@@ -215,7 +215,7 @@ export default class Strand extends View {
     this.pageTo("server", cx);
     cx.spawn(async cx => {
       try {
-        const data = await this.call({ op: "viewer", project });
+        const data = await this.call({ op: "viewer", project, areas: !project });
         if (id !== this.loadId) return;
         this.serverEnabled = data.viewer === "amythest";
         if (!project || data.remoteOnly === true) this.remoteOnly = saveRemoteOnly(localStorage, data);
@@ -226,7 +226,13 @@ export default class Strand extends View {
         if (!this.serverEnabled || (data.project || "") !== project) throw new Error();
         if (!project) {
           const last = restoredProject(data, resume);
-          if (last) return this.readServer(cx, last, resume.scope, resume.activity, resume);
+          this.hasAreas = !!data.areas?.length;
+          if (last && (jump || !this.hasAreas)) return this.readServer(cx, last, resume.scope, resume.activity, resume);
+          // An ordinary open starts at Browse. Explicit jumps still go straight
+          // to their bead, and Resume uses the verified per-workspace position.
+          const saved = readPosition(localStorage, this.originSpace);
+          const previous = restoredProject(data, saved);
+          this.resumeProject = previous && this.hasAreas ? {name:previous, saved} : null;
         } else if (resume && data.keys?.[project] !== resume.key) {
           return this.readServer(cx);
         }
@@ -421,7 +427,7 @@ export default class Strand extends View {
       const key = this.remote.keys?.[this.remote.project];
       writePosition(localStorage, space, { key, scope:this.scope, bead:this.beadPanel?.node.id,
         activity:this.activityKind, showDone:this.showDone, view:this.view });
-    } else if (this.page === "server" && this.remote?.projects) {
+    } else if (this.page === "server" && this.remote?.projects && !this.hasAreas) {
       writePosition(localStorage, space, null);
     } else if (!this.serverEnabled && !this.reading && !this.loading && !this.localPosition) {
       if (this.page === "home") writePosition(localStorage, space, null);
@@ -576,11 +582,21 @@ export default class Strand extends View {
     });
   }
 
+  selectWorkspace(space) {
+    // Native navigation only. Web preferences can never identify a terminal.
+    if (!spaces().some(s => s.id === space.id && s.machine === space.machine)) return;
+    closeOverlay(props().overlay);
+    run("space.select", {id:space.id});
+  }
+
   openServerURL(url, cx) {
     if (this.page !== "server" || !this.remote) return;
     const base = this.remote.base;
-    if (!url?.startsWith(base + "/") && !(base.endsWith("/kanban") &&
-      ["/canvas/", "/strand/"].some(path => url === base.slice(0,-7) + path))) return;
+    if (!base || !url) return;
+    const webLink = base.endsWith("/kanban") &&
+      (["/canvas/", "/strand/", "/strand/focus"].some(path => url === base.slice(0,-7) + path) ||
+        this.remote.areas?.some(a => a.items?.some(i => url === areaURL(base, i.key))));
+    if (!url.startsWith(base + "/") && !webLink) return;
     cx.spawn(async cx => {
       try {
         const r = await exec("/usr/bin/open", [url]);

@@ -64,7 +64,7 @@ test("cycles, ambiguous owners and recycled terminals cannot park a session", ()
   assert.equal(teamModel(links,replaced,agents,spaces,panes).parents.size,0);
 });
 
-import { workspaceReviews } from "./workspace.js";
+import { browseAreas, workspaceReviews } from "./workspace.js";
 
 test("workspace review skips settled tabs and unknown activity", () => {
   const now = 10 * 86400000;
@@ -78,4 +78,21 @@ test("workspace review skips settled tabs and unknown activity", () => {
   const tabs = Array(8).fill({...idle,changed_at:null});
   assert.deepEqual(review({tabs:[...tabs, {...idle, settled:true}]}), []);
   assert.deepEqual(review({tabs:[...tabs, idle]}), ["desk has 9 open tabs"]);
+});
+
+test("area order follows live work, reviews, pins and progress while parked projects stay quiet", () => {
+  const projects = ["Parked", "First pin", "Busy", "Queue", "Running", "Review", "Second pin", "Choice", "Later"];
+  const areas = projects.map(name => ({name,projects:[name],items:[{
+    key:name, pinned:name.endsWith("pin"),
+    placement:({Parked:"parked",Choice:"decision",Later:"followup"})[name],
+  }]}));
+  const states = {
+    Parked:{blocked:2}, Queue:{counts:{outstanding:500}}, Busy:{working:1},
+    Running:{counts:{progress:3}}, Review:{counts:{review:1}},
+  };
+  const result = browseAreas({projects,areas},name => states[name]);
+  assert.deepEqual(result.groups.map(g => g.name),
+    ["Busy","Review","Choice","First pin","Second pin","Running","Later","Parked","Queue"]);
+  assert.deepEqual(result.groups.filter(g => !g.rank).map(g => g.name),["Parked","Queue"]);
+  assert.deepEqual(result.other,[]);
 });

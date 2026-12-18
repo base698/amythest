@@ -633,3 +633,62 @@ test("without remote only, a missing client and test steps still open Local Bead
   ui.openChat(steps, cx);
   assert.deepEqual([ui.page, server.calls.map(c => c.op)], ["home", ["list"]]);
 });
+
+test("Browse keeps project chips, private web shortcuts and native workspaces separate", async () => {
+  server.store = new Map();
+  server.spaces = [{id:"desk",name:"Local desk",machine:null,active:true,tabs:[{id:"one"}]}];
+  const data = {...list("a",["Alpha","Beta","Unsorted"]),areas:[
+    {name:"Parked area",projects:["Alpha"],items:[{key:"p",title:"History",placement:"parked"}]},
+    {name:"Build",projects:["Beta","Missing","Beta"],items:[
+      {key:"b & c",title:"Private item",pinned:true},{key:"n",title:"Other link"}]},
+    {name:"Library",projects:[],items:[{key:"read",title:"Reading list"}]},
+  ]};
+  try {
+    const {ui,cx,screen,chip} = view();
+    await reply(find(""),data);
+    while (server.calls.length) await reply(server.calls[0],project(server.calls[0].project));
+    assert.match(screen(), /Browse by area.*Active.*Build.*Private item.*Other areas.*Parked area.*Library.*Reading list.*Other projects.*Unsorted/);
+    assert.doesNotMatch(screen(), /Missing|Other link/);
+    assert.equal(all(ui.render(cx)).filter(e => e.id_ === "project-1").length,1);
+    assert.match(words(chip("Alpha","progress")),/1 In progress/);
+    assert.match(words(chip("Beta","done")),/1\/2/);
+    await tap(ui,cx,"more-area-0");
+    assert.match(screen(), /Other link/);
+    await tap(ui,cx,"area-item-b & c");
+    await tap(ui,cx,"strand-focus");
+    ui.openServerURL("https://example.invalid/notes/strand/?tab=browse&item=unknown",cx);
+    ui.openServerURL("https://untrusted.invalid/strand/focus",cx);
+    assert.deepEqual(server.opened,["https://example.invalid/notes/strand/?tab=browse&item=b%20%26%20c",
+      "https://example.invalid/notes/strand/focus"]);
+    assert.doesNotMatch(JSON.stringify([...server.store]),/Private item|Reading list|Local desk/);
+    assert.deepEqual(server.actions,[]);
+    await tap(ui,cx,"browse-space-desk");
+    assert.deepEqual(server.actions,["close",["space.select",{id:"desk"}]]);
+    chip("Beta","progress").on_click_({},cx);
+    await reply(find("Beta"),project("Beta"));
+    assert.equal(ui.remote.project,"Beta");
+    assert.equal(ui.activityKind,"progress");
+    assert.match(screen(),/← Areas/);
+  } finally { delete server.spaces; }
+});
+
+test("ordinary opens show areas and let the same account resume a saved graph", async () => {
+  server.spaces = [{id:"desk",name:"Local desk",machine:null,active:true,tabs:[]}];
+  const saved = JSON.stringify({key:key("a","Alpha"),scope:"g"});
+  server.store = new Map([["strand:position:desk",saved]]);
+  const areas = [{name:"Alpha",projects:["Alpha"],items:[]}];
+  try {
+    const {ui,cx,screen} = view();
+    await reply(find(""),{...list("a",["Alpha"]),areas});
+    await reply(find("Alpha"),nested);
+    assert.match(screen(), /Browse by area.*Resume Alpha/);
+    assert.equal(server.store.get("strand:position:desk"),saved);
+    await tap(ui,cx,"resume-project");
+    await reply(find("Alpha"),nested);
+    assert.equal(ui.scope,"g");
+    ui.readServer(cx);
+    await reply(find(""),{...list("b",["Alpha"]),areas});
+    await reply(find("Alpha"),project("Alpha","b"));
+    assert.doesNotMatch(screen(),/Resume Alpha/);
+  } finally { delete server.spaces; }
+});

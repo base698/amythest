@@ -19,12 +19,14 @@ func runStrand(args []string, out io.Writer) error {
 	bead := fs.String("bead", "", "exact bead ID, including description, acceptance and board comments")
 	drawings := fs.Bool("canvases", false, "list live drawings on the exact bead")
 	routes := fs.Bool("routes", false, "list remote Strand handoffs and milestone choices")
+	areas := fs.Bool("areas", false, "include private Browse groups and pins in the project list")
 	project := fs.String("project", "", "exact Strand project to view")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || *routes && (*project == "" || *bead != "" || *drawings) {
-		return fmt.Errorf("usage: amy strand [-config PATH] [-project NAME [-routes | -bead ID [-canvases]]]")
+	if fs.NArg() != 0 || *areas && (*project != "" || *bead != "" || *drawings || *routes) ||
+		*routes && (*project == "" || *bead != "" || *drawings) {
+		return fmt.Errorf("usage: amy strand [-config PATH] [-areas | -project NAME [-routes | -bead ID [-canvases]]]")
 	}
 	cfg, err := apiclient.LoadConfig([]string{"-config", *path})
 	if err != nil {
@@ -46,7 +48,12 @@ func runStrand(args []string, out io.Writer) error {
 		}
 		return json.NewEncoder(out).Encode(items)
 	}
-	result, err := apiclient.ReadStrand(ctx, cfg, *project, *bead)
+	var result apiclient.StrandView
+	if *areas {
+		result, err = apiclient.ReadStrandAreas(ctx, cfg)
+	} else {
+		result, err = apiclient.ReadStrand(ctx, cfg, *project, *bead)
+	}
 	if err != nil {
 		return err
 	}
