@@ -8,6 +8,12 @@ See the [command guide](strand-commands.md) to choose between `amy`,
 
 ## Boards and their Strands
 
+Use **Now ↗** in the Herdr server project list to open the [Strand home
+page](strand-views.md). Herdr suggests reviewing a workspace with more
+than eight unsettled tabs, or an inactive workspace where every unsettled
+tab reports at least a week of idle time. Missing timestamps never imply
+inactivity. The reminder leaves all sessions in place.
+
 Each row in Herdr opens the project named on that row. Its progress chips
 open the matching tasks in the same project. When a board links to one
 Strand, use **Open** followed by the Strand name to view its graph.

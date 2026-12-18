@@ -30,8 +30,9 @@ single binary; the terminal and Strand clients are separate executables.
   tag — which covers kanban `done.md` boards) are excluded by default; the
   modal's "Include archived" checkbox or `GET /api/search?include_archived=1`
   brings them back, each result flagged with its archived provenance.
-- **Strand boards.** Open **Strand** in Notes at `/strand/` to organize boards,
-  archive cards and use **Focus** at `/strand/focus` to see work across boards.
+- **Strand home.** Open **Strand** in Notes at `/strand/` to see **Now**.
+  **Browse** groups notes, links, boards and graphs by area. Pin items to Now
+  or open **Focus** at `/strand/focus` to review work across boards.
   Existing `/kanban/` links and API clients still work. By default, boards are
   human-readable Markdown files inside the vault, managed by a locked,
   journaled store. An **opt-in**, separately migrated

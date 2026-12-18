@@ -1,0 +1,180 @@
+/* Keep home styling local to the landing page. */
+.strand-header h1 a, a.brand { color: inherit; text-decoration: none }
+.strand-header h1 a:hover, a.brand:hover { color: var(--accent-text) }
+.strand-home {
+  --ink: #202139; --secondary: #5c6078; --rule: #dedfea; --sheet: white;
+  --paper: #f3f4fb; --violet: #533ba8; --sea: #147a73; --warm: #924326;
+  --active: #e7e2fb; --tint: #ececfa;
+  min-height: 100vh; background: var(--paper); color: var(--ink);
+  font: 16px/1.48 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+[data-theme=dark] .strand-home {
+  --ink: var(--text); --secondary: var(--muted); --rule: var(--border-2); --sheet: var(--panel);
+  --paper: var(--bg); --violet: var(--accent-text); --sea: #5dccba; --warm: #ffb89b;
+  --active: var(--glow); --tint: var(--panel-2);
+}
+.strand-home :is(h1,h2,h3,p) { margin: 0; letter-spacing: normal; text-transform: none }
+.strand-home :is(a,button) { color: var(--violet); font: inherit; cursor: pointer; text-underline-offset: 3px }
+.strand-home button { padding: 0; border: 0; background: none; text-align: left }
+.strand-home :is(button,a):hover { text-decoration: underline }
+.strand-home button:disabled { opacity: .58; cursor: wait }
+.strand-home :is(button,a,input):focus-visible { outline: 3px solid #3985da; outline-offset: 2px }
+.strand-home :is(main,footer,.home-bar,.home-alert,.home-loading) { width: min(1160px,94%); margin: auto }
+.strand-home :is(.home-bar,nav,.home-mark,.home-line,.home-intro,.home-row,.home-source,footer) {
+  display: flex; align-items: center; gap: 12px;
+}
+.strand-home > header { background: var(--sheet); border-bottom: 1px solid var(--rule) }
+.strand-home .home-bar { height: 76px; gap: clamp(16px,3vw,40px) }
+.strand-home .home-mark { font-size: 24px; font-weight: 735; letter-spacing: -.85px; color: var(--ink); text-decoration: none }
+.home-mark svg { color: var(--violet) }
+.strand-home nav { height: 100% }
+.strand-home nav :is(button,a) {
+  display: flex; align-items: center; height: 100%; padding: 3px 10px 0; color: var(--secondary);
+  font-weight: 565; text-decoration: none; border-bottom: 3px solid transparent;
+}
+.strand-home nav button[aria-pressed=true] { color: var(--violet); border-color: currentColor }
+.strand-home nav :is(button,a):hover { background: var(--tint); text-decoration: none }
+.strand-home .home-bar > a:last-child { font-size: 14px; text-decoration: none; white-space: nowrap }
+.strand-home .home-search { margin-left: auto; position: relative; width: min(27%,300px); min-width: 0 }
+.strand-home .home-search input:not([type=checkbox]) {
+  width: 100%; padding: 9px 12px; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 9px; font-size: 15px;
+}
+.strand-home .home-search input::placeholder { color: var(--secondary) }
+.home-hits {
+  position: absolute; z-index: 5; right: 0; top: calc(100% + 8px); width: min(514px,90vw); max-height: 73vh; overflow: auto;
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 15px; box-shadow: 0 12px 36px #1814431a;
+}
+.strand-home .home-hit { border-top: 1px solid var(--rule); padding: 12px 0 }
+.strand-home .home-hit small { display: block; color: var(--secondary) }
+.strand-home .home-hits button { flex: none; font-size: 14px }
+.strand-home .home-hits label { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 }
+.strand-home .home-hits input[type=checkbox] { width: auto }
+.home-hits > .home-line { margin-bottom: 12px }
+.strand-home .home-hit form { margin-top: 12px }
+.strand-home main {
+  display: grid; grid-template-columns: 31% minmax(0,1fr); gap: 34px; align-items: start;
+  padding: 36px 0 0; max-width: 1160px;
+}
+.strand-home aside { padding: 3px 0 20px; min-width: 0 }
+.strand-home :is(aside,article):focus { outline: none }
+.strand-home aside > p { font-size: 14px; color: var(--secondary); max-width: 39ch; padding-left: 12px }
+.strand-home h1, .strand-home h2 { letter-spacing: -.026em; line-height: 1.12 }
+.strand-home h1 { font-size: clamp(28px,3.25vw,43px); font-weight: 670 }
+.strand-home h2 { font-size: 25px; padding-bottom: 9px }
+.strand-home .home-intro, .strand-home .home-line { justify-content: space-between }
+.strand-home .home-intro { align-items: baseline; padding: 0 12px }
+.strand-home .home-intro a, .strand-home aside h3 a { font-size: 14px; font-weight: 600; text-decoration: none }
+.strand-home aside h3 {
+  display: flex; justify-content: space-between; color: var(--secondary); font-size: 14px; font-weight: 600;
+  margin: 26px 0 6px; padding: 0 12px;
+}
+.strand-home aside h3 span { font-weight: 400; font-variant-numeric: tabular-nums }
+.strand-home .home-row { width: 100%; padding: 12px; line-height: 1.3; color: var(--ink); border-radius: 9px }
+.strand-home .home-row:hover { background: var(--tint); text-decoration: none }
+.strand-home .home-row[aria-pressed=true] { color: var(--violet); background: var(--active) }
+.home-row i { flex: 0 0 9px; height: 9px; background: var(--violet); border-radius: 50% }
+.home-color-1 i { background: var(--sea) }
+.home-color-2 i { background: #467cc4 }
+.home-color-3 i { background: #bd674d }
+.home-color-4 i { background: #b65590 }
+.home-color-5 i { background: #78859b }
+.home-color-6 i { background: #aa7821 }
+.strand-home .home-row span { flex: 1; min-width: 0; font-size: 16px; font-weight: 580 }
+.strand-home .home-row small { display: block; font-size: 13px; color: var(--secondary); font-weight: 400; margin-top: 3px }
+.home-row time { font-size: 12px; color: var(--warm); font-weight: 650 }
+.home-row b { font-size: 19px; color: var(--violet); font-weight: 400 }
+.strand-home .home-more { font-size: 14px; padding: 8px 12px }
+.strand-home article {
+  position: sticky; top: 16px; background: var(--sheet); border: 1px solid var(--rule);
+  border-radius: 16px; padding: 32px clamp(24px,3.4vw,50px) 38px; min-width: 0;
+}
+.strand-home .home-sub { flex-wrap: wrap; font-size: 14px; font-weight: 520; color: var(--secondary); margin-bottom: 23px }
+.strand-home .home-sub span { color: var(--secondary); margin: 0 7px }
+.strand-home .home-sub div button { font-weight: 650 }
+.strand-home .home-pin { padding: 6px 11px; border: 1px solid var(--rule); border-radius: 7px }
+.strand-home .home-pin:hover { background: var(--tint); text-decoration: none }
+.strand-home article p { max-width: 73ch; line-height: 1.55; text-wrap: pretty; color: color-mix(in srgb,var(--ink) 70%,var(--secondary)) }
+.strand-home .home-lede { font-size: 18px; margin-top: 15px; white-space: pre-line; max-height: 36vh; overflow: auto }
+.home-sources { margin: 26px 0 22px }
+.strand-home .home-source {
+  position: relative; min-height: 42px; padding: 9px 8px 9px 0;
+  font-weight: 520; line-height: 1.35; text-decoration: none;
+}
+.strand-home div.home-source { color: var(--secondary) }
+.strand-home a.home-source:hover { background: var(--tint) }
+.home-source small { margin-left: auto; color: var(--secondary); font-size: 13px; font-weight: 450; text-align: right }
+.home-symbol { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--violet); flex: none; background: var(--sheet); margin-left: 4px }
+.home-symbol.note { border-radius: 2px; border-color: var(--sea); background: linear-gradient(to bottom,transparent 40%,var(--sea) 40%,var(--sea) 52%,transparent 52%) }
+.home-symbol.epic { background: var(--violet); box-shadow: inset 0 0 0 2px var(--sheet) }
+.home-source.depth-1 { margin-left: 23px }
+.home-source.depth-2 { margin-left: 46px }
+.home-source.depth-3 { margin-left: 69px }
+.home-source:not(.depth-0)::before {
+  content: ""; position: absolute; left: -13px; top: -50%; height: 100%; width: 16px;
+  border: solid var(--rule); border-width: 0 0 1.5px 1.5px; border-radius: 0 0 0 7px;
+}
+.strand-home article section { border-top: 1px solid var(--rule); padding-top: 21px }
+.strand-home article h3 { font-weight: 620; font-size: 17px; margin-bottom: 5px }
+.strand-home .home-actions, .strand-home footer { display: flex; flex-wrap: wrap; gap: 12px 22px; font-size: 14px; padding-top: 20px }
+.strand-home footer { padding: 25px 12px 35px }
+.strand-home footer button:last-child { margin-left: auto }
+.strand-home .home-back { display: none }
+.strand-home .home-empty p { padding: 18px 0 }
+.strand-home .home-loading, .strand-home .home-alert { padding: 12px; margin-top: 16px }
+.strand-home .home-alert { color: var(--warm); background: var(--sheet) }
+@media(max-width: 920px) {
+  .strand-home .home-bar { gap: 16px }
+  .strand-home nav { gap: 4px }
+  .strand-home main { grid-template-columns: 34% minmax(0,1fr); gap: 14px }
+  .strand-home .home-row { gap: 9px }
+  .strand-home .home-row span { font-size: 15px }
+  .strand-home .home-lede { font-size: 17px }
+}
+@media(max-width: 735px) {
+  .strand-home .home-bar { height: auto; flex-wrap: wrap; gap: 8px; padding-top: 10px }
+  .strand-home .home-mark { font-size: 21px; gap: 6px }
+  .strand-home .home-search { width: 46% }
+  .strand-home .home-hits { width: 94vw }
+  .strand-home .home-bar > a:last-child { display: none }
+  .strand-home nav { order: 2; width: 100%; height: 46px; gap: 15px }
+  .strand-home main { display: block; padding-top: 20px }
+  .strand-home main:not(.inspecting) article:not(.home-empty), .strand-home main.inspecting aside { display: none }
+  .strand-home article { position: static; padding: 20px 17px 24px; border-radius: 11px }
+  .strand-home .home-back { display: block; font-size: 14px; margin-bottom: 21px }
+  .strand-home .home-source { gap: 9px; font-size: 15px }
+  .home-source small { font-size: 12px }
+  .strand-home aside h3 { margin-top: 19px }
+  .strand-home .home-row { min-height: 51px }
+  .strand-home .home-row span { font-size: 16px }
+  .strand-home .home-sub { gap: 12px }
+  .strand-home .home-pin { font-size: 13px }
+  .strand-home article section p { font-size: 15px }
+  .strand-home .home-search input:not([type=checkbox]) { font-size: 16px }
+}
+.strand-home aside h3 { gap: 14px; align-items: center }
+.strand-home aside h3 button { margin-left: auto; white-space: nowrap }
+.strand-home .home-intro button { font-size: 14px; font-weight: 600 }
+.strand-home .home-add {
+  width: min(510px,94vw); padding: 24px; border-radius: 16px; background: var(--sheet); color: var(--ink);
+  border: 1px solid var(--rule); max-height: 90dvh; overflow-y: auto;
+}
+.home-add::backdrop { background: #16133263 }
+.strand-home .home-add form { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px }
+.strand-home .home-add label { display: grid; gap: 5px; margin: 0; font-size: 14px }
+.strand-home .home-add :is(input,select) {
+  border: 1px solid var(--rule); border-radius: 7px; color: var(--ink); background: var(--paper);
+  width: 100%; font-size: 16px; padding: 9px 10px;
+}
+.strand-home .home-add small { display: block; color: var(--secondary); font-size: 13px }
+.home-options { display: flex; gap: 12px }
+.strand-home .home-options button, .strand-home .home-save { padding: 8px 14px; border-radius: 8px }
+.strand-home .home-options button[aria-pressed=true] { background: var(--active) }
+.strand-home .home-save { background: var(--violet); color: var(--sheet); justify-self: end; font-weight: 600 }
+.home-options-list { max-height: 27dvh; overflow-y: auto }
+.strand-home .home-options-list button { width: 100%; padding: 8px; display: block; border-bottom: 1px solid var(--rule) }
+.strand-home .home-options-list button:hover { background: var(--tint) }
+@media (max-width: 650px) {
+  .board-tabs button.strand-tab:not(.focus-tab) { display: inline-flex }
+}
+.strand-home .home-row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }

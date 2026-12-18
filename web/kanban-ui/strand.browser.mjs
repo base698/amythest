@@ -35,10 +35,19 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   page.on('dialog', d => d.accept())
   const cardWrites = []
+  let preferences = { revision: 'first', areas: [], pins: [] }
   let enabled = true, expired = false, unified = false
   await page.route('**/*', route => {
     const request = route.request(), url = new URL(request.url())
     const endpoint = url.pathname.replace(/^\/notes\/kanban\//, '')
+    if (url.origin === new URL(home).origin && endpoint === 'api/strand/home') {
+      if (request.method() === 'PUT') {
+        assert.equal(request.headers()['x-csrf-token'], 'fixture')
+        assert.equal(request.postDataJSON().revision, preferences.revision)
+        preferences = { ...request.postDataJSON(), revision: 'updated' }
+      }
+      return route.fulfill({ json: preferences })
+    }
     if (unified && request.method() === 'PUT' && endpoint === 'api/boards/demo/cards/k_fixture' && url.origin === new URL(home).origin) {
       assert.equal(request.headers()['x-csrf-token'], 'fixture')
       cardWrites.push(request.postDataJSON())
@@ -294,8 +303,37 @@ try {
     assert.deepEqual(cardWrites, [{title:'Draft release', description:'Run **checks**', expectedDescription:card.description, priority:'p2'}])
     // Follow the same landing link as the Notes sidebar. All API requests
     // still have to hit the original signed-in endpoints in this fixture.
+    await page.setViewportSize({width:1380,height:900})
     const strand = 'https://fixture.invalid/notes/strand/'
     await page.goto(strand)
+    await page.getByRole('heading', {name: 'Now'}).waitFor()
+    await button('Pin in Now').click()
+    await button('Unpin from Now').waitFor()
+    await page.reload()
+    await button('Unpin from Now').waitFor()
+    await button('Browse').click()
+    await button('Add to Demo').click()
+    await button('Web link').click()
+    await field('Web address').fill('javascript:alert(1)')
+    assert.ok(await button('Add link').isDisabled())
+    await field('Web address').fill('https://example.org/demo')
+    await field('Display name').fill('Documentation')
+    await button('Add link').click()
+    await page.getByRole('heading', {name: 'Documentation'}).waitFor()
+    assert.equal(await page.locator('.home-source').first().getAttribute('href'), 'https://example.org/demo')
+    await page.setViewportSize({width:375,height:812})
+    await button('‹ Back to Browse').click()
+    await button('Add to Demo').click()
+    await field('Find a note').fill('2026-04')
+    await page.locator('.home-options-list button').first().click()
+    await button('Add note').click()
+    await page.locator('.home-source').first().waitFor()
+    assert.equal(await page.locator('.home-source').first().getAttribute('href'), '/notes/Daily-Notes/2026-04-14')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await button('Remove link from area').click()
+    await button('Add to Demo').waitFor()
+    await page.setViewportSize({width:1380,height:900})
+    await page.getByRole('link', { name: 'Board ↗', exact: true }).first().click()
     await button('Open Plan the launch').waitFor()
     assert.equal(await page.title(), 'Strand — Amythest')
     assert.equal(page.url(), strand + 'boards/demo')
@@ -322,11 +360,16 @@ try {
     assert.equal(await field('Strand project').inputValue(), project)
     unified = false
     await page.goto(strand)
+    await button('Browse').click()
+    await page.locator('.home-row').filter({hasText:'Release the desktop app'}).click()
+    await page.locator('.home-source').first().click()
     await page.locator('.strand-workspace').waitFor()
     assert.equal(query().get('project'), project)
     assert.equal(await page.getByRole('alert').count(), 0)
     enabled = false
     await page.goto(strand)
+    await button('Browse').click()
+    await page.getByRole('link', { name: 'Board ↗', exact: true }).first().click()
     await button('Open Plan the launch').waitFor()
     assert.doesNotMatch(await page.locator('body').innerText(), /Kanban|project is unavailable/)
     assert.deepEqual(errors, [])

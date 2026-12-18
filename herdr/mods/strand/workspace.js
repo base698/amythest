@@ -4,6 +4,19 @@ import { hierarchy } from "./server.js";
 
 export const spaceLabel = s => s.id + " on " + s.machine;
 
+// Local observations only. A missing timestamp after restart says nothing
+// about age. Never settle, move or close a tab on the basis of this hint.
+export function workspaceReviews(spaces, now = Date.now()) {
+  const week = 7 * 24 * 60 * 60 * 1000;
+  return spaces.flatMap(space => {
+    const tabs = space.tabs.filter(tab => !tab.settled);
+    const stale = tabs.length && !space.active && tabs.every(tab =>
+      tab.status === "idle" && tab.changed_at > 0 && now - tab.changed_at >= week);
+    if (tabs.length <= 8 && !stale) return [];
+    return [space.name + (stale ? " idle for a week" : " has " + tabs.length + " open tabs")];
+  });
+}
+
 export const samePairing = (a, b) => ["state", "project", "projectId", "graph"].every(k => a?.[k] === b?.[k]) &&
   a?.bead?.id === b?.bead?.id;
 

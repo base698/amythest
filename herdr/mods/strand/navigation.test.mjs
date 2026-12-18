@@ -63,3 +63,19 @@ test("cycles, ambiguous owners and recycled terminals cannot park a session", ()
   const replaced=live.map(t=>({...t,created_ms:9}));
   assert.equal(teamModel(links,replaced,agents,spaces,panes).parents.size,0);
 });
+
+import { workspaceReviews } from "./workspace.js";
+
+test("workspace review skips settled tabs and unknown activity", () => {
+  const now = 10 * 86400000;
+  const idle = {status:"idle", changed_at:1};
+  const space = { name:"desk", tabs:[idle] };
+  const review = options => workspaceReviews([{...space, ...options}], now);
+  assert.deepEqual(review({}), ["desk idle for a week"]);
+  assert.deepEqual(review({ active:true }), []);
+  for (const tab of [{changed_at:null}, {changed_at:now}, {status:"working"}, {status:"blocked"}])
+    assert.deepEqual(review({tabs:[idle, {...idle, ...tab}]}), []);
+  const tabs = Array(8).fill({...idle,changed_at:null});
+  assert.deepEqual(review({tabs:[...tabs, {...idle, settled:true}]}), []);
+  assert.deepEqual(review({tabs:[...tabs, idle]}), ["desk has 9 open tabs"]);
+});

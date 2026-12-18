@@ -4,7 +4,7 @@ import { closeOverlay, props, pickFiles, pickFolder, focused } from "herdr";
 import { TYPES, basename, gateReady, statusOf, beadActivity, isTest, testBoard, hierarchy, ancestors, jumpLabel, strandArtifactLink } from "./graph.js";
 import { drawing, icon, when } from "./draw.js";
 import { strandGraph } from "./server.js";
-import { spaceLabel } from "./workspace.js";
+import { spaceLabel, workspaceReviews } from "./workspace.js";
 
 const row = () => h_flex().items_center().flex_none();
 const filler = () => div().flex_1();
@@ -771,8 +771,14 @@ function serverPanel(ui, c) {
   if (!data) return panel.child(text(ui.error || "Opening Strand…").m(22).text_color(ui.error ? c.orange : c.muted));
   if (!scene) {
     const projects = data.projects || [];
+    const reviews = workspaceReviews(ui.spaces);
     return panel.child(v_flex().id("server-projects").flex_1().min_h(0).overflow_y_scrollbar().p(24).gap(10)
-      .child(text(number(projects.length, "project") + (ui.reading && projects.length ? "   ·   Updating counts…" : "")).text_color(c.muted))
+      .child(row().gap(12)
+        .when(data.base?.endsWith("/kanban"), d => d.child(button(c, "strand-home", "Now ↗",
+          cx => ui.openServerURL(data.base.slice(0,-7) + "/strand/", cx))))
+        .child(text(number(projects.length, "project") + (ui.reading && projects.length ? "   ·   Updating counts…" : "")).text_color(c.muted)))
+      .when(!!reviews.length, d => d.child(text("Review workspaces · " + reviews.join(" · ")).text_color(c.muted)
+        .tooltip("Keep running or blocked work. Check that idle sessions can resume before parking their tabs.")))
       .children(projects.map((name, i) => row().id("project-" + i).h(ui.width < 690 ? 88 : 62).px(18).gap(14).rounded(9)
         .bg(c.raised).border_1().border_color(c.border).hover(d => d.border_color(c.blue)).cursor_pointer()
         .on_click((_, cx) => ui.readServer(cx, name))

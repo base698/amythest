@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { NOTES_BASE } from './mount.ts'
 import { BoardView } from './BoardView'
 import { CardIcon } from './CardSignals'
 import { levelOwner, workgraphScene } from './strandLayout.ts'
@@ -130,7 +131,7 @@ export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, 
   return <div className="strand-workspace">
     <header className="strand-header">
       {returnLabel && <button type="button" className="quiet" onClick={onReturn}>← {returnLabel}</button>}
-      <h1>Strand</h1>
+      <h1><a href={NOTES_BASE + 'strand/'} aria-label="Strand home">Strand</a></h1>
       {!!projects?.length && <select aria-label="Strand project" value={route.project}
         onChange={event => selectProject(event.target.value)}>
         {!projects.includes(route.project) && <option disabled value={route.project}>Select project</option>}

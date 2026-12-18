@@ -579,7 +579,8 @@ export default class Strand extends View {
   openServerURL(url, cx) {
     if (this.page !== "server" || !this.remote) return;
     const base = this.remote.base;
-    if (!url?.startsWith(base + "/") && !(base.endsWith("/kanban") && url === base.slice(0,-7) + "/canvas/")) return;
+    if (!url?.startsWith(base + "/") && !(base.endsWith("/kanban") &&
+      ["/canvas/", "/strand/"].some(path => url === base.slice(0,-7) + path))) return;
     cx.spawn(async cx => {
       try {
         const r = await exec("/usr/bin/open", [url]);

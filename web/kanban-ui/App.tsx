@@ -21,7 +21,6 @@ import {
   runFocusDataRefresh,
   runFocusEditorMutation,
   settleFocusData,
-  type TaskGroup,
   type VaultTask,
 } from './focusExperience.ts'
 import { boardProject } from './strandArtifactSources.ts'
@@ -29,6 +28,9 @@ import { replaceCard, saveCardPatch, type CardPatch } from './cardEdits.ts'
 import { StrandViews, type BoardSlot } from './StrandWorkspace'
 import { strandPath, strandRoute, type StrandRoute } from './strandViews.ts'
 import { useStrandNavigation } from './useStrandNavigation'
+import { StrandHome } from './StrandHome'
+import { isHome } from './homeModel.ts'
+import { fetchFocusData } from './focusData.ts'
 import { FocusView } from './FocusView'
 import { CardSearch, LabelFilter } from './BoardFilters'
 import { ArchivePanel, BoardDirectory, BoardSettingsDialog, Login, NewBoardDialog } from './BoardDialogs'
@@ -58,6 +60,8 @@ type Navigate = (path: string) => void
 type HistoryMode = 'push' | 'replace' | 'none'
 
 export function App({ navigate = (path) => window.location.assign(path) }: { navigate?: Navigate } = {}) {
+  // The home page owns its history. Board, graph and Focus links are ordinary navigations.
+  const [home] = useState(() => isHome(window.location, NOTES_BASE))
   const [session, setSession] = useState<Session | null>()
   const [boards, setBoards] = useState<BoardSummary[]>([])
   const [opening, setOpening] = useState(true)
@@ -111,12 +115,13 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       setOpening(true)
       return
     }
+    if (home) { setOpening(false); return }
     // A failed board list should surface as an error, never as a sign-out.
     void loadBoards(true).catch(err => setError(message(err))).finally(() => setOpening(false))
-  }, [session, strand.projects])
+  }, [session, strand.projects, home])
 
   useEffect(() => {
-    if (!session) return
+    if (!session || home) return
     const handlePopState = () => {
       if (strand.pop()) {
         ++navigationRequest.current
@@ -145,7 +150,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [session, boards, activeBoard, strand.route, board, focusMode])
+  }, [session, boards, activeBoard, strand.route, board, focusMode, home])
 
   function closeCard() {
     setEditor(null)
@@ -212,18 +217,6 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       setBoardDirectoryOpen(true)
       window.history.replaceState({}, '', `${APP_MOUNT}/`)
     }
-  }
-
-  async function fetchFocusData(values?: BoardSummary[]) {
-    const summaries = values ?? await api<BoardSummary[]>(`${API_BASE}/boards`)
-    const active = organizeBoards(summaries).active
-    const [boardResults, taskResult] = await Promise.all([
-      Promise.allSettled(active.map((item) => api<BoardData>(`${API_BASE}/boards/${item.name}`))),
-      api<TaskGroup[]>(`${NOTES_BASE}api/tasks?query=${encodeURIComponent('not done\nsort by priority, due')}`)
-        .then((value): PromiseSettledResult<TaskGroup[]> => ({ status: 'fulfilled', value }))
-        .catch((reason): PromiseSettledResult<TaskGroup[]> => ({ status: 'rejected', reason })),
-    ])
-    return { summaries, result: settleFocusData(active, boardResults, taskResult) }
   }
 
   function applyFocusData(summaries: BoardSummary[], result: ReturnType<typeof settleFocusData>, updateBoards: boolean) {
@@ -489,6 +482,8 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     setSession(value)
   }} />
 
+  if (home) return <StrandHome session={session} projects={strand.projects || []} bindings={strand.bindings} logout={logout} />
+
   const activeSummary = boards.find((item) => item.name === activeBoard)
   const focusCard = board ? selectedFocusCard(board.cards, board.focusCardId) : undefined
 
@@ -611,7 +606,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
         <div className={unified ? 'strand-dialogs' : 'app-shell'}>
           {!unified && <>
             <header className="topbar">
-              <div className="brand"><span className="brand-mark">A</span><span>Strand</span></div>
+              <a className="brand" href={NOTES_BASE + 'strand/'} aria-label="Strand home"><span className="brand-mark">A</span><span>Strand</span></a>
               <BoardSelector
                 activeBoard={focusMode ? '' : activeBoard}
                 boards={boards}

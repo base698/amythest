@@ -1,9 +1,44 @@
 # Strand in Amythest
 
-Open **Strand** in the Notes sidebar. The `/strand/` page opens the first
-active board linked to a project, with favorites first. If only standalone
-projects are configured it opens the first project. Without project views
-it opens the board workspace. Existing `/kanban/` bookmarks still work.
+Open **Strand** in the Notes sidebar to see **Now**. The landing page at
+`/strand/` shows decisions, pinned work, follow-ups and selected Focus cards.
+It includes up to four items due within a week, three overdue items and three
+reviews. The same item appears once. With no priorities or deadlines, the
+page suggests work using the board rules in Focus. Open **Focus** for the
+full daily view. Select the Strand name on a board or graph to come back.
+
+## Browse by area
+
+Open **Browse** at `/strand/?tab=browse`. Choose **+ Add** beside an area,
+then choose **Note** to find a vault page by title or folder, or **Web link**
+to paste an HTTP or HTTPS address. You can give the link a shorter display
+name. Use **New area** in the area menu to start a group. You can also
+press Command-K or Ctrl-K to run global search and choose **Add to area**
+on a note result. Removing one of these links preserves the note or website.
+
+Use **Pin in Now** to keep a project, note, card or link on the landing page.
+Unpinning preserves the source and its area. A due date or a board's selected
+focus can still bring a card into Now. **Refresh** reads the latest sources.
+Areas do not require an open terminal. Existing board and graph URLs,
+including `/kanban/` bookmarks, continue to open their original destinations.
+
+The signed-in owner's list of areas and pins lives in the server data
+directory under `strand-home/`. Back it up with the other private data.
+`GET /kanban/api/strand/home` returns the current preferences. A session
+and CSRF-protected PUT replaces them against the returned revision. A 409
+means another edit won and the latest version should be read before retrying.
+This endpoint only stores links and presentation choices. The normal
+authorized readers load boards, tasks, notes and graph progress.
+
+Without a saved map, active boards and standalone projects populate Browse.
+Each saved area has a unique name, an optional board ID and a list of items.
+Each item has a stable key, title and links. Links identify a note by slug,
+a card by its full card ID, a web address by URL or a graph by project and
+optional bead ID. Optional placement values are `decision`, `followup` and
+`parked`. Pins are ordered item keys. Configured board cards keep their
+original IDs across transfers. Unlisted cards remain available in Browse.
+
+## Boards and graphs
 
 On a configured board, use **Board**, **Graph** or **Focus**. Existing
 board and card links open the same workspace. The star by the project picker
