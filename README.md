@@ -312,7 +312,8 @@ those databases (including live SQLite WAL state) before any cleanup. See
 ## Testing
 
 ```sh
-make test      # unit + golden tests
+make test-short # quick feedback without the long external integration tests
+make test       # full Go suite, including real Beads workflows when bd 1.4 is installed
 make compat    # boots the server and drives the bundled kanban.py client
                # (.claude/skills/kanban) through the full card lifecycle
                # (wire compatibility gate)
@@ -320,6 +321,11 @@ make compat-beads # same client contract on a disposable managed Beads store
 make build-strand # build strand, strand-boards and the st alias
 AMYTHEST_SMOKE_VAULT=~/notes go test ./internal/markdown -run Smoke  # full-vault render
 ```
+
+Go applies its timeout to a whole package. The Strand CLI and server suites
+create temporary repositories and run many real `bd` commands. `make test`
+allows 30 minutes per package. Override it with `GO_TEST_TIMEOUT=45m make test`
+on slower machines.
 
 ## Security model
 

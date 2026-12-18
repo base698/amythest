@@ -1,4 +1,4 @@
-.PHONY: all assets typecheck build build-amy build-collector build-strand install-amy run test compat compat-beads clean
+.PHONY: all assets typecheck build build-amy build-collector build-strand install-amy run test test-short compat compat-beads clean
 
 all: build build-amy build-collector build-strand
 
@@ -34,8 +34,15 @@ install-amy: build-amy
 run: assets
 	go run ./cmd/amythest -vault $(HOME)/notes
 
+# Go applies this deadline to the entire package. The real bd integration
+# suites run many independent workflows in temporary repositories.
+GO_TEST_TIMEOUT ?= 30m
+
 test:
-	go test ./...
+	go test -timeout $(GO_TEST_TIMEOUT) ./...
+
+test-short:
+	go test -short ./...
 
 compat: build
 	bash scripts/compat.sh
