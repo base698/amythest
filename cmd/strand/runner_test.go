@@ -572,10 +572,10 @@ func TestRunnerHolds(t *testing.T) {
 	l.sweep("", waiting[0], `wg-away-task: provider "codex"`, `wg-loose-task: provider "codex"`, `wg-open-task: provider "codex"`)
 	l.allow(l.policy)
 
-	// As soon as any bead belongs to a Herdr workgraph, nothing here launches.
+	// As soon as any bead belongs to a Herdr Strand, nothing here launches.
 	bd("create", "--id=wg-herdr", "--title=Herdr", `--metadata={"workgraph":{"member":{"id":"queue:1","provider":"Codex","queued":true,"cwd":"`+work+`","prompt":"Herdr's"}}}`)
-	l.sweep("", "wg-held-task: ", "wg-away-task: Herdr", "wg-loose-task: Herdr", "wg-open-task: wg-herdr belongs to a Herdr workgraph")
-	l.refuse("Herdr workgraph", nil, order("wg-loose-task", "claude", work)...)
+	l.sweep("", "wg-held-task: ", "wg-away-task: Herdr", "wg-loose-task: Herdr", "wg-open-task: wg-herdr belongs to a Herdr Strand")
+	l.refuse("Herdr Strand", nil, order("wg-loose-task", "claude", work)...)
 	if l.starts() != "" {
 		t.Fatal("started", l.starts())
 	}
