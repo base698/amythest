@@ -329,7 +329,7 @@ export async function completeFocusTask(notesBase: string, task: VaultTask, csrf
   if (!response.ok) throw new TaskCompletionError(response.status)
 }
 
-export function FocusTasksSection({ tasks, busy, error, onOpen, onComplete, emptyMessage = 'No open vault tasks.' }: { tasks: VaultTask[]; busy: boolean; error: string; onOpen: (task: VaultTask) => void; onComplete: (task: VaultTask) => void; emptyMessage?: string }) {
+export function FocusTasksSection({ notesBase, tasks, busy, error, onOpen, onComplete, emptyMessage = 'No open vault tasks.' }: { notesBase: string; tasks: VaultTask[]; busy: boolean; error: string; onOpen: (task: VaultTask) => void; onComplete: (task: VaultTask) => void; emptyMessage?: string }) {
   return createElement('section', { className: 'focus-section tasks-section', 'aria-labelledby': 'focus-tasks-title' },
     createElement('div', { className: 'focus-section-heading' },
       createElement('div', null,
@@ -357,6 +357,12 @@ export function FocusTasksSection({ tasks, busy, error, onOpen, onComplete, empt
             ),
             task.due ? focusDue(task.due) : null,
             ),
+            createElement('a', {
+              className: 'focus-task-source', href: taskSourcePath(notesBase, task.slug, task.line),
+              title: `Open ${task.path || task.slug} · line ${task.line}`,
+              'aria-label': `Open source note for ${task.text} in a new tab`,
+              target: '_blank', rel: 'noopener noreferrer',
+            }, '↗'),
             ),
           )),
   )

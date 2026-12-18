@@ -10,10 +10,10 @@ const API = `${NOTES_BASE}api/work`
 export function mediaURL(hash: string): string { return `${API}/media/${hash}` }
 export type Run = { id: string; collector: string; session_id: string; card_id: string; project: string; started_at: string; finished_at: string; outcome: string; output_version: number; reviewed_through_version: number; historical: boolean; reviewable: boolean }
 type Binding = { id: string; version: number; card_id: string; acknowledged: boolean }
-export type Slot = { collector: string; pane: string; session_id: string; status: string; project: string; tab: string; binding?: Binding; binding_version: number }
+export type Slot = { bead?: string; collector: string; pane: string; session_id: string; status: string; project: string; tab: string; binding?: Binding; binding_version: number }
 export type Machine = { collector: string; name: string; online: boolean; syncing: boolean }
-export type Artifact = { identity_key: string; id: string; link_id: string; run_id: string; card_id: string; kind: string; ref: string; title: string; media_hash: string; available: boolean; remote_path: string; attribution: string; featured: boolean; created_at?: string; input?: boolean }
-export type Document = { key: string; run_id: string; kind: string; title: string; body: string; created_at: string }
+export type Artifact = { project?: string; identity_key: string; id: string; link_id: string; run_id: string; card_id: string; kind: string; ref: string; title: string; media_hash: string; available: boolean; remote_path: string; attribution: string; featured: boolean; created_at?: string; input?: boolean }
+export type Document = { project?: string; key: string; run_id: string; kind: string; title: string; body: string; created_at: string }
 export type SessionProject = { session_id: string; collector: string; agent: string; provider_ref: string; title: string; status: string; project: string; source_project: string; assigned: boolean; project_version: number }
 export type Snapshot = { projects: string[]; sessions: SessionProject[]; runs: Run[]; slots: Slot[]; machines: Machine[]; artifacts: Artifact[]; documents: Document[] }
 export async function read<T>(path: string, signal?: AbortSignal): Promise<T | null> {
@@ -209,14 +209,14 @@ function CommitArtifact({ artifact: a, file }: { artifact: Artifact; file?: () =
  }, [expanded, available, view])
  const lines = patch?.split('\n') || []
  return <li className="work-artifact work-commit">
-  <div className="work-artifact-info"><span className="work-kind">Commit</span>{!a.card_id && <small>Suggested · unfiled</small>}
+  <div className="work-artifact-info"><span className="work-kind">Commit</span>{a.attribution === 'branch' ? <small>Repository history</small> : !a.card_id && <small>Suggested · unfiled</small>}
    {available ? <button type="button" className="work-artifact-title" onClick={() => setExpanded(true)}>{title}</button> : github ? <a href={github} target="_blank" rel="noreferrer">{title}</a> : <strong>{title}</strong>}
    <code>{sha}</code>
   </div>
   <div className="work-artifact-actions">
    {available && <><button className="quiet" type="button" onClick={() => setExpanded(true)}>View diff</button><a href={view} target="_blank" rel="noreferrer">Open diff in new tab</a><a href={download} download={`${sha}.patch`}>Download patch</a></>}
    {github && <a href={github} target="_blank" rel="noreferrer">Open on GitHub</a>}
-   {!available && <small>{github ? 'Local diff has not been uploaded yet.' : 'Diff has not been uploaded; this commit has no GitHub link.'}</small>}
+   {!available && a.attribution !== 'branch' && <small>{github ? 'Local diff has not been uploaded yet.' : 'Diff has not been uploaded; this commit has no GitHub link.'}</small>}
    {file && <button type="button" className="quiet" onClick={file}>File on this card</button>}
   </div>
   {available && <dialog ref={dialog} className="work-image-dialog work-diff-dialog" aria-label={`Diff: ${title}`} onClose={() => setExpanded(false)} onClick={e => { if (e.target === e.currentTarget) setExpanded(false) }}>

@@ -21,6 +21,7 @@ export interface NoteSearchResult {
   slug: string
   title: string
   url?: string
+  project?: string
   kind?: string
   archived?: boolean
 }
@@ -32,11 +33,11 @@ export function noteSearchPath(base: string, note: NoteSearchResult): string {
   return `${base.endsWith('/') ? base : base + '/'}${target}`
 }
 
-export async function searchNotes(base: string, query: string, signal: AbortSignal, request: typeof fetch = fetch, includeArchived = false): Promise<NoteSearchResult[]> {
-  const response = await request(`${base.endsWith('/') ? base : base + '/'}api/search?kind=note&q=${encodeURIComponent(query)}${includeArchived ? '&include_archived=1' : ''}`, {
+export async function searchNotes(base: string, query: string, signal: AbortSignal, request: typeof fetch = fetch, includeArchived = false, kind: 'note' | 'work' | 'bead' = 'note'): Promise<NoteSearchResult[]> {
+  const response = await request(`${base.endsWith('/') ? base : base + '/'}api/search?kind=${kind}&q=${encodeURIComponent(query)}${includeArchived ? '&include_archived=1' : ''}`, {
     credentials: 'same-origin', signal,
   })
-  if (!response.ok) throw new Error(response.status === 401 ? 'Sign in again to search notes.' : 'Could not search notes. Try again.')
+  if (!response.ok) throw new Error(response.status === 401 ? 'Sign in again to search notes.' : 'Could not search Amythest. Try again.')
   return (await response.json()) ?? []
 }
 
@@ -77,6 +78,8 @@ export function FocusSearch({ query, notesBase, boards, tasks, busy, taskError, 
   onOpenTask: (task: VaultTask) => void; onCompleteTask: (task: VaultTask) => void;
 }) {
   const [notes, setNotes] = useState<NoteSearchResult[]>([])
+  const references = notes.filter(n => n.kind === 'work' || n.kind === 'bead')
+  const matches = notes.filter(n => !n.kind || n.kind === 'note')
   const [noteError, setNoteError] = useState('')
   const [loading, setLoading] = useState(false)
   const [includeArchived, setIncludeArchived] = useState(false)
@@ -91,10 +94,13 @@ export function FocusSearch({ query, notesBase, boards, tasks, busy, taskError, 
     setLoading(Boolean(term))
     if (!term) return () => controller.abort()
     const timer = setTimeout(() => {
-      void searchNotes(notesBase, term, controller.signal, fetch, includeArchived).then(results => {
-        if (!controller.signal.aborted) setNotes(results)
+      // Each source gets its own result limit so a busy repository can't
+      // push all the notes (or a matching bead) out of Focus.
+      const kinds = /(?:^|\s)type:\S/.test(term) ? ['note'] as const : ['note', 'work', 'bead'] as const
+      void Promise.all(kinds.map(kind => searchNotes(notesBase, term, controller.signal, fetch, includeArchived, kind))).then(results => {
+        if (!controller.signal.aborted) setNotes(results.flat())
       }).catch(error => {
-        if (!controller.signal.aborted) setNoteError(error instanceof Error ? error.message : 'Could not search notes.')
+        if (!controller.signal.aborted) setNoteError(error instanceof Error ? error.message : 'Could not search Amythest.')
       }).finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
@@ -104,7 +110,7 @@ export function FocusSearch({ query, notesBase, boards, tasks, busy, taskError, 
 
   return createElement('div', { className: 'focus-search' },
     term ? createElement('div', { className: 'focus-search-results' },
-      createElement('p', { role: 'status', className: 'muted' }, `${cards.length} card${cards.length === 1 ? '' : 's'} · ${matchingTasks.length} task${matchingTasks.length === 1 ? '' : 's'}${loading ? ' · Searching notes…' : ` · ${notes.length} note${notes.length === 1 ? '' : 's'}`}`),
+      createElement('p', { role: 'status', className: 'muted' }, `${cards.length} card${cards.length === 1 ? '' : 's'} · ${matchingTasks.length} task${matchingTasks.length === 1 ? '' : 's'}${loading ? ' · Searching…' : ` · ${references.length} in work and beads · ${matches.length} note${matches.length === 1 ? '' : 's'}`}`),
       createElement('section', { className: 'focus-section', 'aria-label': 'Matching cards' },
         createElement('h2', null, 'Cards'),
         cards.length ? createElement('div', { className: 'focus-review-list' }, cards.map(({ board, card }) =>
@@ -115,7 +121,15 @@ export function FocusSearch({ query, notesBase, boards, tasks, busy, taskError, 
           ),
         )) : createElement('p', { className: 'muted' }, busy ? 'Loading cards…' : 'No matching cards.'),
       ),
-      createElement(FocusTasksSection, { tasks: matchingTasks, busy, error: taskError, onOpen: onOpenTask, onComplete: onCompleteTask, emptyMessage: 'No matching open tasks.' }),
+      createElement(FocusTasksSection, { notesBase, tasks: matchingTasks, busy, error: taskError, onOpen: onOpenTask, onComplete: onCompleteTask, emptyMessage: 'No matching open tasks.' }),
+      references.length ? createElement('section', { className: 'focus-section', 'aria-label': 'Matching work and beads' },
+        createElement('h2', null, 'Work and beads'),
+        createElement('div', { className: 'focus-note-results' }, references.map(hit =>
+          createElement('a', { key: hit.url, href: noteSearchPath(notesBase, hit), className: 'focus-review-card' },
+            createElement('strong', null, hit.title || hit.slug),
+            createElement('span', {className:'focus-review-description'}, [hit.project, hit.kind].filter(Boolean).join(' · ')),
+          ))),
+      ) : null,
       createElement('section', { className: 'focus-section', 'aria-label': 'Matching notes' },
         createElement('div', { className: 'focus-section-heading' },
           createElement('h2', null, 'Notes'),
@@ -125,8 +139,8 @@ export function FocusSearch({ query, notesBase, boards, tasks, busy, taskError, 
           ),
         ),
         noteError ? createElement('p', { className: 'focus-inline-error', role: 'alert' }, noteError) : null,
-        loading ? createElement('p', { className: 'muted' }, 'Searching notes…') : notes.length
-          ? createElement('div', { className: 'focus-note-results' }, notes.map((note, index) => createElement('a', { key: `${note.slug}:${index}`, href: noteSearchPath(notesBase, note), className: 'focus-review-card' },
+        loading ? createElement('p', { className: 'muted' }, 'Searching…') : matches.length
+          ? createElement('div', { className: 'focus-note-results' }, matches.map((note, index) => createElement('a', { key: `${note.slug}:${index}`, href: noteSearchPath(notesBase, note), className: 'focus-review-card' },
               createElement('strong', null, note.title, note.archived ? createElement('span', { className: 'archived-board-badge' }, 'Archived') : null), createElement('span', { className: 'focus-review-description' }, [note.kind, note.slug].filter(Boolean).join(' · ')),
             )))
           : !noteError ? createElement('p', { className: 'muted' }, 'No matching notes.') : null,

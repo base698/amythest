@@ -13,8 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/base698/amythest/internal/collector/collect"
 	"github.com/base698/amythest/internal/collector/herdr"
 	"github.com/base698/amythest/internal/collector/hub"
+	"github.com/google/uuid"
 )
 
 // A machine can run two herdr runtimes at once: the terminal herdr server and
@@ -101,7 +103,7 @@ func (t *topology) flush() error {
 			return nil // may still be starting; an inventory now would be incomplete
 		}
 	}
-	print := fmt.Sprintf("%q", all)
+	print := fmt.Sprintf("%#v", all)
 	if print == t.last && now.Sub(t.lastAt) < inventoryRefresh {
 		return nil
 	}
@@ -129,7 +131,7 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 // captureHC inventories the terminals of herdr-core (the Herdr App). Any event
 // (a status or turn change, a label edit, a terminal starting or ending) is
 // answered by reading a fresh complete snapshot rather than patching the last.
-func captureHC(ctx context.Context, topo *topology, skipHermes bool) error {
+func captureHC(ctx context.Context, topo *topology, skipHermes bool, repos collect.Repositories) error {
 	for {
 		if ctx.Err() != nil {
 			return nil
@@ -144,7 +146,7 @@ func captureHC(ctx context.Context, topo *topology, skipHermes bool) error {
 			}
 			continue
 		}
-		if e = topo.report("hc", hcPanes(terms, claudeSession, skipHermes)); e != nil {
+		if e = topo.report("hc", hcPanes(terms, providerSession, skipHermes, repos)); e != nil {
 			stop()
 			return e
 		}
@@ -162,7 +164,7 @@ func captureHC(ctx context.Context, topo *topology, skipHermes bool) error {
 
 // hcPanes maps herdr-core terminals to queue panes. Only live terminals whose
 // program reports a status are agents; plain shells are left out.
-func hcPanes(terms []herdr.HCTerminal, session func(herdr.HCTerminal) string, skipHermes bool) []hub.Pane {
+func hcPanes(terms []herdr.HCTerminal, session func(herdr.HCTerminal) string, skipHermes bool, repos collect.Repositories) []hub.Pane {
 	byAddr := map[string]herdr.HCTerminal{}
 	for _, t := range terms {
 		byAddr[t.Address] = t
@@ -178,9 +180,7 @@ func hcPanes(terms []herdr.HCTerminal, session func(herdr.HCTerminal) string, sk
 			continue
 		}
 		agent := hcAgent(t.Status.App)
-		// Codex sessions are read from Codex's own session records. Without a
-		// Codex session id here the two could not be recognized as one session.
-		if agent == "codex" || skipHermes && agent == "hermes" {
+		if skipHermes && agent == "hermes" {
 			continue
 		}
 		// A helper started by an agent has no place in the window; file it
@@ -209,7 +209,11 @@ func hcPanes(terms []herdr.HCTerminal, session func(herdr.HCTerminal) string, sk
 			// terminal created later.
 			provider = fmt.Sprintf("hc:%s@%d", t.Address, t.CreatedMs)
 		}
-		panes = append(panes, hub.Pane{ID: t.Address, Provider: provider, Agent: agent, Project: project, Tab: tab, Dir: t.Dir(), Status: status})
+		pane := hub.Pane{ID: t.Address, Provider: provider, Agent: agent, Project: project, Tab: tab, Dir: t.Dir(), Status: status}
+		routePane(&pane, repos, t.Labels["workgraph.bead"])
+		if agent != "codex" || pane.Routed {
+			panes = append(panes, pane)
+		}
 	}
 	return panes
 }
@@ -255,4 +259,32 @@ func claudeSession(t herdr.HCTerminal) string {
 		}
 	}
 	return ""
+}
+
+func providerSession(t herdr.HCTerminal) string {
+	if t.Status != nil && t.Status.App == "codex" && t.Fg != nil {
+		for i, a := range t.Fg.Argv {
+			if a == "resume" && i+1 < len(t.Fg.Argv) {
+				if id, e := uuid.Parse(t.Fg.Argv[i+1]); e == nil {
+					return id.String()
+				}
+			}
+		}
+	}
+	return claudeSession(t)
+}
+
+// Only the explicit repository map gives a bead its project scope. The
+// workspace name is still useful for tabs outside those projects.
+func routePane(p *hub.Pane, repos collect.Repositories, bead string) {
+	if project := repos.ProjectFor(p.Dir); project != "" {
+		p.Routed = true
+		p.Project = project
+		if p.Tab == "" || len(p.Tab) > 200 {
+			p.Tab = p.Agent
+		}
+		if len(bead) <= 160 && !strings.ContainsAny(bead, " /\\?#\t\r\n") {
+			p.Bead = bead
+		}
+	}
 }

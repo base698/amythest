@@ -56,13 +56,13 @@ func (s *Store) snapshot(card, project, run string, details bool, after, before 
 		return out, e
 	}
 	if details {
-		rows, e = tx.Query(`SELECT a.id,a.identity_key,a.kind,a.ref,a.title,a.repo,a.media_hash,a.remote_path,l.id,l.run_id,l.card_id,l.attribution,l.featured,COALESCE(m.available,0),a.created FROM links l JOIN artifacts a ON a.id=l.artifact_id JOIN effective_runs r ON r.id=l.run_id LEFT JOIN media_owners mo ON mo.hash=a.media_hash AND mo.collector=r.collector LEFT JOIN media m ON m.hash=a.media_hash AND (mo.hash IS NOT NULL OR (a.kind='commit' AND EXISTS(SELECT 1 FROM links owner_link JOIN runs owner_run ON owner_run.id=owner_link.run_id JOIN media_owners owner_media ON owner_media.collector=owner_run.collector AND owner_media.hash=a.media_hash WHERE owner_link.artifact_id=a.id))) WHERE (?='' OR l.card_id=? OR r.card_id=?) AND (?='' OR r.project=?) AND (?='' OR r.id=?) AND (?='' OR a.created>=?) AND (?='' OR a.created<?) ORDER BY a.created DESC,a.id,l.id LIMIT 500`, card, card, card, project, project, run, run, after, after, before, before)
+		rows, e = tx.Query(`SELECT a.id,a.identity_key,a.kind,a.ref,a.title,a.repo,a.media_hash,a.remote_path,l.id,l.run_id,l.card_id,l.attribution,l.featured,COALESCE(m.available,0),a.created,r.project FROM links l JOIN artifacts a ON a.id=l.artifact_id JOIN effective_runs r ON r.id=l.run_id LEFT JOIN media_owners mo ON mo.hash=a.media_hash AND mo.collector=r.collector LEFT JOIN media m ON m.hash=a.media_hash AND (mo.hash IS NOT NULL OR (a.kind='commit' AND EXISTS(SELECT 1 FROM links owner_link JOIN runs owner_run ON owner_run.id=owner_link.run_id JOIN media_owners owner_media ON owner_media.collector=owner_run.collector AND owner_media.hash=a.media_hash WHERE owner_link.artifact_id=a.id))) WHERE (?='' OR l.card_id=? OR r.card_id=?) AND (?='' OR r.project=?) AND (?='' OR r.id=?) AND (?='' OR a.created>=?) AND (?='' OR a.created<?) ORDER BY a.created DESC,a.id,l.id LIMIT 500`, card, card, card, project, project, run, run, after, after, before, before)
 		if e != nil {
 			return out, e
 		}
 		for rows.Next() {
 			var a Artifact
-			if e = rows.Scan(&a.ID, &a.Key, &a.Kind, &a.Ref, &a.Title, &a.Repo, &a.MediaHash, &a.RemotePath, &a.LinkID, &a.RunID, &a.Card, &a.Attribution, &a.Featured, &a.Available, &a.Created); e != nil {
+			if e = rows.Scan(&a.ID, &a.Key, &a.Kind, &a.Ref, &a.Title, &a.Repo, &a.MediaHash, &a.RemotePath, &a.LinkID, &a.RunID, &a.Card, &a.Attribution, &a.Featured, &a.Available, &a.Created, &a.Project); e != nil {
 				rows.Close()
 				return out, e
 			}
@@ -74,13 +74,15 @@ func (s *Store) snapshot(card, project, run string, details bool, after, before 
 		if e != nil {
 			return out, e
 		}
-		rows, e = tx.Query(`SELECT d.key,d.kind,d.title,d.body,d.run_id,d.created,d.version FROM documents d JOIN effective_runs r ON r.id=d.run_id WHERE (?='' OR r.card_id=?) AND (?='' OR r.project=?) AND d.kind IN('chat','observation') AND (?='' OR r.id=?) AND (?='' OR d.created>=?) AND (?='' OR d.created<?) ORDER BY d.created DESC,d.key LIMIT 200`, card, card, project, project, run, run, after, after, before, before)
+		rows, e = tx.Query(`SELECT d.key,d.kind,d.title,
+ CASE WHEN d.kind='herdr' AND r.project<>(SELECT project FROM runs WHERE id=d.run_id) THEN '' ELSE d.body END,
+ d.run_id,d.created,d.version,r.project FROM documents d JOIN effective_runs r ON r.id=d.run_id WHERE (?='' OR r.card_id=?) AND (?='' OR r.project=?) AND d.kind IN('chat','observation','herdr') AND (?='' OR r.id=?) AND (?='' OR d.created>=?) AND (?='' OR d.created<?) ORDER BY d.created DESC,d.key LIMIT 200`, card, card, project, project, run, run, after, after, before, before)
 		if e != nil {
 			return out, e
 		}
 		for rows.Next() {
 			var d Document
-			if e = rows.Scan(&d.Key, &d.Kind, &d.Title, &d.Body, &d.Run, &d.Created, &d.Version); e != nil {
+			if e = rows.Scan(&d.Key, &d.Kind, &d.Title, &d.Body, &d.Run, &d.Created, &d.Version, &d.Project); e != nil {
 				rows.Close()
 				return out, e
 			}
@@ -92,14 +94,18 @@ func (s *Store) snapshot(card, project, run string, details bool, after, before 
 			return out, e
 		}
 	}
-	rows, e = tx.Query(`SELECT s.collector,s.pane,s.session_id,s.status,s.project,s.tab,s.last_output,s.inactivity,COALESCE(b.id,''),COALESCE(b.version,0),COALESCE(b.card_id,''),COALESCE(b.acked,0),(SELECT COALESCE(MAX(version),0) FROM bindings bv WHERE bv.collector=s.collector AND bv.pane=s.pane) FROM effective_slots s LEFT JOIN bindings b ON b.collector=s.collector AND b.pane=s.pane AND b.session_id=s.session_id AND b.active=1 WHERE (?='' OR b.card_id=?) AND (?='' OR s.project=?) ORDER BY s.collector,s.pane LIMIT 1000`, card, card, project, project)
+	rows, e = tx.Query(`SELECT s.collector,s.pane,s.session_id,s.status,s.project,s.tab,s.last_output,s.inactivity,COALESCE(b.id,''),COALESCE(b.version,0),COALESCE(b.card_id,''),COALESCE(b.acked,0),(SELECT COALESCE(MAX(version),0) FROM bindings bv WHERE bv.collector=s.collector AND bv.pane=s.pane),
+ COALESCE((SELECT CASE WHEN json_extract(payload,'$.project')=s.project THEN json_extract(payload,'$.bead') END
+ FROM events WHERE kind='slot.seen' AND json_extract(payload,'$.session_id')=s.session_id AND collector=s.collector
+ ORDER BY received DESC,seq DESC LIMIT 1),'')
+ FROM effective_slots s LEFT JOIN bindings b ON b.collector=s.collector AND b.pane=s.pane AND b.session_id=s.session_id AND b.active=1 WHERE (?='' OR b.card_id=?) AND (?='' OR s.project=?) ORDER BY s.collector,s.pane LIMIT 1000`, card, card, project, project)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var p Slot
 		b := Binding{}
-		if e = rows.Scan(&p.Collector, &p.Pane, &p.Session, &p.Status, &p.Project, &p.Tab, &p.LastOutput, &p.Inactivity, &b.ID, &b.Version, &b.Card, &b.Acknowledged, &p.BindingVersion); e != nil {
+		if e = rows.Scan(&p.Collector, &p.Pane, &p.Session, &p.Status, &p.Project, &p.Tab, &p.LastOutput, &p.Inactivity, &b.ID, &b.Version, &b.Card, &b.Acknowledged, &p.BindingVersion, &p.Bead); e != nil {
 			rows.Close()
 			return out, e
 		}
@@ -151,7 +157,7 @@ func (s *Store) snapshot(card, project, run string, details bool, after, before 
 			placeholders[i] = "?"
 		}
 		inClause := strings.Join(placeholders, ",")
-		docRows, e := tx.Query(`SELECT run_id, count(*) FROM documents WHERE kind IN('chat','observation') AND run_id IN (`+inClause+`) GROUP BY run_id`, args...)
+		docRows, e := tx.Query(`SELECT run_id, count(*) FROM documents WHERE kind IN('chat','observation','herdr') AND run_id IN (`+inClause+`) GROUP BY run_id`, args...)
 		if e != nil {
 			return out, e
 		}
@@ -253,7 +259,7 @@ func (s *Store) Inbox() ([]Attention, error) {
  COALESCE(NULLIF(sl.tab,''),NULLIF(se.provider_ref,''),se.agent || ' session'),se.agent,
  COALESCE((SELECT substr(body,1,480) FROM documents WHERE run_id=r.id AND (kind='observation' OR (kind='chat' AND title='assistant')) ORDER BY created DESC,key DESC LIMIT 1),
  (SELECT a.title FROM links l JOIN artifacts a ON a.id=l.artifact_id WHERE l.run_id=r.id ORDER BY a.created DESC,a.id LIMIT 1),''),
- (SELECT count(*) FROM documents WHERE run_id=r.id AND kind IN('chat','observation'))+(SELECT count(*) FROM links WHERE run_id=r.id)
+ (SELECT count(*) FROM documents WHERE run_id=r.id AND kind IN('chat','observation','herdr'))+(SELECT count(*) FROM links WHERE run_id=r.id)
  FROM effective_runs r JOIN sessions se ON se.id=r.session_id LEFT JOIN slots sl ON sl.session_id=r.session_id
  WHERE r.historical=0 AND r.version>r.reviewed AND r.finished!=''
  AND NOT EXISTS(SELECT 1 FROM snoozes z WHERE z.subject='run:'||r.id AND z.version=CAST(r.version AS TEXT) AND z.until_at>?)
@@ -446,7 +452,7 @@ func (s *Store) Prune(before time.Time) error {
 	}
 	defer tx.Rollback()
 	cut := nowText(before)
-	for _, q := range []string{`DELETE FROM work_fts WHERE key IN(SELECT key FROM documents WHERE kind IN('chat','observation') AND created<?)`, `DELETE FROM documents WHERE kind IN('chat','observation') AND created<?`, `DELETE FROM events WHERE received<?`} {
+	for _, q := range []string{`DELETE FROM work_fts WHERE key IN(SELECT key FROM documents WHERE kind IN('chat','observation','herdr') AND created<?)`, `DELETE FROM documents WHERE kind IN('chat','observation','herdr') AND created<?`, `DELETE FROM events WHERE received<?`} {
 		if _, e = tx.Exec(q, cut); e != nil {
 			return e
 		}

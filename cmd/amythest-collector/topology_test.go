@@ -33,7 +33,7 @@ func fixture(t *testing.T) []herdr.HCTerminal {
 }
 
 func TestHCPanesKeepsOnlyLocalLiveAgents(t *testing.T) {
-	got := hcPanes(fixture(t), nil, false)
+	got := hcPanes(fixture(t), nil, false, nil)
 	want := []hub.Pane{
 		{ID: "t1", Provider: "hc:t1@100", Agent: "claude", Project: "robot", Tab: "gait", Dir: "/w/app/sub", Status: "working"},
 		// A helper with no place of its own is filed under its parent's; an
@@ -49,7 +49,7 @@ func TestHCPanesKeepsOnlyLocalLiveAgents(t *testing.T) {
 			t.Errorf("pane %d\n got %+v\nwant %+v", i, got[i], want[i])
 		}
 	}
-	for _, p := range hcPanes(fixture(t), nil, true) {
+	for _, p := range hcPanes(fixture(t), nil, true, nil) {
 		if p.Agent == "hermes" {
 			t.Errorf("skipHermes kept %+v", p)
 		}
@@ -213,7 +213,7 @@ func TestHCPanesDriveQueueRuns(t *testing.T) {
 	terms := fixture(t)[:1]
 	for _, state := range []string{"working", "working", "done"} {
 		terms[0].Status.State = state
-		if e := topo.report("hc", hcPanes(terms, nil, false)); e != nil {
+		if e := topo.report("hc", hcPanes(terms, nil, false, nil)); e != nil {
 			t.Fatal(e)
 		}
 	}

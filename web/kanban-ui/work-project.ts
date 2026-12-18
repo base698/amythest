@@ -3,7 +3,7 @@
 
 export type ProjectArtifact = { id: string; kind: string; title: string; ref: string; created_at?: string; media_hash: string; available: boolean; input?: boolean }
 export type ProjectInput = { key: string; kind: string; title: string; created_at: string }
-export type ProjectSlot = { collector: string; pane: string; session_id: string; status: string; project: string; tab: string; binding?: { card_id: string; acknowledged: boolean } }
+export type ProjectSlot = { bead?: string; collector: string; pane: string; session_id: string; status: string; project: string; tab: string; binding?: { card_id: string; acknowledged: boolean } }
 export type ProjectSession = { session_id: string; agent: string; title: string }
 export type ProjectRun = { project: string; started_at: string; finished_at: string; output_version: number; reviewed_through_version: number; historical: boolean }
 export type ProjectMachine = { collector: string; name: string; online: boolean }
@@ -71,7 +71,7 @@ export function galleryMedia<T extends ProjectArtifact>(artifacts: T[], now: Dat
  return today.length ? { today: true, items: today.slice(0, limit) } : { today: false, items: media.slice(0, limit) }
 }
 
-export type TabRow = { key: string; tab: string; agent: string; status: string; card?: ProjectCard; pending: boolean; machine: string }
+export type TabRow = { bead?: string; key: string; tab: string; agent: string; status: string; card?: ProjectCard; pending: boolean; machine: string }
 
 // tabRows lists the workspace's open agent tabs with the card each is
 // assigned to. Ended sessions are left out.
@@ -80,7 +80,7 @@ export function tabRows(slots: ProjectSlot[], sessions: ProjectSession[], cards:
  const card = new Map(cards.map(c => [c.id, c]))
  const machine = new Map(machines.map(m => [m.collector, m.name]))
  const rows = slots.filter(s => s.status !== 'gone').map(s => ({
-  key: `${s.collector}:${s.pane}:${s.session_id}`, tab: s.tab || s.pane, agent: agent.get(s.session_id) || 'agent', status: s.status,
+  key: `${s.collector}:${s.pane}:${s.session_id}`, bead: s.bead, tab: s.tab || s.pane, agent: agent.get(s.session_id) || 'agent', status: s.status,
   card: s.binding ? card.get(s.binding.card_id) : undefined, pending: !!s.binding && !s.binding.acknowledged, machine: machine.get(s.collector) || '',
  }))
  return rows.sort((a, b) => a.tab.localeCompare(b.tab, undefined, { numeric: true }) || a.key.localeCompare(b.key))

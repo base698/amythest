@@ -149,7 +149,7 @@ func TestWorkSource(t *testing.T) {
 		return []work.SearchHit{{Document: work.Document{Key: "k1", Kind: "artifact", Title: "out/field-review.html", Body: "report", Run: "r1", Created: "2026-12-17T10:00:00Z"}, Project: "TRAC-E"}}, nil
 	})
 	hits, err := Search("field-review.html", Options{}, src)
-	if err != nil || len(hits) != 1 || hits[0].Match != MatchFilename || hits[0].Run != "r1" || hits[0].WorkKind != "artifact" {
+	if err != nil || len(hits) != 1 || hits[0].Match != MatchFilename || hits[0].Run != "r1" || hits[0].WorkKind != "artifact" || hits[0].URL != "strand/focus?key=k1&run=r1" {
 		t.Fatalf("%v %+v", err, hits)
 	}
 }

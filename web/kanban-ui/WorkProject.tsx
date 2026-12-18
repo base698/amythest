@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react'
+import { strandPath } from './strandViews'
 import type { Card } from './BoardView'
 import { ArtifactView, WorkContext, mediaURL, useProjectSnapshot, type Artifact, type Document, type Snapshot, type WorkspaceSnapshot } from './Work'
 import { artifactsInRange, dayKey, fourDayRange, inputsInRange, isMedia, lastDays, localDay, pickProject, projectCounts, shiftDay, tabRows } from './work-project'
@@ -58,10 +59,11 @@ export function WorkProjects({ boards, workspace, onOpen }: ProjectProps) {
      <span className="work-tab-name">{r.tab}</span>
      <span className="work-tab-card">{r.card
       ? <><button type="button" className="work-artifact-title" onClick={() => open(r.card!.id)}>{r.card.title}</button>{r.pending && <small> · assignment pending</small>}</>
-      : <span className="muted">not assigned to a card</span>}</span>
+      : r.bead ? <a className="work-artifact-title" href={strandPath({project, bead:r.bead, view:'board', scope:''})}>Open bead ↗</a>
+      : <span className="muted">Unassigned</span>}</span>
      <span className={`work-agent ${r.status}`}>{r.agent} · {r.status}</span>
     </li>)}</ul> : <p className="muted">No agent tabs are open in this workspace.</p>}
-    <p className="muted">Assign a tab to a card from the card's Work tab.</p>
+    <p className="muted">Herdr labels link to beads. Assign a tab from a card’s Work tab.</p>
    </div>
    <div className="work-project-box">
     <div className="work-date-controls">

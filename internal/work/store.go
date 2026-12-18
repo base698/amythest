@@ -168,6 +168,7 @@ CREATE INDEX IF NOT EXISTS idx_links_card ON links(card_id);
 CREATE INDEX IF NOT EXISTS idx_artifacts_media ON artifacts(media_hash);
 CREATE INDEX IF NOT EXISTS idx_artifacts_kind_ref ON artifacts(kind, ref);
 CREATE INDEX IF NOT EXISTS idx_slots_session ON slots(session_id);
+CREATE INDEX IF NOT EXISTS idx_seen_session ON events(json_extract(payload,'$.session_id'),received DESC,seq DESC) WHERE kind='slot.seen';
 CREATE INDEX IF NOT EXISTS idx_runs_project_started ON runs(project, started);
 `
 
@@ -220,6 +221,7 @@ type Run struct {
 	Historical bool   `json:"historical"`
 }
 type Artifact struct {
+	Project string `json:"project,omitempty"`
 	// Input attachments use the reserved input: identity namespace. The flag is
 	// derived on read so existing stored artifacts and collectors stay compatible.
 	Input       bool   `json:"input,omitempty"`
@@ -240,6 +242,7 @@ type Artifact struct {
 	Created     string `json:"created_at"`
 }
 type Document struct {
+	Project    string `json:"project,omitempty"`
 	ArtifactID string `json:"artifact_id,omitempty"`
 	Key        string `json:"key"`
 	Kind       string `json:"kind"`
@@ -250,6 +253,7 @@ type Document struct {
 	Version    int64  `json:"output_version"`
 }
 type Slot struct {
+	Bead           string   `json:"bead,omitempty"`
 	BindingVersion int64    `json:"binding_version"`
 	Collector      string   `json:"collector"`
 	Pane           string   `json:"pane"`

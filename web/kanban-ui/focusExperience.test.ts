@@ -74,8 +74,9 @@ test('review DOM exposes every card as an in-focus open action and escapes text'
 
 test('task list and detail DOM are safe and link to the encoded source note', () => {
   const open = flattenOpenTasks([{ name: '', tasks }])
-  const list = renderToStaticMarkup(createElement(FocusTasksSection, { tasks: open, busy: false, error: '', onOpen: () => {}, onComplete: () => {} }))
+  const list = renderToStaticMarkup(createElement(FocusTasksSection, { notesBase: '/amythest/', tasks: open, busy: false, error: '', onOpen: () => {}, onComplete: () => {} }))
   assert.match(list, /Open vault tasks/)
+  assert.ok(list.includes('href="/amythest/Projects/Launch#task-line-7"'))
   assert.match(list, /Ship &lt;script&gt;alert\(1\)&lt;\/script&gt;/)
   assert.doesNotMatch(list, /<script>/)
 
@@ -87,7 +88,7 @@ test('task list and detail DOM are safe and link to the encoded source note', ()
 
 test('Focus card and task open actions fail closed while data refreshes', () => {
   const review = renderToStaticMarkup(createElement(FocusReviewSection, { boards, busy: true, onOpen: () => assert.fail('disabled action opened') }))
-  const taskList = renderToStaticMarkup(createElement(FocusTasksSection, { tasks: [tasks[0]], busy: true, error: '', onOpen: () => assert.fail('disabled action opened'), onComplete: () => assert.fail('disabled completion') }))
+  const taskList = renderToStaticMarkup(createElement(FocusTasksSection, { notesBase: '/amythest/', tasks: [tasks[0]], busy: true, error: '', onOpen: () => assert.fail('disabled action opened'), onComplete: () => assert.fail('disabled completion') }))
 
   assert.match(review, /data-focus-card="alpha:a1"[^>]*disabled=""/)
   assert.match(taskList, /class="focus-task-check"[^>]*disabled=""/)

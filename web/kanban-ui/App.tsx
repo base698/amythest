@@ -293,7 +293,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       setFocusEditor(null)
       setFocusTask(null)
       setArchiveOpen(false)
-      const path = `${APP_MOUNT}/focus`
+      const path = `${APP_MOUNT}/focus` + (historyMode === 'replace' ? window.location.search : '')
       if (historyMode !== 'none' && `${window.location.pathname}${window.location.search}` !== path) {
         window.history[historyMode === 'replace' ? 'replaceState' : 'pushState']({}, '', path)
       }

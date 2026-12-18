@@ -57,6 +57,7 @@ test('Focus search renders an accessible field, clear action, empty states and e
   assert.match(html, /Clear search/)
   assert.match(html, /Publish release/)
   assert.match(html, /Complete task: Review release/)
+  assert.ok(html.includes('href="/notes/Projects/Launch#task-line-7"'))
   const empty = renderToStaticMarkup(createElement(FocusSearch, { ...props, query: '<script>' }))
   assert.match(empty, /No matching cards/)
   assert.match(empty, /No matching open tasks/)

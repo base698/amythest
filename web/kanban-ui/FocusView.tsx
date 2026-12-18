@@ -4,6 +4,7 @@ import type { Home } from './homeModel.ts'
 import { strandAPI } from './strandViews.ts'
 import { WorkContext } from './Work'
 import type { Card } from './BoardView'
+import { FocusMatch } from './FocusWork'
 import { FocusNotes } from './FocusNotes'
 import { FocusSearch, FocusSearchField } from './FocusSearch.ts'
 import { WorkProjects } from './WorkProject'
@@ -27,12 +28,16 @@ export function FocusView({ boards, access, logout, tasks, taskError, busy, onOp
   const [query, setQuery] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [areas, setAreas] = useState(new Map<string, string>())
+  const [projectAreas, setProjectAreas] = useState(new Map<string, string>())
   const [workOpen, setWorkOpen] = useState(false)
   const { data: work } = useContext(WorkContext)
   useEffect(() => {
     const controller = new AbortController()
     api<Home>(strandAPI + '/home', { signal: controller.signal, cache: 'no-store' }).then(home => {
-      if (!controller.signal.aborted) setAreas(new Map(home.areas.flatMap(a => a.board ? [[a.board, a.name] as const] : [])))
+      if (controller.signal.aborted) return
+      setProjectAreas(new Map(home.areas.flatMap(a => a.items.flatMap(item =>
+        item.links.flatMap(link => link.project ? [[link.project, a.name] as const] : [])))))
+      setAreas(new Map(home.areas.flatMap(a => a.board ? [[a.board, a.name] as const] : [])))
     }).catch(() => { /* Board labels still work without personal area preferences. */ })
     return () => controller.abort()
   }, [refresh])
@@ -57,6 +62,7 @@ export function FocusView({ boards, access, logout, tasks, taskError, busy, onOp
       </header>
       {query.trim() ? <FocusSearch query={query} notesBase={NOTES_BASE} boards={labeled} tasks={tasks} busy={busy}
         taskError={taskError} onOpen={onOpen} onOpenTask={onOpenTask} onCompleteTask={onCompleteTask} /> : <>
+        <FocusMatch refresh={refresh} />
         {overall && <button type="button" className="focus-priority" disabled={busy}
           onClick={() => onOpen(overall.board.name, overall.card)}>
           <span className="priority-content">
@@ -65,8 +71,8 @@ export function FocusView({ boards, access, logout, tasks, taskError, busy, onOp
           </span>
           <FocusMeta card={overall.card} /><span className="focus-arrow" aria-hidden="true">›</span>
         </button>}
-        <FocusNotes refresh={refresh}>
-          <FocusTasksSection tasks={tasks} busy={busy} error={taskError} onOpen={onOpenTask} onComplete={onCompleteTask} />
+        <FocusNotes refresh={refresh} areas={projectAreas}>
+          <FocusTasksSection notesBase={NOTES_BASE} tasks={tasks} busy={busy} error={taskError} onOpen={onOpenTask} onComplete={onCompleteTask} />
         </FocusNotes>
         <div className="focus-queues">
           <FocusReviewSection boards={labeled} busy={busy} onOpen={onOpen} />

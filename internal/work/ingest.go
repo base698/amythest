@@ -10,6 +10,7 @@ import (
 )
 
 type Event struct {
+	Bead           string    `json:"bead,omitempty"`
 	Seq            int64     `json:"seq"`
 	At             time.Time `json:"at"`
 	Kind           string    `json:"kind"`
@@ -159,7 +160,7 @@ func (s *Store) apply(tx *sql.Tx, collector string, ev Event) error {
 	if !validID(ev.Session) {
 		return invalid("session_id required")
 	}
-	if len(ev.Project) > 200 || len(ev.Tab) > 200 || len(ev.Agent) > 100 || len(ev.ProviderRef) > 200 {
+	if len(ev.Bead) > 160 || len(ev.Project) > 200 || len(ev.Tab) > 200 || len(ev.Agent) > 100 || len(ev.ProviderRef) > 200 {
 		return invalid("session metadata too long")
 	}
 	if ev.Kind == "slot.seen" {
@@ -174,7 +175,7 @@ func (s *Store) apply(tx *sql.Tx, collector string, ev Event) error {
 		if e != nil && e != sql.ErrNoRows {
 			return e
 		}
-		_, e = tx.Exec(`INSERT INTO sessions VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, ev.Session, collector, ev.Pane, ev.ProviderRef, ev.Agent, ev.Project, nowText(ev.At))
+		_, e = tx.Exec(`INSERT INTO sessions VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET project=excluded.project WHERE excluded.project!='' AND ?=0`, ev.Session, collector, ev.Pane, ev.ProviderRef, ev.Agent, ev.Project, nowText(ev.At), ev.Historical)
 		if e != nil {
 			return e
 		}
@@ -241,7 +242,13 @@ func (s *Store) apply(tx *sql.Tx, collector string, ev Event) error {
 			}
 		}
 		_, e = tx.Exec(`INSERT INTO runs(id,collector,session_id,binding_id,binding_version,card_id,project,started,historical) VALUES(?,?,?,?,?,?,?,?,?)`, ev.Run, collector, ev.Session, ev.Binding, ev.BindingVersion, card, project, nowText(ev.At), ev.Historical)
-		return e
+		if e != nil || ev.Tab == "" {
+			return e
+		}
+		// Herdr reports tab metadata at run start. Capture it once, so
+		// closing, renaming or retargeting a pane cannot change past work.
+		// A label is a navigation hint only. It never creates a binding.
+		return s.addDocument(tx, Document{Key: "herdr:" + ev.Run, Kind: "herdr", Title: ev.Tab, Body: ev.Bead, Run: ev.Run, Created: nowText(ev.At)})
 	}
 	if !validID(ev.Run) {
 		return invalid("run_id required")
@@ -378,7 +385,15 @@ func (s *Store) addDocument(tx *sql.Tx, d Document) error {
 	if e != nil {
 		return e
 	}
-	_, e = tx.Exec(`INSERT INTO work_fts(key,title,body) VALUES(?,?,?)`, d.Key, d.Title, d.Body)
+	indexBody := d.Body
+	if d.Kind == "herdr" || d.Kind == "commit" {
+		var project string
+		if e = tx.QueryRow(`SELECT project FROM runs WHERE id=?`, d.Run).Scan(&project); e != nil {
+			return e
+		}
+		indexBody += " " + project
+	}
+	_, e = tx.Exec(`INSERT INTO work_fts(key,title,body) VALUES(?,?,?)`, d.Key, d.Title, indexBody)
 	if e != nil {
 		return e
 	}

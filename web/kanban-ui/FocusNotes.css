@@ -77,7 +77,12 @@
 .focus-desk .focus-task-list, .loop-body { overflow:auto; flex:1; padding-right:6px; scrollbar-width:thin; }
 .focus-desk .focus-task-list { gap:0; }
 .focus-desk .focus-task-main small, .focus-desk .tasks-section .eyebrow { display:none; }
-.focus-page .focus-task-row { cursor:auto; }
+.focus-page .focus-task-row { cursor:auto; gap:8px; }
+.focus-task-source {
+  display:inline-grid; place-items:center; flex:0 0 30px; height:30px; border-radius:7px;
+  color:var(--accent-text); background:var(--panel-2); font-size:17px; text-decoration:none;
+}
+.focus-task-source:hover { background:var(--glow); }
 .focus-page .focus-task-open { min-width:0; }
 .focus-desk .focus-task-row { border:0; border-radius:0; background:transparent; padding:10px 2px; border-top:1px solid var(--border); }
 .focus-desk .focus-task-main strong {
@@ -129,4 +134,22 @@
   .focus-desk, .focus-queues { margin-bottom:12px; gap:12px; }
   .focus-task-open { align-items:flex-start; flex-direction:column; gap:3px; }
   .focus-page .focus-task-main { width:100%; }
+}
+
+.day-activity { border-top:1px solid var(--border); margin-top:18px; padding-top:14px; font-size:14px; }
+.day-activity h3, .day-activity h4 { margin:0 0 8px; font-size:16px; }
+.day-activity h4 { margin-top:16px; font-size:15px; }
+.day-activity h4 span, .day-activity small, .day-activity time { color:var(--muted); font-weight:400; }
+.day-activity h4 small { display:inline-block; min-width:22px; text-align:center; margin-left:5px; padding:2px 5px; background:var(--panel-2); border-radius:6px; }
+.day-activity ul { list-style:none; padding:0; margin:0; }
+.day-activity li { display:flex; gap:12px; align-items:baseline; padding:7px 0; border-top:1px solid var(--border); }
+.day-activity li a { color:var(--text); text-decoration:none; flex:1; min-width:0; }
+.day-activity li a:hover { color:var(--accent-text); text-decoration:underline; }
+.day-activity time { font-size:12px; flex:0 0 70px; font-variant-numeric:tabular-nums; }
+.day-activity summary { color:var(--accent-text); padding:6px 0; }
+.focus-match p { white-space:pre-wrap; }
+@media (max-width:550px) {
+  .day-activity li { gap:6px; }
+  .day-activity li small { display:none; }
+  .day-activity time { flex-basis:60px; }
 }

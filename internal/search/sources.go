@@ -66,7 +66,7 @@ func Work(search func(work.SearchOptions) ([]work.SearchHit, error)) Source {
 		out := make([]Candidate, 0, len(hits))
 		for i, h := range hits {
 			c := Candidate{Hit: Hit{Kind: "work", WorkKind: h.Kind, Title: strings.Join(strings.Fields(h.Title), " "), Excerpt: h.Body,
-				URL: "kanban/focus", Slug: h.Key, ID: h.Key, Run: h.Run, Key: h.Key, Project: h.Project, Card: h.Card, Date: h.Created},
+				URL: "strand/focus?" + url.Values{"run": {h.Run}, "key": {h.Key}}.Encode(), Slug: h.Key, ID: h.Key, Run: h.Run, Key: h.Key, Project: h.Project, Card: h.Card, Date: h.Created},
 				IDs: []string{h.Key}, Content: true, Order: i}
 			if h.Kind == "artifact" || strings.ContainsAny(h.Title, "/.") && !strings.ContainsAny(h.Title, " \n") {
 				c.Filename = path.Base(h.Title)

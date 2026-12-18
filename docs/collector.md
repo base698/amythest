@@ -8,7 +8,8 @@ available through the older watcher, but is not yet a hub-delivery adapter.
 `sync` reads both local runtimes and reports them as one inventory. A Herdr App
 terminal is reported when its program reports a status; its project and tab are the
 space and tab it is shown in, and a Claude Code terminal carries its Claude session id.
-Codex terminals are left to Codex's own session records. A runtime that is not running
+Codex terminals in mapped repositories report their Herdr status and tab. Other
+Codex sessions use explicit desktop watches. A runtime that is not running
 is treated as having no panes after 30 seconds, so a machine with only one of the two
 still reports; one that stops answering for any other reason keeps its last panes.
 
@@ -58,6 +59,43 @@ The adapter does not report guessed output inactivity or enable terminal command
 
 Validation: `go test -race ./...`. Queue tests cover restart, exclusive ownership,
 acknowledgement bounds, immutable run bindings, late discovery and pane reuse.
+
+## Routing Herdr work and indexing commits
+
+The optional `repositories.json` in the collector state directory maps local
+checkout roots to Work projects. Use the exact Strand project name for a
+graph. Restart the sender after editing the file. For example, a checkout
+that should also contribute commit history can use the following rule.
+
+```json
+[
+  {"path":"/home/me/demo", "project":"Demo", "branch":"main", "since":"2026-12-17T00:00:00-05:00"},
+  {"path":"/home/me/robot", "project":"Robot"}
+]
+```
+
+A mapped Herdr run indexes the tab name, project and optional
+`workgraph.bead` label at the start of the run. The label links to the
+bead in the mapped project. It does not assign a card, approve work, or
+change past runs. Manual Work project assignments still take precedence.
+Herdr Codex status capture reads no chat files, messages, diffs or media.
+When the provider ID is known, a desktop watch for the same session takes
+precedence. With no provider ID, the terminal incarnation identifies the
+session. Avoid also watching that chat separately.
+
+Set both `branch` and `since` to include Git history. Every 30 seconds the
+collector checks that local branch, including work committed outside a
+pane. It queues commit IDs, subjects, repository identity and Git committer
+times together with a durable branch checkpoint. No fetch or checkout is
+performed. A batch over 1,000 commits reports an error and leaves the prior
+checkpoint intact. Repository imports use historical runs and never claim
+which agent authored a commit. Ordinary run discovery remains independent.
+
+Work records and full-text entries commit together. In Focus, Today and
+Yesterday show collected output in the viewer’s local day even when no
+daily note exists. The same date range is available with
+`strand/focus?day=YYYY-MM-DD`. Focus does not write generated summaries to
+the vault. The vault’s own periodic scan picks up externally edited notes.
 
 ## Lifecycle hooks and services
 

@@ -40,6 +40,10 @@ func syncWork(args []string) error {
 		return e
 	}
 	defer q.Close()
+	repos, err := collect.ReadRepositories(filepath.Join(store.Dir(), "repositories.json"))
+	if err != nil {
+		return fmt.Errorf("repositories.json: %w", err)
+	}
 	if *once {
 		if e = q.PollCodex(filepath.Join(store.Dir(), "codex.json")); e != nil {
 			return e
@@ -74,18 +78,19 @@ func syncWork(args []string) error {
 	topo := newTopology(q, "tui", "hc")
 	go func() {
 		defer close(captureDone)
-		if e := captureTUI(ctx, topo, *skipHermes); e != nil {
+		if e := captureTUI(ctx, topo, *skipHermes, repos); e != nil {
 			failed <- e
 		}
 	}()
 	go func() {
 		defer close(hcDone)
-		if e := captureHC(ctx, topo, *skipHermes); e != nil {
+		if e := captureHC(ctx, topo, *skipHermes, repos); e != nil {
 			failed <- e
 		}
 	}()
 	go func() {
 		defer close(jobsDone)
+		var nextScan time.Time
 		for {
 			select {
 			case <-ctx.Done():
@@ -99,6 +104,16 @@ func syncWork(args []string) error {
 			if e := q.DrainLifecycle(filepath.Join(store.Dir(), "hooks")); e != nil {
 				failed <- e
 				return
+			}
+			if time.Now().After(nextScan) {
+				nextScan = time.Now().Add(30 * time.Second)
+				for _, repo := range repos {
+					if repo.Branch != "" {
+						if err := q.PollRepository(repo); err != nil {
+							fmt.Fprintf(os.Stderr, "Git history for %s: %v\n", repo.Project, err)
+						}
+					}
+				}
 			}
 			state := q.Snapshot()
 			if len(state.Jobs) == 0 {
@@ -132,6 +147,9 @@ func syncWork(args []string) error {
 				if filepath.IsAbs(a.Ref) {
 					artifact.RemotePath = a.Ref
 				}
+				if a.Kind == "commit" {
+					artifact.Committed = a.Time
+				}
 				output = append(output, artifact)
 				if e := store.Append("artifacts", a); e != nil {
 					failed <- e
@@ -164,7 +182,7 @@ func syncWork(args []string) error {
 		}
 	}
 }
-func captureTUI(ctx context.Context, topo *topology, skipHermes bool) error {
+func captureTUI(ctx context.Context, topo *topology, skipHermes bool, repos collect.Repositories) error {
 	m := herdr.Machine{Name: "local"}
 	for {
 		select {
@@ -216,7 +234,9 @@ func captureTUI(ctx context.Context, topo *topology, skipHermes bool) error {
 			default:
 				status = "idle"
 			}
-			panes = append(panes, hub.Pane{ID: p.PaneID, Provider: p.SessionID(), Agent: p.Agent, Project: t.Workspaces[p.WorkspaceID], Tab: t.Tabs[p.TabID], Dir: p.Dir(), Status: status})
+			pane := hub.Pane{ID: p.PaneID, Provider: p.SessionID(), Agent: p.Agent, Project: t.Workspaces[p.WorkspaceID], Tab: t.Tabs[p.TabID], Dir: p.Dir(), Status: status}
+			routePane(&pane, repos, "")
+			panes = append(panes, pane)
 		}
 		// Reported as a copy: status changes below edit panes in place, and the
 		// merged list is read by the other runtime's capture.

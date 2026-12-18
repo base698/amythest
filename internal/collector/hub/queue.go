@@ -15,6 +15,7 @@ import (
 )
 
 type Event struct {
+	Bead           string    `json:"bead,omitempty"`
 	Seq            int64     `json:"seq"`
 	At             time.Time `json:"at"`
 	Kind           string    `json:"kind"`
@@ -36,14 +37,15 @@ type Event struct {
 	Text           string    `json:"text,omitempty"`
 }
 type Artifact struct {
-	Key         string `json:"identity_key"`
-	Kind        string `json:"kind"`
-	Ref         string `json:"ref"`
-	Title       string `json:"title"`
-	Repo        string `json:"repo"`
-	MediaHash   string `json:"media_hash,omitempty"`
-	RemotePath  string `json:"remote_path,omitempty"`
-	Attribution string `json:"attribution"`
+	Committed   time.Time `json:"-"`
+	Key         string    `json:"identity_key"`
+	Kind        string    `json:"kind"`
+	Ref         string    `json:"ref"`
+	Title       string    `json:"title"`
+	Repo        string    `json:"repo"`
+	MediaHash   string    `json:"media_hash,omitempty"`
+	RemotePath  string    `json:"remote_path,omitempty"`
+	Attribution string    `json:"attribution"`
 }
 type Binding struct {
 	ID      string `json:"id"`
@@ -51,7 +53,11 @@ type Binding struct {
 	Session string `json:"session_id"`
 	Card    string `json:"card_id"`
 }
-type Pane struct{ ID, Provider, Agent, Project, Tab, Dir, Status string }
+type Pane struct {
+	ID, Provider, Agent, Project, Tab, Dir, Status string
+	Routed                                         bool
+	Bead                                           string
+}
 type Session struct {
 	Hooked     bool
 	Turn       string
@@ -68,7 +74,8 @@ type Job struct {
 	At      time.Time
 }
 type State struct {
-	MediaPending map[string]bool `json:",omitempty"`
+	Git          map[string]GitCheckpoint `json:",omitempty"`
+	MediaPending map[string]bool          `json:",omitempty"`
 	CodexOffsets map[string]int64
 	HookEvents   map[string]bool
 	HookFinished map[string]bool
@@ -282,7 +289,9 @@ func (q *Queue) Inventory(panes []Pane, at time.Time) error {
 			}
 			if !ok {
 				p = Session{Pane: pane, ID: ID(), Seen: map[string]bool{}}
-				s.append(Event{At: at, Kind: "slot.seen", Session: p.ID, Pane: pane.ID, Provider: pane.Provider, Agent: pane.Agent, Project: pane.Project, Tab: pane.Tab})
+			}
+			if !ok || !p.Hooked && (pane.Routed || p.Pane.Routed) && (p.Pane.Project != pane.Project || p.Pane.Tab != pane.Tab || p.Pane.Bead != pane.Bead) {
+				s.append(Event{At: at, Kind: "slot.seen", Session: p.ID, Pane: pane.ID, Provider: pane.Provider, Agent: pane.Agent, Project: pane.Project, Tab: pane.Tab, Bead: pane.Bead})
 			}
 			if p.Hooked {
 				s.Sessions[pane.ID] = p
@@ -295,7 +304,12 @@ func (q *Queue) Inventory(panes []Pane, at time.Time) error {
 				p.Started = at
 				p.RunBinding = p.Binding
 				p.Seen = map[string]bool{}
-				s.append(s.event(p, "run.start", at))
+				start := s.event(p, "run.start", at)
+				if pane.Routed {
+					start.Tab = pane.Tab
+					start.Bead = pane.Bead
+				}
+				s.append(start)
 			}
 			if !ok || previous != pane.Status {
 				ev := s.event(p, "slot.status", at)
@@ -310,7 +324,11 @@ func (q *Queue) Inventory(panes []Pane, at time.Time) error {
 				ev := s.event(p, "run.finish", at)
 				ev.Outcome = outcome
 				s.append(ev)
-				s.Jobs = append(s.Jobs, Job{Session: p, Outcome: outcome, At: at})
+				// Herdr Codex reports status only. Its repository has a separate
+				// metadata-only watch, never scan its files or transcript here.
+				if !pane.Routed || pane.Agent != "codex" {
+					s.Jobs = append(s.Jobs, Job{Session: p, Outcome: outcome, At: at})
+				}
 				p.Run = ""
 			}
 			s.Sessions[pane.ID] = p
@@ -377,6 +395,9 @@ func (q *Queue) Complete(job Job, artifacts []Artifact) error {
 				s.MediaPending[a.MediaHash] = true
 			}
 			ev := s.event(job.Session, "artifact", job.At)
+			if a.Kind == "commit" && !a.Committed.IsZero() && !a.Committed.After(job.At) {
+				ev.At = a.Committed
+			}
 			ev.Artifact = &a
 			s.append(ev)
 		}

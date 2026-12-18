@@ -1,4 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { DayActivity } from './FocusWork'
+import { localDay, shiftDay } from './work-project'
+import { useWorkEnabled } from './Work'
 import { Markdown } from './MarkdownView'
 import { NOTES_BASE } from './mount.ts'
 import { dailyNotes, loopsSlug, loopSections } from './focusNoteData.ts'
@@ -27,22 +30,35 @@ function useNote(slug: string, refresh: number) {
   return note?.slug === slug ? note : undefined
 }
 
-function Day({ slug, refresh, close }: { slug: string; refresh: number; close: () => void }) {
+function Day({ slug, refresh, areas, hasNote, close }: { areas: Map<string,string>; hasNote: boolean; slug: string; refresh: number; close: () => void }) {
   const [saved, update] = useState(0)
-  const note = useNote(slug, refresh + saved)
+  const note = useNote(hasNote ? slug : '', refresh + saved)
   return <section className="focus-day" aria-label="Daily note">
     <header><h2>{new Date(slug.split('/')[1] + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'full' })}</h2>
       {note?.markdown !== undefined && <button className="quiet" type="button" onClick={async () => {
         if (await linkNote(NOTES_BASE, slug)) update(n => n + 1)
-      }}>Link bead</button>}<a href={NOTES_BASE + slug}>Open daily note ↗</a>
+      }}>Link bead</button>}{hasNote && <a href={NOTES_BASE + slug}>Open daily note ↗</a>}
       <button type="button" className="quiet" onClick={close}>Close</button></header>
-    {note?.markdown !== undefined ? <Markdown text={note.markdown} /> : <p role="status">{note?.error || 'Loading note…'}</p>}
+    {!hasNote ? <p className="muted">No daily note for this date.</p> :
+      note?.markdown !== undefined ? <Markdown text={note.markdown} /> : <p role="status">{note?.error || 'Loading note…'}</p>}
+    <DayActivity stamp={slug.split('/')[1]} refresh={refresh} areas={areas} />
   </section>
 }
 
-export function FocusNotes({ refresh, children }: { refresh: number; children: ReactNode }) {
-  const [days, setDays] = useState<string[]>()
-  const [day, setDay] = useState('')
+export function FocusNotes({ refresh, children, areas }: { areas: Map<string,string>; refresh: number; children: ReactNode }) {
+  const workEnabled = useWorkEnabled()
+  const [notes, setNotes] = useState<string[]>()
+  const [day, setDay] = useState(() => {
+    const date = new URLSearchParams(location.search).get('day')
+    return date && localDay(date) ? 'Daily-Notes/' + date : ''
+  })
+  function selectDay(slug: string) {
+    setDay(slug)
+    const url = new URL(location.href)
+    if (slug) url.searchParams.set('day', slug.split('/')[1])
+    else url.searchParams.delete('day')
+    history.replaceState(history.state, '', url)
+  }
   const [tab, setTab] = useState('')
   const [failed, setFailed] = useState(false)
   const [saved, update] = useState(0)
@@ -56,11 +72,14 @@ export function FocusNotes({ refresh, children }: { refresh: number; children: R
       .then(async r => {
         if (!r.ok) throw new Error()
         const list = dailyNotes(await r.json())
-        if (!controller.signal.aborted) { setFailed(false); setDays(list) }
+        if (!controller.signal.aborted) { setFailed(false); setNotes(list) }
       }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => controller.abort()
   }, [refresh])
   const today = localDateStamp(new Date())
+  const yesterday = shiftDay(today, -1)
+  // Work can exist without a Markdown file. Leave the vault untouched.
+  const days = notes && workEnabled ? [...new Set(['Daily-Notes/' + today, 'Daily-Notes/' + yesterday, ...notes])] : notes
   return <>
     <nav className="focus-days" aria-label="Daily notes">
       <strong>Daily notes</strong>
@@ -69,19 +88,19 @@ export function FocusNotes({ refresh, children }: { refresh: number; children: R
           const stamp = slug.split('/')[1]
           const date = new Date(stamp + 'T12:00:00')
           const label = date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-          return <a key={slug} href={NOTES_BASE + slug} aria-current={day === slug ? 'page' : undefined}
+          return <a key={slug} href={notes?.includes(slug) ? NOTES_BASE + slug : '?day=' + stamp} aria-current={day === slug ? 'page' : undefined}
             title={stamp} onClick={e => {
               if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
               e.preventDefault()
-              setDay(day === slug ? '' : slug)
-            }}>{stamp === today ? 'Today' : label}</a>
+              selectDay(day === slug ? '' : slug)
+            }}>{stamp === today ? 'Today' : stamp === yesterday ? 'Yesterday' : label}</a>
         })}
-        {days.length > 3 && <select aria-label="Choose a daily note" value={day} onChange={e => setDay(e.target.value)}>
+        {days.length > 3 && <select aria-label="Choose a daily note" value={day} onChange={e => selectDay(e.target.value)}>
           <option value="">All dates</option>
           {days.map(slug => <option key={slug} value={slug}>{slug.split('/')[1]}</option>)}
         </select>}</>}
     </nav>
-    {day && <Day key={day} slug={day} refresh={refresh} close={() => setDay('')} />}
+    {day && <Day key={day} areas={areas} hasNote={!!notes?.includes(day)} slug={day} refresh={refresh} close={() => selectDay('')} />}
     <div className="focus-desk">
       <section className="focus-loops" aria-label="Open Loops">
         <header><h2>Open Loops</h2>
