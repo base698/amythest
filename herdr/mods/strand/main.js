@@ -4,7 +4,7 @@ import { agents, appHome, checking, closeOverlay, exec, focused, hc, home, nextC
   run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
 import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands, liveSessions, sessionPanes, locateSession, linkedSessions, member, openAction, PR, project,
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
-import { readAmy } from "./client.js";
+import { readAmy, searchAmy, artifactHits } from "./client.js";
 import { palette } from "./draw.js";
 import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, handoffRoutes, strandGraph, countCache, sameSource, limiter } from "./server.js";
 import { render } from "./panels.js";
@@ -39,6 +39,7 @@ export default class Strand extends View {
     this.backend = appHome() + "/mods/strand/bridge.py";
     this.before = undefined;
     this.hits = new Map();
+    this.found = [];
     this.folded = new Set();
     this.loadId = this.queryId = 0;
     this.prompt = InputState.new({ placeholder: "Optional first message, sent when the session starts" });
@@ -53,7 +54,7 @@ export default class Strand extends View {
     this.size = { width: 780, height: 600 };
     this.scroll = ScrollHandle.new();
     this.name = InputState.new({ placeholder: "Name this Strand" });
-    this.input = InputState.new({ placeholder: "Search sessions, artifacts and file contents…" });
+    this.input = InputState.new({ placeholder: "Search Amythest, sessions and artifacts…" });
     this.input.on("change", (_, cx) => {
       this.searchContent(cx);
       this.resetView();
@@ -167,20 +168,23 @@ export default class Strand extends View {
     return JSON.parse(r.stdout);
   }
 
+  // Search asks the configured Amythest server (through amy), never a
+  // local index. Its Work results also light up matching artifacts here.
   searchContent(cx) {
     const id = ++this.queryId, q = this.input.value().trim();
     this.hits = new Map();
-    if (this.page !== "board" || !this.graph || !q) return;
-    const g = this.graph.id;
+    this.found = [];
+    if (q.length < 2) return;
     cx.timer.after(170, cx => {
       if (id !== this.queryId) return;
       cx.spawn(async cx => {
         try {
-          const hits = await this.call({ op: "search", id: g, q });
-          if (id !== this.queryId || this.graph?.id !== g) return;
-          this.hits = new Map(hits.map(a => [a.target, a]));
+          const { hits } = await searchAmy(exec, home(), q);
+          if (id !== this.queryId) return;
+          this.found = hits;
+          if (this.model) this.hits = artifactHits(hits, this.model.artifacts, q);
           this.view = null;
-        } catch (e) { this.note = e.message; }
+        } catch (e) { if (id === this.queryId) this.note = e.message; }
         cx.notify();
       });
     });

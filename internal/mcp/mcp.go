@@ -21,6 +21,7 @@ import (
 	"github.com/base698/amythest/internal/index"
 	"github.com/base698/amythest/internal/kanban/board"
 	"github.com/base698/amythest/internal/presentation"
+	"github.com/base698/amythest/internal/search"
 	"github.com/base698/amythest/internal/tasks"
 	"github.com/base698/amythest/internal/vault"
 	"github.com/base698/amythest/internal/work"
@@ -35,6 +36,9 @@ type Deps struct {
 	Kanban        board.Backend // nil when kanban is disabled
 	Vault         func() *vault.Vault
 	BaseURL       string
+	// Search is the server's global search (notes, tasks, cards, files,
+	// beads and Work, one ranking). Nil falls back to the vault alone.
+	Search func(context.Context, string, search.Options) ([]search.Hit, error)
 	// Rescan reindexes after a write so the new note is immediately
 	// searchable and linked. It runs inside the tasks package's shared vault
 	// lock and therefore must not try to acquire that lock itself.
@@ -87,13 +91,15 @@ func HandlerNoAuth(deps Deps) http.Handler {
 type searchIn struct {
 	StartDate       string `json:"start_date,omitempty" jsonschema:"inclusive absolute source date YYYY-MM-DD"`
 	EndDate         string `json:"end_date,omitempty" jsonschema:"inclusive absolute source date YYYY-MM-DD"`
-	Kind            string `json:"kind,omitempty" jsonschema:"optional source type: note, card, task, or job"`
+	Kind            string `json:"kind,omitempty" jsonschema:"optional source type: note, task, card, job, file, bead, work or message (messages only when asked for)"`
+	Project         string `json:"project,omitempty" jsonschema:"optional project name (bead or Work project)"`
+	Offset          int    `json:"offset,omitempty" jsonschema:"skip this many results, for the next page (max 200)"`
 	Query           string `json:"query" jsonschema:"the search text; #tag terms restrict to tags"`
 	Limit           int    `json:"limit,omitempty" jsonschema:"max results (default 10)"`
 	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"include archived notes and kanban done cards (default false)"`
 }
 type searchOut struct {
-	Results []index.SearchResult `json:"results"`
+	Results []search.Hit `json:"results"`
 }
 
 type aggregateFrontmatterIn struct {
@@ -155,13 +161,16 @@ type graphOut struct {
 
 func registerNoteTools(server *sdk.Server, deps Deps) {
 	addTool(server, deps, &sdk.Tool{Name: "search_notes",
-		Description: "Incremental stemmed full-text search over notes, individual Kanban cards, tasks, and filed job notes, with related project terms and absolute source-date filters. Returns source kind, date and date provenance, direct relative URL, slug, and excerpt. Source date is not proof that work happened on that day. Archived sources require include_archived. Optional query syntax: after:YYYY-MM-DD before:YYYY-MM-DD type:card. This is lexical retrieval, not semantic synthesis."},
+		Description: "Amythest's global search, the same one as the web Command-K and amy find: notes, tasks, Kanban cards, filed job notes, vault file names, beads and Work (agent chats, commits, artifacts). One ranking: exact ID or path, then file name, then title, then title words, then body text; each result says which (match). Returns kind, title, direct relative URL, slug, date, excerpt and IDs (bead, project, run, key). Archived sources require include_archived; messages require kind=message. Optional query syntax: after:YYYY-MM-DD before:YYYY-MM-DD type:bead project:NAME. Lexical retrieval, not semantic synthesis."},
 		func(ctx context.Context, req *sdk.CallToolRequest, in searchIn) (*sdk.CallToolResult, searchOut, error) {
-			limit := in.Limit
-			if limit <= 0 {
-				limit = 10
+			o := search.Options{Limit: in.Limit, Offset: in.Offset, IncludeArchived: in.IncludeArchived, After: in.StartDate, Before: in.EndDate, Kind: in.Kind, Project: in.Project}
+			var res []search.Hit
+			var err error
+			if deps.Search != nil {
+				res, err = deps.Search(ctx, in.Query, o)
+			} else {
+				res, err = search.Search(in.Query, o, search.Vault{Vault: deps.Vault(), DB: deps.DB}.Source())
 			}
-			res, err := deps.DB.SearchWithOptions(in.Query, index.SearchOptions{Limit: limit, IncludeArchived: in.IncludeArchived, StartDate: in.StartDate, EndDate: in.EndDate, Kind: in.Kind})
 			if err != nil {
 				return nil, searchOut{}, err
 			}

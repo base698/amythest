@@ -5,7 +5,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -30,10 +29,12 @@ import (
 	"github.com/base698/amythest/internal/markdown"
 	"github.com/base698/amythest/internal/mcp"
 	"github.com/base698/amythest/internal/presentation"
+	"github.com/base698/amythest/internal/search"
 	"github.com/base698/amythest/internal/server/httpx"
 	"github.com/base698/amythest/internal/server/strandapi"
 	"github.com/base698/amythest/internal/server/taskapi"
 	"github.com/base698/amythest/internal/share"
+	"github.com/base698/amythest/internal/strand/access"
 	"github.com/base698/amythest/internal/tasks"
 	"github.com/base698/amythest/internal/vault"
 	"github.com/base698/amythest/internal/work"
@@ -79,6 +80,8 @@ type Server struct {
 	strandSyncEnabled bool
 	strandOnce        sync.Once
 	strandAPI         *strandapi.Handler
+	owner             string // the private-mode login user; reader tokens search as this user
+	searchCache       searchCache
 	kanbanAuth        *auth.Manager  // gates vault writes when set
 	catalog           *bases.Catalog // sqlite tabular data store
 	share             *share.Store
@@ -270,6 +273,15 @@ func New(cfg config.Config) (*Server, error) {
 		BaseURL:       s.base(),
 		Rescan:        s.rescanWhileVaultLocked,
 		Presentations: s.presentations,
+		// MCP in private mode is reached only with a reader token, which
+		// searches as the owner (see searchActor).
+		Search: func(ctx context.Context, q string, o search.Options) ([]search.Hit, error) {
+			var who access.Identity
+			if s.cfg.AuthMode == "private" && s.owner != "" {
+				who = access.User(s.owner)
+			}
+			return s.GlobalSearch(ctx, who, q, o, nil)
+		},
 	}
 	jwtProtectsMCP := strings.ToLower(cfg.AuthMode) == "jwt" &&
 		(cfg.AuthProtect == "" || cfg.AuthProtect == "mcp" || cfg.AuthProtect == "all")
@@ -577,31 +589,6 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) writeJSON(w http.ResponseWriter, v any) {
 	httpx.WriteJSON(w, v)
-}
-
-func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query().Get("q")
-	includeArchived := parseBoolParam(r.URL.Query().Get("include_archived"))
-	options := index.SearchOptions{Limit: 10, IncludeArchived: includeArchived, StartDate: r.URL.Query().Get("start_date"), EndDate: r.URL.Query().Get("end_date"), Kind: r.URL.Query().Get("kind")}
-	if r.URL.Query().Has("scope_slugs") {
-		if err := json.Unmarshal([]byte(r.URL.Query().Get("scope_slugs")), &options.Slugs); err != nil || options.Slugs == nil || len(options.Slugs) > 10000 {
-			http.Error(w, "Invalid search scope", http.StatusBadRequest)
-			return
-		}
-	}
-	results, err := s.db.SearchWithOptions(q, options)
-	if err != nil {
-		slog.Warn("search", "err", err)
-		http.Error(w, "Search failed: check date and source filters", http.StatusBadRequest)
-		return
-	}
-	if results == nil {
-		results = []index.SearchResult{}
-	}
-	for i := range results {
-		results[i].Excerpt = snippetHTML(results[i].Excerpt)
-	}
-	s.writeJSON(w, results)
 }
 
 // snippetHTML escapes the raw FTS excerpt (note content is untrusted) and

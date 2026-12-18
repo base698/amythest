@@ -16,7 +16,10 @@ import (
 	"github.com/base698/amythest/internal/kanban/auth"
 	"github.com/base698/amythest/internal/kanban/board"
 	"github.com/base698/amythest/internal/kanban/httpapi"
+	"github.com/base698/amythest/internal/search"
 	"github.com/base698/amythest/internal/server/httpx"
+	"github.com/base698/amythest/internal/strand/access"
+	"github.com/base698/amythest/internal/strand/notelinks"
 	"github.com/base698/amythest/internal/vault"
 	"github.com/base698/amythest/internal/work"
 )
@@ -47,6 +50,12 @@ type Host struct {
 type Handler struct {
 	h       Host
 	Outputs func(*http.Request, string, string) []ArtifactEntry
+	// Search answers the Strand endpoint's ?q= requests with the server's
+	// global search, so Strand and Notes return the same results. records
+	// are the caller's readable Strand records from the snapshot already
+	// loaded for this request.
+	Search    func(r *http.Request, who access.Identity, records []notelinks.Record) ([]search.Hit, error)
+	notesLoad notesLoad
 }
 
 // New constructs a Strand Handler bound to the given Host.

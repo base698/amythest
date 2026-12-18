@@ -207,7 +207,8 @@ func (c *Client) scopeVault(ctx context.Context, results []VaultHit) ([]VaultHit
 	}
 	out := make([]VaultHit, 0)
 	for _, r := range results {
-		if allowed[r.Slug] {
+		// Beads and Work are scoped by project on the server.
+		if r.Kind == "bead" || r.Kind == "work" || allowed[r.Slug] {
 			out = append(out, r)
 		}
 	}

@@ -119,6 +119,27 @@ func (s *Handler) NotesHandler(load notesLoad) http.Handler {
 				return errNotesStale
 			}
 			var err error
+			// A plain search is the server's global search, as this user,
+			// over the snapshot just loaded. The message picker (for_project)
+			// keeps its project-scoped search.
+			if !write && q.Has("q") && !q.Has("for_project") && s.Search != nil {
+				for k := range q {
+					switch k {
+					case "q", "include_archived", "kind", "start_date", "end_date", "project", "limit", "offset":
+					default:
+						return errNotesQuery
+					}
+				}
+				hits, err := s.Search(r, actor, v.Catalog.Records(v.Grants))
+				if err != nil {
+					return notelinks.ErrQuery
+				}
+				for i := range hits {
+					hits[i].Excerpt = snippetHTML(hits[i].Excerpt)
+				}
+				result = hits
+				return nil
+			}
 			result, err = v.Query(q, actor, source)
 			return err
 		})

@@ -71,18 +71,19 @@ func TestResultsFromServerHits(t *testing.T) {
 		{Slug: "kanban/robot/board", Title: "Tune gait", Kind: "card", URL: "kanban/robot#card-k1"},
 		{Slug: "Daily/2026-11-17", Title: "check gait", Kind: "task", URL: "https://evil.example/x", Archived: true},
 	}, "https://h/notes")
-	if vault[0].Kind != "task" || vault[1].Kind != "card" || vault[2].Kind != "note" {
-		t.Fatalf("tasks and cards come before notes: %v %v %v", vault[0].Kind, vault[1].Kind, vault[2].Kind)
+	// The server ranks; the client keeps its order.
+	if vault[0].Kind != "note" || vault[1].Kind != "card" || vault[2].Kind != "task" {
+		t.Fatalf("server order: %v %v %v", vault[0].Kind, vault[1].Kind, vault[2].Kind)
 	}
-	if vault[2].Snippet != "the gait & timing" || vault[2].URL != "https://h/notes/Projects/Robot" {
-		t.Errorf("note: %+v", vault[2])
+	if vault[0].Snippet != "the gait & timing" || vault[0].URL != "https://h/notes/Projects/Robot" {
+		t.Errorf("note: %+v", vault[0])
 	}
 	if vault[1].URL != "https://h/notes/kanban/robot#card-k1" {
 		t.Errorf("card link: %s", vault[1].URL)
 	}
 	// A link that leaves the notes mount is replaced by the note's own page.
-	if vault[0].URL != "https://h/notes/Daily/2026-11-17" || !strings.Contains(vault[0].Where, "archived") {
-		t.Errorf("task: %+v", vault[0])
+	if vault[2].URL != "https://h/notes/Daily/2026-11-17" || !strings.Contains(vault[2].Where, "archived") {
+		t.Errorf("task: %+v", vault[2])
 	}
 }
 
@@ -161,12 +162,16 @@ func (f *fakeAPI) WorkRun(_ context.Context, run string) (*apiclient.WorkSnapsho
 	}
 	return nil, errors.New("no such run")
 }
-func (f *fakeAPI) WorkSearch(_ context.Context, q string, _ int) ([]apiclient.WorkHit, error) {
+
+// Search answers like the server's global search: Work first here, then
+// the vault hits, in the order given.
+func (f *fakeAPI) Search(_ context.Context, q string, _ int) ([]apiclient.SearchHit, error) {
 	f.asked = append(f.asked, q)
-	return f.work, nil
-}
-func (f *fakeAPI) VaultSearch(context.Context, string) ([]apiclient.VaultHit, error) {
-	return f.vault, nil
+	var out []apiclient.SearchHit
+	for _, h := range f.work {
+		out = append(out, apiclient.SearchHit{Kind: "work", WorkKind: h.Kind, Title: h.Title, Excerpt: h.Body, Run: h.Run, Key: h.Key, Date: h.Created, Card: h.Card, Project: h.Project})
+	}
+	return append(out, f.vault...), nil
 }
 func (f *fakeAPI) Endpoint() string { return "https://h/notes" }
 
@@ -246,17 +251,17 @@ func TestSearchMergesSourcesAndGoesToTheOpenPane(t *testing.T) {
 	if len(m.rows) != 4 {
 		t.Fatalf("rows: %d %+v", len(m.rows), m.rows)
 	}
-	// The result whose pane is open here is listed first, and selected.
-	if m.rows[0].Kind != "chat" || m.rows[0].Pane != "t7" || m.cursor != 0 {
-		t.Fatalf("first row: %+v cursor %d", m.rows[0], m.cursor)
+	// The server's order is kept; the chat whose pane is open here knows it.
+	if m.rows[0].Kind != "commit" || m.rows[1].Kind != "chat" || m.rows[1].Pane != "t7" || m.cursor != 0 {
+		t.Fatalf("rows: %+v %+v cursor %d", m.rows[0], m.rows[1], m.cursor)
 	}
 	view := m.View()
-	for _, want := range []string{"Agents and what they made", "Notes, cards and tasks", "On screen in open terminals", "● enter: go to pane", "enter: view", "enter: browser", "robot / gait", "gait check passed", "4 results"} {
+	for _, want := range []string{"Notes, beads, tasks, files and agent work", "On screen in open terminals", "● enter: go to pane", "enter: view", "enter: browser", "robot / gait", "gait check passed", "4 results"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q\n%s", want, view)
 		}
 	}
-	settleAll(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	settleAll(t, m, tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyEnter})
 	if c := Chosen(m); c == nil || c.Pane != "t7" || c.URL != "" {
 		t.Fatalf("choice: %+v", c)
 	}
@@ -339,7 +344,7 @@ func TestSearchKeepsTheSelectionTheUserMade(t *testing.T) {
 	settleAll(t, m, tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyDown})
 	picked := m.rows[m.cursor].Title
 	// Server results arriving later push it down the list; it stays selected.
-	m.agents = fromWork([]apiclient.WorkHit{{Kind: "commit", Title: "late gait commit", Run: "r-gone"}}, m.places, "https://h/notes")
+	m.found = append(fromWork([]apiclient.WorkHit{{Kind: "commit", Title: "late gait commit", Run: "r-gone"}}, m.places, "https://h/notes"), m.found...)
 	m.arrange()
 	if m.rows[m.cursor].Title != picked || m.cursor != 3 {
 		t.Fatalf("selection moved to %q at %d", m.rows[m.cursor].Title, m.cursor)
@@ -353,7 +358,7 @@ func TestSearchKeepsTheSelectionTheUserMade(t *testing.T) {
 	n := len(api.asked)
 	settleAll(t, m, tea.KeyMsg{Type: tea.KeyCtrlU})
 	typeText(t, m, "g")
-	if len(api.asked) != n || len(m.agents) != 0 {
+	if len(api.asked) != n || len(m.found) != 0 {
 		t.Fatalf("single character searched the server: %v", api.asked[n:])
 	}
 }

@@ -19,6 +19,9 @@ type SearchOptions struct {
 	StartDate, EndDate, Kind string
 	// nil searches the vault; an explicit empty slice searches no notes.
 	Slugs []string
+	// MaxLimit raises the 50-row cap for internal callers that rank and
+	// page the union themselves (the global search engine). At most 500.
+	MaxLimit int
 }
 
 var dateInName = regexp.MustCompile(`(?:^|[/ _-])(\d{4}-\d{2}-\d{2})(?:$|[^0-9])`)
@@ -183,7 +186,11 @@ func (d *DB) SearchWithOptions(q string, o SearchOptions) ([]SearchResult, error
 	if o.Kind != "" && o.Kind != "note" && o.Kind != "card" && o.Kind != "task" && o.Kind != "job" {
 		return nil, fmt.Errorf("invalid source type")
 	}
-	if o.Limit <= 0 || o.Limit > 50 {
+	maxLimit := 50
+	if o.MaxLimit > maxLimit {
+		maxLimit = min(o.MaxLimit, 500)
+	}
+	if o.Limit <= 0 || o.Limit > maxLimit {
 		o.Limit = 10
 	}
 	where := []string{"1=1"}
@@ -249,4 +256,35 @@ func (d *DB) SearchWithOptions(q string, o SearchOptions) ([]SearchResult, error
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// NoteDocs returns the indexed note or job row for each slug, so a caller
+// that found notes by name reports the same title, date, URL and archive
+// status as a full-text hit. Unknown slugs are omitted.
+func (d *DB) NoteDocs(slugs []string) (map[string]SearchResult, error) {
+	out := map[string]SearchResult{}
+	for len(slugs) > 0 {
+		batch := slugs[:min(len(slugs), 500)]
+		slugs = slugs[len(batch):]
+		args := make([]any, len(batch))
+		for i, slug := range batch {
+			args[i] = slug
+		}
+		rows, err := d.r.Query(`SELECT slug,title,substr(content,1,240),archived,archived_reason,kind,source_date,date_source,url FROM retrieval_fts WHERE kind IN ('note','job') AND slug IN (`+strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var r SearchResult
+			if err := rows.Scan(&r.Slug, &r.Title, &r.Excerpt, &r.Archived, &r.ArchivedReason, &r.Kind, &r.Date, &r.DateSource, &r.URL); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[r.Slug] = r
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

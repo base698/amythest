@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -23,8 +22,9 @@ import (
 type API interface {
 	WorkOverview(ctx context.Context) (*apiclient.WorkSnapshot, error)
 	WorkRun(ctx context.Context, run string) (*apiclient.WorkSnapshot, error)
-	WorkSearch(ctx context.Context, query string, limit int) ([]apiclient.WorkHit, error)
-	VaultSearch(ctx context.Context, query string) ([]apiclient.VaultHit, error)
+	// Search is the server's global search: notes, tasks, cards, files,
+	// beads and agent Work in one ranking.
+	Search(ctx context.Context, query string, limit int) ([]apiclient.SearchHit, error)
 	Endpoint() string
 }
 
@@ -184,6 +184,29 @@ func fromWork(hits []apiclient.WorkHit, p *Places, endpoint string) []Result {
 	return out
 }
 
+// fromSearch turns the server's ranked results into rows, keeping its
+// order. Agent Work keeps the agents behavior: Enter shows a commit or
+// image, Tab goes to its pane. Everything else opens in the browser.
+func fromSearch(hits []apiclient.SearchHit, endpoint string) []Result {
+	out := make([]Result, 0, len(hits))
+	vault := fromVault(hits, endpoint)
+	for i, h := range hits {
+		if h.Kind != "work" {
+			r := vault[i]
+			if h.Kind == "bead" {
+				r.Where = strings.Trim(h.Project+" / "+h.Bead, " /")
+			}
+			out = append(out, r)
+			continue
+		}
+		w := fromWork([]apiclient.WorkHit{{Key: h.Key, Kind: h.WorkKind, Title: h.Title, Body: plainHTML(h.Excerpt), Run: h.Run, Created: h.Date, Card: h.Card, Project: h.Project}}, nil, endpoint)
+		out = append(out, w[0])
+	}
+	return out
+}
+
+func plainHTML(s string) string { return html.UnescapeString(plainExcerpt.Replace(s)) }
+
 // The server marks matches in a vault excerpt as HTML.
 var plainExcerpt = strings.NewReplacer("<b>", "", "</b>", "", "\x02", "", "\x03", "")
 
@@ -207,19 +230,6 @@ func fromVault(hits []apiclient.VaultHit, endpoint string) []Result {
 		r.URL = strings.TrimRight(endpoint, "/") + "/" + target
 		out = append(out, r)
 	}
-	// Things to do before things to read.
-	rank := map[string]int{"task": 0, "card": 1}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, ok := rank[out[i].Kind]
-		if !ok {
-			a = 2
-		}
-		b, ok := rank[out[j].Kind]
-		if !ok {
-			b = 2
-		}
-		return a < b
-	})
 	return out
 }
 

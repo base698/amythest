@@ -2,6 +2,7 @@ package strandapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -310,6 +311,7 @@ func (s *Handler) mountStrandNotes(views map[string]string) {
 			})
 		})
 	}
+	s.notesLoad = load
 	s.mux().Handle(NotesPath, s.NotesHandler(load))
 }
 
@@ -414,4 +416,22 @@ func (s *Handler) NoteVersion(hash string) string {
 		}
 	}
 	return ""
+}
+
+// SearchRecords returns the beads, Work and messages who may read, for the
+// global search engine. It loads the same verified publications as the
+// Strand endpoint and applies the same grants.
+func (s *Handler) SearchRecords(ctx context.Context, who access.Identity, kinds ...string) ([]notelinks.Record, error) {
+	if s == nil || s.notesLoad == nil || who == "" {
+		return nil, nil
+	}
+	var out []notelinks.Record
+	err := s.notesLoad(who, false, ctx.Err, func(v NotesRead) error {
+		if v.Catalog == nil {
+			return notelinks.ErrInvalid
+		}
+		out = v.Catalog.Records(v.Grants, kinds...)
+		return nil
+	})
+	return out, err
 }

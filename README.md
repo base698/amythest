@@ -236,13 +236,16 @@ amy wall -project robot   # a named project; p switches inside the wall
 amy wall -list            # print the feed as text and exit
 ```
 
-`amy find` is one search across the vault (notes, cards, tasks), what agents
-made, tickets from the configured trackers (Jira, Azure Boards), and, in the
-Herdr App, the text on screen in open terminals.
+`amy find` shows the server's global search, the same results and order as
+the web Command-K and Strand: notes, tasks, cards, vault files, Strand beads
+and what agents made (see [Search](docs/search.md)). Alongside it, it lists
+what only a terminal can see: tickets from the configured trackers (Jira,
+Azure Boards) and, in the Herdr App, the text on screen in open terminals.
 
 ```sh
 amy find                  # open the search
 amy find gait timing      # open it with a query
+amy search gait timing    # the same global search, printed (-json for programs)
 ```
 
 - **Enter** opens the result: a commit's diff or an image right there in the

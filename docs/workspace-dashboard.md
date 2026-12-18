@@ -121,7 +121,8 @@ Quick add uses the first tag. `project` names the Work wall/search project.
 No workspace mapping is stored in the repository. These are browsing filters,
 not access controls: opening a note's explicit links keeps normal navigation.
 All mode also restores configured tracker sources in the main UI; workspace
-search covers Amythest's vault and Work records. Standalone `amy find` also
+search is the server's global search ([Search](search.md)), scoped to the
+workspace's notes and project. Standalone `amy find` also
 searches configured trackers and open terminal screens.
 
 Update the server alongside the client: scoped vault search uses the optional

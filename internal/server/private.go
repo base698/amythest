@@ -140,6 +140,7 @@ func (s *Server) privateGuard(next http.Handler) http.Handler {
 				http.Error(w, "credential does not grant this operation", 403)
 				return
 			}
+			r = r.WithContext(withReaderCredential(r.Context()))
 			if r.URL.Path == "/mcp" || r.URL.Path == "/mcp/" {
 				next.ServeHTTP(w, r)
 				return

@@ -24,6 +24,17 @@ import store
 UUID = re.compile(r"[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}", re.I)
 
 
+
+def amy_search(query, limit=30):
+    """Search the configured Amythest server (cli.yaml) through amy."""
+    amy = Path.home() / "bin/amy"
+    binary = str(amy) if amy.is_file() else "amy"
+    result = subprocess.run([binary, "search", "-json", "-limit", str(limit), "--", query],
+                            stdin=subprocess.DEVNULL, text=True, capture_output=True, timeout=20)
+    if result.returncode:
+        raise ValueError("Search is unavailable. Check amy and your connection.")
+    return json.loads(result.stdout).get("hits", [])
+
 def read(command):
     p = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
     if p.returncode:
@@ -341,11 +352,9 @@ def main():
                     print(m["bead"], m["beadStatus"], m["title"], "queued" if m.get("queued") else "",
                           "after " + ",".join(parents) if parents else "", m.get("problem", ""), sep="\t")
             elif op == "search":
-                graph = store.pick(lib.graphs, args.name)
-                catalog.sync(store.ROOT, graph)
-                for item in catalog.search(store.ROOT, graph["id"], args.query):
-                    if item["full"]:
-                        print(item["kind"], item["title"], item["target"], item["snippet"], sep="\t")
+                # One search: the Amythest server amy is configured for.
+                for item in amy_search(args.query):
+                    print(item["kind"], item["title"], item["href"], item.get("text", ""), sep="\t")
             elif op == "inputs":
                 if args.bead:
                     graph, member = lib.task(args.bead)

@@ -185,3 +185,32 @@ func (c *Catalog) Search(g Grants, q string, o index.SearchOptions) ([]Hit, erro
 	})
 	return out[:min(len(out), limit)], nil
 }
+
+// Record is one readable non-note source for the global search engine,
+// which does its own matching and ranking.
+type Record struct {
+	Item
+	ID      string   // bead ID, Work key or message ID
+	Aliases []string // legacy card IDs that resolve to this bead
+	Text    string   // body text
+	Date    string
+}
+
+// Records returns the beads, Work and messages g may read. Grants are
+// checked here, before the engine matches, ranks, counts or limits.
+// Notes are left to the vault source.
+func (c *Catalog) Records(g Grants, kinds ...string) []Record {
+	out := []Record{}
+	for r, row := range c.records {
+		if r.Kind == "note" || len(kinds) > 0 && !slices.Contains(kinds, r.Kind) {
+			continue
+		}
+		it, ok := c.item(g, r)
+		if !ok {
+			continue
+		}
+		out = append(out, Record{Item: it, ID: cmp.Or(r.Bead, r.Key, r.Message), Aliases: slices.Clone(row.aliases), Text: row.text, Date: row.date})
+	}
+	slices.SortFunc(out, func(a, b Record) int { return cmp.Compare(a.URL, b.URL) })
+	return out
+}

@@ -35,6 +35,7 @@ func (s *Server) strand() *strandapi.Handler {
 			SetSyncEnabled:     func(v bool) { s.strandSyncEnabled = v },
 			SyncEnabled:        func() bool { return s.strandSyncEnabled },
 		})
+		s.strandAPI.Search = s.strandSearch
 	})
 	return s.strandAPI
 }

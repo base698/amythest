@@ -142,9 +142,6 @@ def bridge(req):
         if not target:
             raise ValueError("No original or saved copy is available.")
         return {"target": target}
-    if op == "search":
-        return [{"target": a["target"], "words": a["words"], "snippet": a["snippet"]}
-                for a in catalog.search(store.ROOT, req["id"], req["q"]) if a["words"]]
     response = {}
     if op == "refresh":
         response["history"] = index(req["scope"])

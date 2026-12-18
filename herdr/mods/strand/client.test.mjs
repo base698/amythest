@@ -63,3 +63,37 @@ test("handoffs are requested for one exact project", async () => {
   assert.deepEqual(await readAmy(exec, home, { op:"viewer", project, routes:true }), { routes: [] });
   await assert.rejects(readAmy(() => assert.fail(), home, { op:"viewer", routes:true }), /Cannot load/);
 });
+
+import { searchAmy, artifactHits } from "./client.js";
+
+test("search asks amy for the configured server and keeps the query one argument", async () => {
+  const q = "--json $HOME gait";
+  const exec = async (bin, args) => {
+    assert.equal(bin, home + "/bin/amy");
+    assert.deepEqual(args, ["search", "-json", "-limit", "30", "--", q]);
+    return ok({ endpoint: "https://netexplore.example/notes", hits: [
+      { kind: "bead", title: "Gait", href: "https://netexplore.example/notes/kanban/_strand?bead=wg-1" },
+      { kind: "note", title: "Elsewhere", href: "https://evil.example/x" },
+      { kind: "note", title: "Sneaky", href: "https://netexplore.example/notesevil/x" },
+    ]});
+  };
+  const { endpoint, hits } = await searchAmy(exec, home, q);
+  assert.equal(endpoint, "https://netexplore.example/notes");
+  assert.deepEqual(hits.map(h => h.title), ["Gait"]);
+});
+
+test("a local server works the same way, and failures never fall back to a local index", async () => {
+  const local = async () => ok({ endpoint: "http://127.0.0.1:8639", hits: [{ kind: "note", title: "N", href: "http://127.0.0.1:8639/N" }] });
+  assert.equal((await searchAmy(local, home, "n")).hits.length, 1);
+  for (const result of [{code:1, stdout:"", stderr:"down"}, {code:0, stdout:"nope"}, ok({ hits: [] }), ok({ endpoint: "file:///x", hits: [] })]) {
+    await assert.rejects(searchAmy(async () => result, home, "n"), /Search is unavailable/);
+  }
+});
+
+test("server Work results light up the matching local artifact", () => {
+  const artifacts = [{ target: "/Users/j/w/out/field-review.html" }, { target: "/Users/j/w/other.png" }];
+  const hits = [{ kind: "work", path: "out/field-review.html", text: "report" }, { kind: "bead", title: "x" }];
+  const found = artifactHits(hits, artifacts, "Field Review");
+  assert.deepEqual([...found.keys()], ["/Users/j/w/out/field-review.html"]);
+  assert.deepEqual(found.get("/Users/j/w/out/field-review.html").words, ["field", "review"]);
+});

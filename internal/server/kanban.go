@@ -123,6 +123,7 @@ func (s *Server) mountKanban() error {
 	})
 	s.kanban = store
 	s.kanbanAuth = manager
+	s.owner = username
 	s.strand().MountViews(os.Getenv("AMYTHEST_STRAND_VIEWS"))
 	s.strand().MountArtifacts(os.Getenv("AMYTHEST_STRAND_ARTIFACTS"))
 	// Task lines inside notes offer move-to-board, so the renderer needs the

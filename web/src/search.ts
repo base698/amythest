@@ -1,4 +1,5 @@
-// ⌘K search modal backed by the server-side FTS5 endpoint.
+// ⌘K search modal backed by the server's global search (/api/search): notes,
+// tasks, cards, files, Strand beads and agent Work in one ranking.
 //
 // Every handler is delegated from document and looks its elements up at
 // event time: SPA morphs can replace the modal/input/list nodes at any
@@ -16,6 +17,14 @@ type SearchResult = {
   excerpt: string
   archived: boolean
   archived_reason?: string
+  match?: string
+  project?: string
+  id?: string
+  work_kind?: string
+}
+
+const matchLabel: Record<string, string> = {
+  id: "ID match", filename: "file name", title: "title", title_words: "title words", content: "",
 }
 
 let selected = 0
@@ -160,7 +169,9 @@ function render() {
     excerpt.innerHTML = r.excerpt // server-generated snippet with <b> marks
     const source = document.createElement("div")
     source.className = "result-excerpt"
-    source.textContent = [r.kind, r.date].filter(Boolean).join(" · ")
+    const kind = r.kind === "work" && r.work_kind ? `work · ${r.work_kind}` : r.kind
+    const where = r.kind === "bead" ? [r.project, r.id].filter(Boolean).join(" / ") : r.project
+    source.textContent = [kind, where, r.date?.slice(0, 10), matchLabel[r.match ?? ""]].filter(Boolean).join(" · ")
     a.append(title, source, excerpt)
     li.append(a)
     li.addEventListener("mouseenter", () => {

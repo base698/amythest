@@ -322,6 +322,19 @@ function rail(ui, c) {
         ui.reader = ui.owner = ui.targets = ui.highlight = null;
         ui.scroll.scroll_to_item(0);
       }, false, "x"))));
+  // The server's global search, the same results as Command-K and amy find.
+  if (!owner && ui.found?.length && ui.input.value()) {
+    box = box.child(row().h(29).px(12).text_size(12).font_semibold().text_color(c.muted).child("Amythest search   " + ui.found.length))
+      .child(v_flex().id("found").max_h(232).overflow_y_scrollbar().border_b_1().border_color(c.border)
+        .children(ui.found.slice(0, 20).map((h, i) => {
+          const where = h.kind === "bead" ? [h.project, h.bead].filter(Boolean).join(" / ") : h.kind === "work" ? [h.project, h.work_kind].filter(Boolean).join(" · ") : h.slug;
+          return row().id("found-" + i).h(46).px(12).gap(8).cursor_pointer().hover(d => d.bg(c.hover))
+            .on_click((_, cx) => cx.open_url(h.href)).tooltip(h.href)
+            .child(v_flex().flex_1().min_w(0).gap(2)
+              .child(text(h.title).font_semibold().text_size(12.5))
+              .child(text([h.kind, where].filter(Boolean).join(" · ")).text_color(c.muted).text_size(11)));
+        })));
+  }
   if (owner?.bead && !owner.external) {
     const [kind, reason] = beadActivity(owner);
     if (activityNames[kind]) box = box.child(row().h(30).px(14).gap(7).bg(c.raised)

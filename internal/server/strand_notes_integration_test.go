@@ -53,7 +53,9 @@ func TestStrandNotesIntegration(t *testing.T) {
 	const readonly = `{"user:alice":["read"]}`
 	const noGrant = `{"user:bob":["read","edit"]}`
 	noteHash := write(note, body)
-	hiddenHash := write(other, "Visible private-secret")
+	// Hidden is outside the publication, so it has no Strand links, but the
+	// owner can open it, so the global search lists it like /api/search.
+	hiddenHash := write(other, "Visible owner-only note")
 	viewHash := write(view, snapshot)
 	publish := func(project, source string) string {
 		data := `{"project_id":"verified","snapshot_sha256":"` + viewHash + `","revision":"r7","grants":` + project + `,
@@ -165,8 +167,21 @@ func TestStrandNotesIntegration(t *testing.T) {
 	if tag == "" || resp.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatal(resp.Header())
 	}
-	if got := call(search, "", tag, 200).Body.String(); !strings.Contains(got, "Visible Work") || !strings.Contains(got, "Visible inbox") || !strings.Contains(got, `"slug":"Plan"`) {
+	// A plain search is the global search: the same results as /api/search
+	// for this user. Messages need an explicit kind.
+	got := call(search, "", tag, 200).Body.String()
+	if !strings.Contains(got, "Visible Work") || strings.Contains(got, "Visible inbox") || !strings.Contains(got, `"slug":"Plan"`) || !strings.Contains(got, `"slug":"Hidden"`) {
 		t.Fatal(got)
+	}
+	if !strings.Contains(call(search+"&kind=message", "", tag, 200).Body.String(), "Visible inbox") {
+		t.Fatal("messages by kind")
+	}
+	global := httptest.NewRequest("GET", "/api/search?q=Visible", nil)
+	global.AddCookie(&http.Cookie{Name: kanbanSessionCookie, Value: token})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, global)
+	if rec.Code != 200 || rec.Body.String() != got {
+		t.Fatalf("/api/search differs from the Strand search:\n%s\n%s", rec.Body, got)
 	}
 	if got := call(search+"&kind=message&for_project=verified", "", tag, 200).Body.String(); strings.Contains(got, "Plan") || !strings.Contains(got, "Visible inbox") {
 		t.Fatal(got)
@@ -223,7 +238,9 @@ func TestStrandNotesIntegration(t *testing.T) {
 	start()
 	call(bead, "", "", 404)
 	call(doc, "", "", 404)
-	if got := call(search, "", "", 200).Body.String(); strings.TrimSpace(got) != "[]" {
+	// Without the project grant no bead, Work or message is found; the
+	// owner's own vault notes still are, as in /api/search.
+	if got := call(search, "", "", 200).Body.String(); strings.Contains(got, `"kind":"bead"`) || strings.Contains(got, `"kind":"work"`) || strings.Contains(got, "Visible bead") || !strings.Contains(got, `"slug":"Plan"`) {
 		t.Fatal(got)
 	}
 	// Enrollment can narrow the publication. No live store is opened.

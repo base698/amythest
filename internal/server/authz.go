@@ -11,6 +11,13 @@ import (
 
 type verifiedSessionKey struct{}
 
+// readerCredentialKey marks a request authenticated by a reader bearer token.
+type readerCredentialKey struct{}
+
+func withReaderCredential(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readerCredentialKey{}, true)
+}
+
 func withVerifiedSession(ctx context.Context, session auth.Session) context.Context {
 	return context.WithValue(ctx, verifiedSessionKey{}, session)
 }

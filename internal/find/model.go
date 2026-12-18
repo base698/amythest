@@ -3,7 +3,6 @@ package find
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -52,7 +51,7 @@ type View struct {
 // settle is the typing pause before the server is asked.
 var settle = 200 * time.Millisecond
 
-const workLimit = 30
+const searchLimit = 50
 
 type model struct {
 	api  API
@@ -66,16 +65,16 @@ type model struct {
 	screens []Screen
 	tickets []Ticket
 
-	agents, vault, ticket, screen []Result
-	messages                      []Result
-	rows                          []Result // what is listed, in order
-	heads                         map[int]string
-	cursor, top                   int
-	moved                         bool // the person moved the selection for this query
-	pending                       int  // server searches in flight
-	errs                          map[string]string
-	note                          string
-	choice                        *Choice
+	found, ticket, screen []Result // found: the server's global search, in its order
+	messages              []Result
+	rows                  []Result // what is listed, in order
+	heads                 map[int]string
+	cursor, top           int
+	moved                 bool // the person moved the selection for this query
+	pending               int  // server searches in flight
+	errs                  map[string]string
+	note                  string
+	choice                *Choice
 }
 
 type (
@@ -86,12 +85,7 @@ type (
 	screensMsg struct{ screens []Screen }
 	ticketsMsg struct{ tickets []Ticket }
 	settledMsg struct{ seq int }
-	agentsMsg  struct {
-		seq  int
-		hits []Result
-		err  error
-	}
-	vaultMsg struct {
+	foundMsg   struct {
 		seq  int
 		hits []Result
 		err  error
@@ -194,11 +188,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		q := m.query()
 		if len([]rune(q)) < 2 {
-			m.agents, m.vault, m.messages, m.asked = nil, nil, nil, ""
+			m.found, m.messages, m.asked = nil, nil, ""
 			m.arrange()
 			return m, nil
 		}
-		m.pending += 2
+		m.pending++
 		seq := msg.seq
 		var fromMessages tea.Cmd
 		if m.o.Messages != nil {
@@ -213,37 +207,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(fromMessages, func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			hits, err := m.api.WorkSearch(ctx, q, workLimit)
-			return agentsMsg{seq: seq, hits: fromWork(hits, nil, m.api.Endpoint()), err: err}
-		}, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			hits, err := m.api.VaultSearch(ctx, q)
-			return vaultMsg{seq: seq, hits: fromVault(hits, m.api.Endpoint()), err: err}
+			hits, err := m.api.Search(ctx, q, searchLimit)
+			return foundMsg{seq: seq, hits: fromSearch(hits, m.api.Endpoint()), err: err}
 		})
-	case agentsMsg:
+	case foundMsg:
 		m.pending--
 		if msg.seq != m.seq {
 			return m, nil
 		}
-		delete(m.errs, "agents")
+		delete(m.errs, "search")
 		if msg.err != nil {
-			m.errs["agents"] = msg.err.Error()
+			m.errs["search"] = msg.err.Error()
 		}
-		m.agents, m.asked = msg.hits, m.query()
+		m.found, m.asked = msg.hits, m.query()
 		m.relocate()
-		m.arrange()
-		return m, nil
-	case vaultMsg:
-		m.pending--
-		if msg.seq != m.seq {
-			return m, nil
-		}
-		delete(m.errs, "vault")
-		if msg.err != nil {
-			m.errs["vault"] = msg.err.Error()
-		}
-		m.vault = msg.hits
 		m.arrange()
 		return m, nil
 	case messagesMsg:
@@ -387,8 +364,11 @@ func (m *model) relocate() {
 	if m.places == nil {
 		return
 	}
-	for i := range m.agents {
-		r := &m.agents[i]
+	for i := range m.found {
+		r := &m.found[i]
+		if r.Group != "agents" {
+			continue
+		}
 		project := strings.TrimSpace(strings.SplitN(r.Where, " / ", 2)[0])
 		pane, tab, ok := m.places.Pane(r.Run)
 		if ok {
@@ -403,7 +383,6 @@ func (m *model) relocate() {
 			r.Where = strings.Trim(project+" / "+tab, " /")
 		}
 	}
-	sort.SliceStable(m.agents, func(i, j int) bool { return m.agents[i].Pane != "" && m.agents[j].Pane == "" })
 }
 
 // arrange builds the listed rows and where each group's heading goes.
@@ -421,7 +400,7 @@ func (m *model) arrange() {
 	for _, g := range []struct {
 		name string
 		rows []Result
-	}{{"Agents and what they made", m.agents}, {"Notes, cards and tasks", m.vault}, {"Messages", m.messages}, {"Tickets", m.ticket}, {"On screen in open terminals", m.screen}} {
+	}{{"Notes, beads, tasks, files and agent work", m.found}, {"Messages", m.messages}, {"Tickets", m.ticket}, {"On screen in open terminals", m.screen}} {
 		if len(g.rows) == 0 {
 			continue
 		}
@@ -599,7 +578,7 @@ func (m *model) View() string {
 		foot = m.note
 	case len(m.errs) > 0:
 		parts := []string{}
-		for _, k := range []string{"agents", "vault", "messages"} {
+		for _, k := range []string{"search", "agents", "messages"} {
 			if e, ok := m.errs[k]; ok {
 				parts = append(parts, k+": "+e)
 			}

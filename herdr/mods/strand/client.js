@@ -58,3 +58,55 @@ export async function readAmy(exec, home, request) {
     throw new Error(failure);
   }
 }
+
+// The mod's one search: the server amy is configured for (cli.yaml), remote
+// or 127.0.0.1. Nothing is searched locally. The query is one argument after
+// "--", so it is never read as a flag.
+const searchFailure = "Search is unavailable. Check amy and your connection.";
+
+export async function searchAmy(exec, home, q, limit = 30) {
+  const args = ["search", "-json", "-limit", String(limit), "--", q];
+  let result;
+  try {
+    result = await exec(home + "/bin/amy", args, {timeout:16000});
+  } catch {
+    try {
+      result = await exec("amy", args, {timeout:16000});
+    } catch {
+      throw new Error(searchFailure);
+    }
+  }
+  if (result.code !== 0) throw new Error(searchFailure);
+  let data;
+  try {
+    data = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(searchFailure);
+  }
+  const endpoint = data?.endpoint;
+  if (typeof endpoint !== "string" || !/^https?:\/\/[^\s]+$/.test(endpoint) || !Array.isArray(data.hits)) throw new Error(searchFailure);
+  // Only links under the configured server are kept, so a result can never
+  // send the browser anywhere else.
+  const hits = data.hits.filter(h => h && typeof h.title === "string" && typeof h.kind === "string" &&
+    typeof h.href === "string" && h.href.startsWith(endpoint + "/") && !/[\s\\]/.test(h.href));
+  return { endpoint, hits };
+}
+
+// Server Work results that name a file in this graph light up that artifact,
+// the way the old local content search did.
+export function artifactHits(hits, artifacts, q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const out = new Map();
+  for (const h of hits) {
+    const p = h.kind === "work" ? h.path || "" : h.kind === "file" ? h.path || "" : "";
+    if (!p) continue;
+    const name = p.split("/").pop();
+    for (const a of artifacts) {
+      if (out.has(a.target)) continue;
+      if (a.target === p || a.target.endsWith("/" + p) || (name && a.target.split("/").pop() === name)) {
+        out.set(a.target, { target: a.target, words, snippet: h.text || "" });
+      }
+    }
+  }
+  return out;
+}

@@ -194,27 +194,84 @@ func (c *Client) WorkSearch(ctx context.Context, query string, limit int) ([]Wor
 }
 
 // VaultHit is one match among notes, cards and tasks.
-type VaultHit struct {
-	Slug     string `json:"slug"`
-	Title    string `json:"title"`
-	Excerpt  string `json:"excerpt"` // plain text; \x02 and \x03 bracket each match
-	Kind     string `json:"kind"`    // note, card or task
-	Date     string `json:"date"`
-	URL      string `json:"url"` // relative to the endpoint
-	Archived bool   `json:"archived"`
+// SearchHit is one result of the server's global search: a note, task,
+// card, job, vault file, Strand bead or piece of agent Work.
+type SearchHit struct {
+	Slug      string `json:"slug"`
+	Title     string `json:"title"`
+	Excerpt   string `json:"excerpt"` // HTML-escaped text with <b> marks
+	Kind      string `json:"kind"`    // note, task, card, job, file, bead, work or message
+	Date      string `json:"date"`
+	URL       string `json:"url"` // relative to the endpoint
+	Archived  bool   `json:"archived"`
+	Path      string `json:"path,omitempty"`
+	ID        string `json:"id,omitempty"`
+	Project   string `json:"project,omitempty"`
+	ProjectID string `json:"project_id,omitempty"`
+	Bead      string `json:"bead,omitempty"`
+	Run       string `json:"run_id,omitempty"`
+	Key       string `json:"key,omitempty"`
+	WorkKind  string `json:"work_kind,omitempty"`
+	Card      string `json:"card_id,omitempty"`
+	Match     string `json:"match,omitempty"` // id, filename, title, title_words or content
 }
 
-// VaultSearch searches notes, cards and tasks.
-func (c *Client) VaultSearch(ctx context.Context, query string) ([]VaultHit, error) {
-	var out []VaultHit
+// VaultHit is the old name for a search result.
+type VaultHit = SearchHit
+
+// SearchParams are the optional /api/search parameters.
+type SearchParams struct {
+	Limit, Offset   int
+	IncludeArchived bool
+	Kind, Project   string
+}
+
+// Search runs the server's global search, ranked by the server. A
+// workspace scope keeps vault results to its notes and boards and other
+// sources to its project.
+func (c *Client) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
+	return c.SearchWith(ctx, query, SearchParams{Limit: limit})
+}
+
+// SearchWith is Search with every parameter.
+func (c *Client) SearchWith(ctx context.Context, query string, p SearchParams) ([]SearchHit, error) {
+	var out []SearchHit
 	path, err := c.searchPath(ctx, query)
 	if err != nil {
 		return nil, err
+	}
+	v := url.Values{}
+	if p.Limit > 0 {
+		v.Set("limit", fmt.Sprint(p.Limit))
+	}
+	if p.Offset > 0 {
+		v.Set("offset", fmt.Sprint(p.Offset))
+	}
+	if p.IncludeArchived {
+		v.Set("include_archived", "1")
+	}
+	if p.Kind != "" {
+		v.Set("kind", p.Kind)
+	}
+	project := p.Project
+	if project == "" && c.scope != nil {
+		project = c.scope.Project
+	}
+	if project != "" {
+		v.Set("project", project)
+	}
+	if len(v) > 0 {
+		path += "&" + v.Encode()
 	}
 	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
 	return c.scopeVault(ctx, out)
+}
+
+// VaultSearch is Search with the server's default page size.
+func (c *Client) VaultSearch(ctx context.Context, query string) ([]VaultHit, error) {
+	return c.Search(ctx, query, 0)
 }
 
 // CardTitles finds the titles of cards by id across the boards. Cards that
