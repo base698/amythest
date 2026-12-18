@@ -1,7 +1,13 @@
 # Strand in Amythest
 
-Open **Strand** in the Notes sidebar to see **Now**. The landing page at
-`/strand/` shows decisions, pinned work, follow-ups and selected Focus cards.
+With boards enabled, Amythest opens **Now** at the application root.
+**Notes** opens the vault at `/notes`. **Canvas** opens the drawing list.
+On private servers, choose **Settings → Access** to manage credentials.
+All paths are relative to the configured mount. For example, under
+`/amythest`, the entry points are `/amythest/` and `/amythest/notes`.
+Existing `/strand/` bookmarks continue to work.
+
+Now shows decisions, pinned work, follow-ups and selected Focus cards.
 It includes up to four items due within a week, three overdue items and three
 reviews. The same item appears once. With no priorities or deadlines, the
 page suggests work using the board rules in Focus. Open **Focus** for the
@@ -9,12 +15,13 @@ full daily view. Select the Strand name on a board or graph to come back.
 
 ## Browse by area
 
-Open **Browse** at `/strand/?tab=browse`. Choose **+ Add** beside an area,
+Open **Browse** at `/?tab=browse`. Choose **+ Add** beside an area,
 then choose **Note** to find a vault page by title or folder, or **Web link**
 to paste an HTTP or HTTPS address. You can give the link a shorter display
 name. Use **New area** in the area menu to start a group. You can also
 press Command-K or Ctrl-K to run global search and choose **Add to area**
 on a note result. Removing one of these links preserves the note or website.
+A completed card can still open from a project through its linked board graph.
 
 Use **Pin in Now** to keep a project, note, card or link on the landing page.
 Unpinning preserves the source and its area. A due date or a board's selected
@@ -64,7 +71,7 @@ Choose **Outputs** for the file list. Select a task to inspect its links.
 back through its ancestors to all roots. A filter can hide the selected bead
 without closing its inspector. **Reveal selected bead** removes the filter.
 Copy the address bar to link to a view, for example
-`/notes/strand/?project=desktop&view=graph&scope=wg-root&bead=wg-one`.
+`/amythest/strand/?project=desktop&view=graph&scope=wg-root&bead=wg-one`.
 The mount prefix follows Notes. The project key and full issue ID are stable
 across title and parent changes. Scope is optional. A missing or moved item
 can be located from All roots. Browser history tracks view, scope, and selection.

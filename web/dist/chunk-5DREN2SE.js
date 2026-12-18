@@ -1,0 +1,1 @@
+function n(r,e,o,a){if(!r||!Number.isInteger(e)||e<1)throw new Error("Task location changed; refresh the page");if(!/^[0-9a-f]{64}$/.test(o))throw new Error("Task version missing; refresh the page");return{slug:r,line:e,expectedVersion:o,done:a}}export{n as a};

@@ -51,17 +51,15 @@ func (e *Engine) boardNames() []string {
 	return e.boards()
 }
 
-// RenderSalt fingerprints render inputs that live outside the note itself.
+// RenderSalt fingerprints the mount and board names used in rendered links.
 // It participates in the index's change detection so a new or renamed board
 // re-renders notes instead of leaving stale options in cached HTML.
 func (e *Engine) RenderSalt() string {
+	// Cached wikilinks, assets and embeds include the public mount.
 	names := e.boardNames()
-	if len(names) == 0 {
-		return renderFormat
-	}
 	sorted := append([]string(nil), names...)
 	sort.Strings(sorted)
-	sum := sha256.Sum256([]byte(strings.Join(sorted, "\x00")))
+	sum := sha256.Sum256([]byte(e.base + "\x00" + strings.Join(sorted, "\x00")))
 	return renderFormat + ":" + hex.EncodeToString(sum[:8])
 }
 

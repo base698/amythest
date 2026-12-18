@@ -6,7 +6,9 @@ package config
 import (
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -31,6 +33,9 @@ type Config struct {
 	// BaseURL is the public path prefix the site is served under, e.g. "/"
 	// or "/notes". Used when generating absolute links.
 	BaseURL string `yaml:"base_url"`
+	// PreviousBaseURL recognizes old same-origin card links after a mount move.
+	// It does not mount another route or change authentication.
+	PreviousBaseURL string `yaml:"previous_base_url"`
 	// DataDir holds indexes, render cache and durable auth.db credentials.
 	// Do not delete the directory to rebuild an index.
 	DataDir string `yaml:"data_dir"`
@@ -138,6 +143,10 @@ func Load(args []string) (Config, error) {
 	authScope := fs.String("auth-required-scope", "", "required scope claim value")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
+	}
+
+	if fs.NArg() != 0 {
+		return cfg, fmt.Errorf("unexpected positional argument %q", fs.Arg(0))
 	}
 
 	if *cfgPath != "" {
@@ -298,4 +307,18 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// PreviousPublicURL never accepts a second host or a relative path.
+func (cfg Config) PreviousPublicURL() string {
+	prefix := strings.TrimSuffix(cfg.PreviousBaseURL, "/")
+	if !strings.HasPrefix(prefix, "/") || path.Clean(prefix) != prefix || strings.ContainsAny(prefix, "?#%\\") {
+		return ""
+	}
+	u, err := url.Parse(cfg.AuthPublicURL)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	u.Path, u.RawPath = prefix, ""
+	return u.String()
 }

@@ -119,7 +119,7 @@ func (s *Server) mountKanban() error {
 		Assets:       assets,
 		Now:          time.Now,
 		CookieSecure: os.Getenv("KANBAN_COOKIE_SECURE") == "true",
-		Progress:     strandapi.Progress(os.Getenv("AMYTHEST_STRAND_SNAPSHOT"), s.cfg.AuthPublicURL),
+		Progress:     strandapi.Progress(os.Getenv("AMYTHEST_STRAND_SNAPSHOT"), s.cfg.AuthPublicURL, s.cfg.PreviousPublicURL()),
 	})
 	s.kanban = store
 	s.kanbanAuth = manager
@@ -142,7 +142,16 @@ func (s *Server) mountKanban() error {
 		}
 		handler.ServeHTTP(w, page)
 	}
-	for _, route := range []string{"GET /strand", "GET /strand/{$}", "GET /strand/boards/", "GET /strand/focus"} {
+	// The signed-in workspace is the application root. Reserve only the
+	// Notes landing path, leaving existing note slugs and deep links alone.
+	for _, route := range []string{"GET /notes", "GET /notes/{$}"} {
+		s.mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			page := r.Clone(r.Context())
+			page.URL.Path, page.URL.RawPath = "/", ""
+			s.handleNote(w, page)
+		})
+	}
+	for _, route := range []string{"GET /{$}", "GET /strand", "GET /strand/{$}", "GET /strand/boards/", "GET /strand/focus"} {
 		s.mux.HandleFunc(route, strandPage)
 	}
 	if strandBoards != "" {

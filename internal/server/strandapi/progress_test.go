@@ -49,3 +49,13 @@ func TestStrandProgressSnapshot(t *testing.T) {
 		t.Fatal("broken snapshot retained stale progress")
 	}
 }
+
+func TestPriorCardMount(t *testing.T) {
+	for _, base := range []string{"https://example.org/amythest", "https://example.org/notes", "https://example.net/notes", "https://example.org/notes-other"} {
+		board, id := cardLink(base+"/kanban/demo#card-k_demo", "https://example.org/amythest", "https://example.org/notes")
+		want := base == "https://example.org/amythest" || base == "https://example.org/notes"
+		if (board == "demo" && id == "k_demo") != want {
+			t.Errorf("unexpected link from %s to %s %s", base, board, id)
+		}
+	}
+}

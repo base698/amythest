@@ -1,6 +1,6 @@
 // Package mcp exposes Amythest to AI agents over the Model Context
 // Protocol (streamable HTTP): note search/read, the link graph, task
-// queries, bases views, catalog SQL, and kanban actions — all in-process
+// queries, bases views, and kanban actions — all in-process
 // against the same stores the web UI uses.
 package mcp
 
@@ -32,7 +32,6 @@ type Deps struct {
 	ReadOnly      bool
 	Presentations *presentation.Store
 	DB            *index.DB
-	Catalog       *bases.Catalog
 	Kanban        board.Backend // nil when kanban is disabled
 	Vault         func() *vault.Vault
 	BaseURL       string
@@ -379,21 +378,12 @@ type toggleTaskOut struct {
 	Path     string `json:"path"`
 }
 
-// ---- bases + catalog ----
+// ---- bases ----
 
 type baseQueryIn struct {
 	Name string `json:"name,omitempty" jsonschema:"name of a .base file in the vault (see /bases)"`
 	YAML string `json:"yaml,omitempty" jsonschema:"inline base YAML (filters/formulas/views) instead of a file"`
 	View int    `json:"view,omitempty" jsonschema:"view index (default 0)"`
-}
-
-type sqlIn struct {
-	SQL     string `json:"sql" jsonschema:"a single SELECT statement against the catalog database"`
-	MaxRows int    `json:"maxRows,omitempty"`
-}
-type sqlOut struct {
-	Columns []string   `json:"columns"`
-	Rows    [][]string `json:"rows"`
 }
 
 func registerBaseTools(server *sdk.Server, deps Deps) {
@@ -434,15 +424,6 @@ func registerBaseTools(server *sdk.Server, deps Deps) {
 			return nil, data, nil
 		})
 
-	addTool(server, deps, &sdk.Tool{Name: "query_sql",
-		Description: "Run a read-only SELECT against the catalog database (CSV imports and other tabular data)."},
-		func(ctx context.Context, req *sdk.CallToolRequest, in sqlIn) (*sdk.CallToolResult, sqlOut, error) {
-			cols, rows, err := deps.Catalog.Query(in.SQL, in.MaxRows)
-			if err != nil {
-				return nil, sqlOut{}, err
-			}
-			return nil, sqlOut{Columns: cols, Rows: rows}, nil
-		})
 }
 
 // ---- kanban ----

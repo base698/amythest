@@ -19,7 +19,7 @@ func TestSnippetHTMLEscapesContentAndKeepsHighlights(t *testing.T) {
 	}
 }
 
-func TestHandleDBRejectsUnknownTableNames(t *testing.T) {
+func TestRetiredCatalogIsNotMountedOrCreated(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -27,25 +27,24 @@ func TestHandleDBRejectsUnknownTableNames(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "Note.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(config.Config{Vault: root, DataDir: t.TempDir(), BaseURL: "/", SiteName: "Test"})
+	dataDir := t.TempDir()
+	s, err := New(config.Config{Vault: root, DataDir: dataDir, BaseURL: "/", SiteName: "Test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	for _, target := range []string{
-		`/db/nosuchtable`,
-		`/db/x%22%3B%20ATTACH%20DATABASE%20--`, // quote/injection attempt
-	} {
+	if _, err := os.Stat(filepath.Join(dataDir, "catalog.db")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected catalog file, stat returned %v", err)
+	}
+	for _, target := range []string{"/db", "/db/example"} {
 		rec := httptest.NewRecorder()
 		s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status=%d want 404", target, rec.Code)
 		}
 	}
-	// Arbitrary SQL on a GET needs a session even for a known table shape.
-	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/db/nosuchtable?sql=SELECT+1", nil))
-	if rec.Code != http.StatusNotFound && rec.Code != http.StatusForbidden {
-		t.Errorf("sql without session: status=%d want 404/403", rec.Code)
+	req := httptest.NewRequest(http.MethodPost, "/api/db/query", nil)
+	if _, pattern := s.mux.Handler(req); pattern != "" && pattern != "/" {
+		t.Fatalf("unexpected query handler %q", pattern)
 	}
 }

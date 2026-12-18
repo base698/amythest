@@ -1,7 +1,7 @@
 import { api } from './kanbanApi.ts'
 import { fetchFocusData } from './focusData.ts'
 import { NOTES_BASE } from './mount.ts'
-import { strandAPI, type StrandSnapshot } from './strandViews.ts'
+import { strandAPI, type Bead, type StrandSnapshot } from './strandViews.ts'
 import type { Home, HomeData } from './homeModel.ts'
 
 const endpoint = strandAPI + '/home'
@@ -33,5 +33,21 @@ export async function loadHome(projects: string[], bindings: Map<string, string>
       data.graphs.set(project, r.value.nodes)
     } else data.warnings.push('Could not load ' + project + '.')
   })
-  return { home, data }
+  // A completed card leaves the board. Only fetch a bound snapshot if
+  // that board has missing references. Never infer a bead ID from a card.
+  const active = new Set(boards.flatMap(b => b.cards.map(c => c.id)))
+  const done = new Map<string, { project: string; bead: Bead }>()
+  await Promise.all([...bindings].map(async ([project, board]) => {
+    const missing = new Set(home.areas.filter(a => a.board === board)
+      .flatMap(a => a.items.flatMap(i => i.links.flatMap(l => l.card && !active.has(l.card) ? [l.card] : []))))
+    if (!missing.size) return
+    const snapshot = await api<StrandSnapshot>(strandAPI + '?' + new URLSearchParams({ project }), options).catch(() => null)
+    if (snapshot?.project !== project || !Array.isArray(snapshot.nodes)) return
+    for (const bead of snapshot.nodes) {
+      if (bead.column === 'done' && bead.card?.board === board && missing.has(bead.card.id)) {
+        done.set(bead.card.id, { project, bead })
+      }
+    }
+  }))
+  return { home, data, done }
 }

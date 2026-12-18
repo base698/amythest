@@ -21,7 +21,7 @@ import './StrandWorkspace.css'
 type Navigation = { route: StrandRoute; go: (route: StrandRoute) => void }
 export type BoardSlot = (done: ReturnType<typeof asCard>[], selected: string, inspect: (id: string) => void) => ReactNode
 type Shell = {
-  actions: ReactNode; favorites: string[]; focus?: ReactNode; onFocus: () => void
+  actions: ReactNode; favorites: string[]; focus?: ReactNode; focusNav?: ReactNode; onFocus: () => void
   bindings: ReadonlyMap<string, string>
   board?: BoardSlot; boardData: unknown
 }
@@ -129,24 +129,24 @@ export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, 
     go({ project, view, scope: '', bead: '' })
   }
   return <div className="strand-workspace">
+    {shell?.focusNav}
     <header className="strand-header">
       {returnLabel && <button type="button" className="quiet" onClick={onReturn}>← {returnLabel}</button>}
-      <h1><a href={NOTES_BASE + 'strand/'} aria-label="Strand home">Strand</a></h1>
+      <h1><a href={NOTES_BASE} aria-label="Strand home">Strand</a></h1>
       {!!projects?.length && <select aria-label="Strand project" value={route.project}
         onChange={event => selectProject(event.target.value)}>
         {!projects.includes(route.project) && <option disabled value={route.project}>Select project</option>}
         {[...pinned, ...projects.filter(p => !pinned.includes(p))].map(p => <option value={p} key={p}>{pinned.includes(p) ? '★ ' : ''}{p}{previews.has(p) ? ' · Draft' : ''}</option>)}
       </select>}
       {shell?.actions}
+      {shell?.focus && <div className="strand-toolbar focus-views">
+        <ViewTabs active="focus" onView={view => go({ ...route, view })} />
+      </div>}
       {csrf && !!projects?.length &&
         <StrandPickerWorkspace key={csrf} csrf={csrf} projects={projects} route={route} go={go} onPairing={setHost} />}
     </header>
-    {shell?.focus ? <>
-      <div className="strand-toolbar">
-        <ViewTabs active="focus" onFocus={shell.onFocus} onView={view => go({ ...route, view })} />
-      </div>
-      <main className="strand-focus" data-dialog-restore tabIndex={-1}>{shell.focus}</main>
-    </> : !projects ? <p role="status">Loading projects…</p> : !projects.includes(route.project)
+    {shell?.focus ? <main className="strand-focus" data-dialog-restore tabIndex={-1}>{shell.focus}</main>
+      : !projects ? <p role="status">Loading projects…</p> : !projects.includes(route.project)
       ? <p role="alert">This Strand project is unavailable.</p>
       : <ProjectSource shell={shell} key={route.project} route={route} go={go} csrf={csrf} host={host} previews={previews} updateProject={update}
           filters={filters.current} positions={positions.current} />}

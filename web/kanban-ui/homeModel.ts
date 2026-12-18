@@ -20,7 +20,7 @@ export type HomeData = {
 
 export function isHome(location: Pick<Location, 'pathname' | 'search' | 'hash'>, notesBase: string) {
   const query = new URLSearchParams(location.search)
-  return [notesBase + 'strand', notesBase + 'strand/'].includes(location.pathname)
+  return [notesBase, notesBase + 'strand', notesBase + 'strand/'].includes(location.pathname)
     && !query.has('project') && !query.has('view') && !location.hash.startsWith('#card-')
 }
 

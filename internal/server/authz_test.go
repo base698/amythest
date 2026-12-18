@@ -80,7 +80,7 @@ func TestVaultMutationsFailClosedWithoutKanbanAuth(t *testing.T) {
 		"/api/tasks/toggle", "/api/tasks/due", "/api/tasks/triage",
 		"/api/tasks/file", "/api/tasks/file/hide", "/api/tasks/move-to-board",
 		"/api/tasks/cancel", "/api/tasks/purge", "/api/tasks/priority",
-		"/api/notes/property", "/api/share/upload", "/api/share/text", "/api/db/query",
+		"/api/notes/property", "/api/share/upload", "/api/share/text",
 	} {
 		rec := httptest.NewRecorder()
 		s.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, target, strings.NewReader("{}")))

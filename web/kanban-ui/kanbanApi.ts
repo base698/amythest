@@ -4,6 +4,7 @@ import { APP_MOUNT, BOARD_MOUNT, KANBAN_MOUNT } from './mount.ts'
 export interface Session {
   user: string
   csrf: string
+  hasAccess?: boolean
 }
 
 export interface BoardSummary {

@@ -73,6 +73,7 @@ type Snapshot struct {
 	Messages    []messages.Message
 	History     *history.History // optional immutable run attribution and filings
 	Archived    map[Ref]bool
+	PreviousURL string       // former mount on the same origin
 	PublicURL   string       // canonical public URL including mount, for old absolute links
 	Base        string       // URL path prefix, e.g. /notes/
 	Attachments *Attachments // share across rebuilds to preserve explicit links

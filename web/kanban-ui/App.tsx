@@ -28,6 +28,7 @@ import { replaceCard, saveCardPatch, type CardPatch } from './cardEdits.ts'
 import { StrandViews, type BoardSlot } from './StrandWorkspace'
 import { strandPath, strandRoute, type StrandRoute } from './strandViews.ts'
 import { useStrandNavigation } from './useStrandNavigation'
+import { CommandBar } from '../src/CommandBar'
 import { StrandHome } from './StrandHome'
 import { isHome } from './homeModel.ts'
 import { fetchFocusData } from './focusData.ts'
@@ -506,6 +507,12 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       strand.go(next)
     }
   }
+  const focusNav = showingFocus && <CommandBar active="Focus" base={NOTES_BASE} access={session.hasAccess}
+    logout={logout} search={<button type="button" className="amy-search" onClick={() => {
+      const field = document.querySelector<HTMLInputElement>('.focus-search input[type=search]')
+      field?.focus()
+      field?.select()
+    }}><span>Search Focus</span><kbd>⌘K</kbd></button>} />
   const focusView = <FocusView
     boards={focusBoards}
     busy={focusBusy || taskCompleting}
@@ -578,7 +585,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
         <StrandViews projects={strand.projects} route={route} go={navigateStrand} csrf={session.csrf}
           shell={unified ? {
             favorites: pinned, bindings: strand.bindings, boardData: board,
-            focus: showingFocus ? focusView : undefined,
+            focus: showingFocus ? focusView : undefined, focusNav,
             onFocus: () => {
               if (strand.returning) { window.open(APP_MOUNT + '/focus', '_blank', 'noopener'); return }
               if (!showingFocus) void loadFocusView().then(ok => { if (ok) strand.pop() })
@@ -592,10 +599,10 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
                 disabled={!canStar || favoriteBusy} aria-pressed={!!target.pinned}
                 onClick={() => void setBoardFavorite(target.name, !target.pinned)}>{target.pinned ? '★' : '☆'}</button>}
               {!strand.returning && <button type="button" className="quiet" onClick={() => setBoardDirectoryOpen(true)}>Boards</button>}
-              <div className="strand-account">
-                <a href={NOTES_BASE}>↑ Notes</a>
+              {!showingFocus && <div className="strand-account">
+                <a href={NOTES_BASE + 'notes'}>↑ Notes</a>
                 <button className="quiet" type="button" onClick={logout}>Sign out</button>
-              </div>
+              </div>}
             </>,
           } : undefined}
           returnLabel={strand.returning ? 'Return to card' : unified ? '' : 'Boards'} onReturn={() => {
@@ -605,8 +612,9 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       <Activity mode={strand.route && (!unified || strand.returning) ? 'hidden' : 'visible'}>
         <div className={unified ? 'strand-dialogs' : 'app-shell'}>
           {!unified && <>
+            {focusNav}
             <header className="topbar">
-              <a className="brand" href={NOTES_BASE + 'strand/'} aria-label="Strand home"><span className="brand-mark">A</span><span>Strand</span></a>
+              <a className="brand" href={NOTES_BASE} aria-label="Strand home"><span className="brand-mark">A</span><span>Strand</span></a>
               <BoardSelector
                 activeBoard={focusMode ? '' : activeBoard}
                 boards={boards}
@@ -615,7 +623,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
                 onSelect={(name) => void selectBoard(name, 'push', [], { mode: 'or', excluded: [] })}
               />
               <nav className="board-tabs" aria-label="Pinned boards">
-                <button className={focusMode ? 'active focus-tab' : 'focus-tab'} onClick={() => void loadFocusView()} type="button"><span aria-hidden="true">◎</span> Focus</button>
+                {!showingFocus && <button className="focus-tab" onClick={() => void loadFocusView()} type="button"><span aria-hidden="true">◎</span> Focus</button>}
                 {strand.start && <button className="strand-tab" type="button" onClick={() => { ++navigationRequest.current; strand.start?.() }}>Strand</button>}
                 {[...organizedBoards.pinned, ...(!activeSummary?.pinned && activeSummary && !activeSummary.archived ? [activeSummary] : [])].map((item) => (
                   <button className={!focusMode && item.name === activeBoard ? 'active' : ''} key={item.name} onClick={() => selectBoard(item.name, 'push', [], { mode: 'or', excluded: [] })} type="button">
@@ -627,8 +635,8 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
               </nav>
               <div className="top-actions">
                 <button className="quiet" onClick={() => setNewBoardOpen(true)} type="button">New board</button>
-                <a className="notes-home-link" href={NOTES_BASE} aria-label="Up to Notes" title="Up to Notes">↑ Notes</a>
-                <button className="quiet" onClick={logout} type="button">Sign out</button>
+                {!showingFocus && <><a className="notes-home-link" href={NOTES_BASE + 'notes'} aria-label="Up to Notes" title="Up to Notes">↑ Notes</a>
+                <button className="quiet" onClick={logout} type="button">Sign out</button></>}
               </div>
             </header>
             <main data-dialog-restore tabIndex={-1}>

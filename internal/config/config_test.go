@@ -54,3 +54,22 @@ func TestLoadLeavesTildePrefixedNamesAlone(t *testing.T) {
 		t.Errorf("Vault = %q, want %q", cfg.Vault, vault)
 	}
 }
+
+func TestPreviousPublicURL(t *testing.T) {
+	cfg := Config{AuthPublicURL: "https://example.org/amythest", PreviousBaseURL: "/notes/"}
+	if got := cfg.PreviousPublicURL(); got != "https://example.org/notes" {
+		t.Fatal(got)
+	}
+	for _, prefix := range []string{"", "notes", "//host/notes", "/notes#test", "/../other", "https://elsewhere.test/notes"} {
+		cfg.PreviousBaseURL = prefix
+		if got := cfg.PreviousPublicURL(); got != "" {
+			t.Errorf("%q matched %q", prefix, got)
+		}
+	}
+}
+
+func TestRemovedImportDoesNotStartServer(t *testing.T) {
+	if _, err := Load([]string{"import", "csv", "file.csv"}); err == nil {
+		t.Fatal("accepted retired subcommand")
+	}
+}

@@ -50,3 +50,8 @@
 .strand-focus .focus-page-header p:not(.eyebrow) { display:none; }
 .strand-focus .focus-page-header h1 { margin-bottom:0; font-size:24px; }
 .strand-focus .focus-page-header { margin-bottom:12px; }
+
+.strand-header .focus-views { padding: 0; margin-left: auto }
+.strand-header .focus-views nav { border: 0 }
+.strand-header .focus-views nav button { padding: 7px 10px; border: 0; border-radius: 6px }
+.strand-header .focus-views nav button:hover { background: var(--glow); color: var(--accent-text) }

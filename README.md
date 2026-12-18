@@ -1,11 +1,24 @@
 # Amythest 🔮
 
-A fast, Go-based home for Obsidian-style vaults and the work around them.
-Amythest gives you the [Quartz](https://github.com/jackyzha0/quartz)
-reading experience — wikilinks, backlinks, an interactive spring graph and
-⌘K full-text search — plus live tasks, boards, canvases, agent work and
-messages that a static site generator cannot provide. The server ships as a
-single binary; the terminal and Strand clients are separate executables.
+Amythest brings notes, tasks, drawings and agent work together in an
+Obsidian-style vault. Open **Now** to see decisions, pinned projects and
+follow-ups. Use **Browse** to organize work by area or **Focus** for a
+daily review across boards.
+
+![Amythest Now with a field recording project, linked notes and live card statuses](docs/images/amythest-now.png)
+
+**Notes** opens the vault with its existing Tasks, Bases and Share tools.
+**Canvas** opens the drawing library. Use **Settings → Access** on a private
+server to manage sessions and agent access.
+
+A **Strand** is a project graph. Its beads represent work and can contain
+other Strands. In **Browse**, use **+ Add** beside an area to link an
+existing note or a web page, then **Pin in Now** to keep it on the home
+page. Areas stay available when you close a workspace.
+
+The Go server ships as one binary. Its reading experience draws on
+[Quartz](https://github.com/jackyzha0/quartz). The terminal and Strand
+clients ship separately.
 
 ## What's inside
 
@@ -30,9 +43,10 @@ single binary; the terminal and Strand clients are separate executables.
   tag — which covers kanban `done.md` boards) are excluded by default; the
   modal's "Include archived" checkbox or `GET /api/search?include_archived=1`
   brings them back, each result flagged with its archived provenance.
-- **Strand home.** Open **Strand** in Notes at `/strand/` to see **Now**.
-  **Browse** groups notes, links, boards and graphs by area. Pin items to Now
-  or open **Focus** at `/strand/focus` to review work across boards.
+- **Amythest home.** With boards enabled, `/` opens Now, `/?tab=browse`
+  opens Browse, `/strand/focus` opens Focus and `/notes` opens the vault.
+  A server mounted at `/amythest` serves the same pages below that prefix.
+  A vault without boards keeps its homepage at `/`.
   Existing `/kanban/` links and API clients still work. By default, boards are
   human-readable Markdown files inside the vault, managed by a locked,
   journaled store. An **opt-in**, separately migrated
@@ -57,9 +71,6 @@ single binary; the terminal and Strand clients are separate executables.
   table / list / cards / board views at `/bases/{name}` and inline via
   ```` ```base ```` blocks. Unsupported expressions degrade to per-cell
   errors, never broken pages.
-- **Data catalog**: import CSVs into a separate SQLite database
-  (`amythest import csv data.csv`), browse and query them read-only at
-  `/db` or `POST /api/db/query`.
 - **Share to notes** (`/share`): record a voice memo in the browser or drop
   any file; it lands in `Assets/Share/` with a wrapping note in `_Inbox/`.
   Processor **plugins** (any executable, declared in `share_plugins:`)
@@ -70,7 +81,7 @@ single binary; the terminal and Strand clients are separate executables.
   `internal/share/share.go`.
 - **MCP endpoint** (`/mcp`, streamable HTTP, bearer token): agents get
   `search_notes` (with an `include_archived` flag), `get_note`, `list_notes`,
-  `get_graph`, `query_tasks`, `query_base`, `query_sql`, and full `kanban_*`
+  `get_graph`, `query_tasks`, `query_base`, and full `kanban_*`
   actions — in-process, same locks as the UI.
 
 For one application login, persistent 90-day browser sessions, and individually
@@ -112,7 +123,7 @@ TLS-terminating proxy in front.
 
 ```sh
 scripts/setup-mac.sh                        # local server + amy + Herdr shortcuts + collector
-scripts/setup-mac.sh --remote https://host/notes   # use an existing server instead
+scripts/setup-mac.sh --remote https://host/amythest   # use an existing server instead
 scripts/setup-mac.sh --dry-run              # see what it would do
 ```
 
@@ -208,7 +219,7 @@ amy -check                # non-interactive login + connectivity smoke
 ```
 
 The endpoint comes from `-endpoint`, `AMYTHEST_ENDPOINT`, or
-`~/.config/amythest/cli.yaml` (`endpoint: https://host/notes`); credentials
+`~/.config/amythest/cli.yaml` (`endpoint: https://host/amythest`); credentials
 come from `KANBAN_USERNAME`/`KANBAN_PASSWORD` or `~/.config/amythest/env`.
 Sessions are cached in `~/.cache/amythest-kanban/session.json`, shared with
 the kanban.py skill client.
@@ -282,7 +293,7 @@ internal/vault      walker (symlink-safe), slugs, never-fail frontmatter
 internal/markdown   goldmark pipeline + obsidian extensions
 internal/index      SQLite: notes, links, tags, tasks, FTS5, render cache
 internal/tasks      emoji parser + tasks query language
-internal/bases      expression engine, .base views, CSV catalog
+internal/bases      expression engine, .base views
 internal/kanban     default Markdown board store, HTTP API, auth
 internal/strand     Beads reader, store, views, migration and optional managed boards
 cmd/strand          local Beads CLI (installed as strand, optionally st)
@@ -329,8 +340,6 @@ private network** (a tailnet, VPN, or reverse proxy with its own auth):
   authentication. Editable projects and human review need further grants
   and verification; a published snapshot alone grants neither writes nor
   approvals.
-- Catalog SQL runs on a read-only database connection (`query_only`), and
-  only single SELECT statements are accepted.
 - Vault writes are confined: path-traversal guarded, kanban board files
   excluded from the generic write paths, atomic temp+rename writes.
 - Share plugins are arbitrary executables **you** configure; they run with

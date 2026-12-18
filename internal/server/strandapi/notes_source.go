@@ -280,7 +280,7 @@ func (s *Handler) mountStrandNotes(views map[string]string) {
 					return notelinks.ErrInvalid
 				}
 				in := notelinks.Snapshot{Vault: v, Files: map[string][]byte{}, SearchNotes: s.db().SearchWithOptions, Archived: map[notelinks.Ref]bool{},
-					Base: s.base(), PublicURL: s.cfg().AuthPublicURL, Attachments: a}
+					Base: s.base(), PublicURL: s.cfg().AuthPublicURL, PreviousURL: s.cfg().PreviousPublicURL(), Attachments: a}
 				out := NotesRead{Grants: notelinks.Grants{Projects: map[string][]access.Capability{}, Sources: map[notelinks.Ref][]access.Capability{}, Owners: map[notelinks.Ref]string{}},
 					Projects: map[string]NotesVersion{}}
 				sum := sha256.New()

@@ -82,9 +82,9 @@ func (s *Server) handleCanvasPage(w http.ResponseWriter, r *http.Request) {
 <title>Canvas</title>
 <link rel="stylesheet" href="%[1]sstatic/canvas-ui/main.css">
 </head><body>
-<div id="canvas-root" data-base="%[2]s" data-id="%[3]s"></div>
+<div id="canvas-root" data-base="%[2]s" data-id="%[3]s" data-access="%[4]t" data-strand="%[5]t"></div>
 <script type="module" src="%[1]sstatic/canvas-ui/main.js"></script>
-</body></html>`, html.EscapeString(base), html.EscapeString(base), html.EscapeString(id))
+</body></html>`, html.EscapeString(base), html.EscapeString(base), html.EscapeString(id), s.cfg.AuthMode == "private", s.kanban != nil)
 }
 
 func (s *Server) handleCanvasList(w http.ResponseWriter, r *http.Request) {

@@ -45,6 +45,10 @@ func legacyCard(raw string, s Snapshot) string {
 		return ""
 	}
 	base := strings.TrimRight(s.Base, "/") + "/"
+	if old, err := url.Parse(s.PreviousURL); err == nil && old.Host != "" {
+		raw = strings.TrimPrefix(raw, strings.TrimRight(s.PreviousURL, "/")+"/")
+		raw = strings.TrimPrefix(raw, strings.TrimRight(old.Path, "/")+"/")
+	}
 	if s.PublicURL != "" {
 		raw = strings.TrimPrefix(raw, strings.TrimRight(s.PublicURL, "/")+"/")
 	}

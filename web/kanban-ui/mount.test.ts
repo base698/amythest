@@ -32,3 +32,9 @@ test('Notes opens Strand with clean history paths and the same prefixed API', ()
     assert.equal(strandMounts(prefix + 'kanban/strand').project, prefix + 'kanban/_strand')
   }
 })
+
+test('the app root keeps the API and graph routes under the same mount', () => {
+  for (const prefix of ['/', '/amythest/', '/private/tools/']) {
+    assert.deepEqual(strandMounts(prefix), strandMounts(prefix + 'strand/'))
+  }
+})

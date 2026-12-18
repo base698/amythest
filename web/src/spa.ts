@@ -27,6 +27,7 @@ export function setupSPA(onNav: () => void) {
     const prefix = base.endsWith("/") ? base : base + "/"
     // Pages with their own app shell (Strand, the canvas editor) need a real
     // page load: morphing only <body> leaves their stylesheets and scripts out.
+    if (url.pathname === prefix) return
     if (url.pathname === prefix + "strand" || url.pathname.startsWith(prefix + "strand/")) return
     if (url.pathname.startsWith(prefix + "assets/") || url.pathname.startsWith("/kanban") || url.pathname.startsWith(prefix + "kanban") || url.pathname.startsWith(prefix + "canvas")) return
     if (url.pathname === location.pathname && url.hash) return // in-page anchor

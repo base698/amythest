@@ -22,7 +22,7 @@ const data: HomeData = {
 } as HomeData
 
 test('home keeps existing Focus, project, legacy and card paths', () => {
-  for (const path of ['strand/', 'strand', 'strand/?tab=browse&item=guide']) {
+  for (const path of ['', '?tab=browse', 'strand/', 'strand', 'strand/?tab=browse&item=guide']) {
     assert.ok(isHome(new URL('https://host/notes/'+path), '/notes/'))
   }
   for (const path of ['strand/focus','strand/boards/lab','kanban/','strand/?project=Film','strand/?view=graph','strand/#card-k_go']) {

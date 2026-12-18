@@ -20,38 +20,10 @@
 .strand-home :is(button,a):hover { text-decoration: underline }
 .strand-home button:disabled { opacity: .58; cursor: wait }
 .strand-home :is(button,a,input):focus-visible { outline: 3px solid #3985da; outline-offset: 2px }
-.strand-home :is(main,footer,.home-bar,.home-alert,.home-loading) { width: min(1160px,94%); margin: auto }
-.strand-home :is(.home-bar,nav,.home-mark,.home-line,.home-intro,.home-row,.home-source,footer) {
+.strand-home :is(main,footer,.home-alert,.home-loading) { width: min(1160px,94%); margin: auto }
+.strand-home :is(.home-line,.home-intro,.home-row,.home-source,footer) {
   display: flex; align-items: center; gap: 12px;
 }
-.strand-home > header { background: var(--sheet); border-bottom: 1px solid var(--rule) }
-.strand-home .home-bar { height: 76px; gap: clamp(16px,3vw,40px) }
-.strand-home .home-mark { font-size: 24px; font-weight: 735; letter-spacing: -.85px; color: var(--ink); text-decoration: none }
-.home-mark svg { color: var(--violet) }
-.strand-home nav { height: 100% }
-.strand-home nav :is(button,a) {
-  display: flex; align-items: center; height: 100%; padding: 3px 10px 0; color: var(--secondary);
-  font-weight: 565; text-decoration: none; border-bottom: 3px solid transparent;
-}
-.strand-home nav button[aria-pressed=true] { color: var(--violet); border-color: currentColor }
-.strand-home nav :is(button,a):hover { background: var(--tint); text-decoration: none }
-.strand-home .home-bar > a:last-child { font-size: 14px; text-decoration: none; white-space: nowrap }
-.strand-home .home-search { margin-left: auto; position: relative; width: min(27%,300px); min-width: 0 }
-.strand-home .home-search input:not([type=checkbox]) {
-  width: 100%; padding: 9px 12px; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 9px; font-size: 15px;
-}
-.strand-home .home-search input::placeholder { color: var(--secondary) }
-.home-hits {
-  position: absolute; z-index: 5; right: 0; top: calc(100% + 8px); width: min(514px,90vw); max-height: 73vh; overflow: auto;
-  background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 15px; box-shadow: 0 12px 36px #1814431a;
-}
-.strand-home .home-hit { border-top: 1px solid var(--rule); padding: 12px 0 }
-.strand-home .home-hit small { display: block; color: var(--secondary) }
-.strand-home .home-hits button { flex: none; font-size: 14px }
-.strand-home .home-hits label { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 }
-.strand-home .home-hits input[type=checkbox] { width: auto }
-.home-hits > .home-line { margin-bottom: 12px }
-.strand-home .home-hit form { margin-top: 12px }
 .strand-home main {
   display: grid; grid-template-columns: 31% minmax(0,1fr); gap: 34px; align-items: start;
   padding: 36px 0 0; max-width: 1160px;
@@ -124,20 +96,12 @@
 .strand-home .home-loading, .strand-home .home-alert { padding: 12px; margin-top: 16px }
 .strand-home .home-alert { color: var(--warm); background: var(--sheet) }
 @media(max-width: 920px) {
-  .strand-home .home-bar { gap: 16px }
-  .strand-home nav { gap: 4px }
   .strand-home main { grid-template-columns: 34% minmax(0,1fr); gap: 14px }
   .strand-home .home-row { gap: 9px }
   .strand-home .home-row span { font-size: 15px }
   .strand-home .home-lede { font-size: 17px }
 }
 @media(max-width: 735px) {
-  .strand-home .home-bar { height: auto; flex-wrap: wrap; gap: 8px; padding-top: 10px }
-  .strand-home .home-mark { font-size: 21px; gap: 6px }
-  .strand-home .home-search { width: 46% }
-  .strand-home .home-hits { width: 94vw }
-  .strand-home .home-bar > a:last-child { display: none }
-  .strand-home nav { order: 2; width: 100%; height: 46px; gap: 15px }
   .strand-home main { display: block; padding-top: 20px }
   .strand-home main:not(.inspecting) article:not(.home-empty), .strand-home main.inspecting aside { display: none }
   .strand-home article { position: static; padding: 20px 17px 24px; border-radius: 11px }
@@ -150,7 +114,6 @@
   .strand-home .home-sub { gap: 12px }
   .strand-home .home-pin { font-size: 13px }
   .strand-home article section p { font-size: 15px }
-  .strand-home .home-search input:not([type=checkbox]) { font-size: 16px }
 }
 .strand-home aside h3 { gap: 14px; align-items: center }
 .strand-home aside h3 button { margin-left: auto; white-space: nowrap }

@@ -18,7 +18,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/base698/amythest/internal/bases"
 	"github.com/base698/amythest/internal/canvas"
 	"github.com/base698/amythest/internal/config"
 	"github.com/base698/amythest/internal/index"
@@ -82,8 +81,7 @@ type Server struct {
 	strandAPI         *strandapi.Handler
 	owner             string // the private-mode login user; reader tokens search as this user
 	searchCache       searchCache
-	kanbanAuth        *auth.Manager  // gates vault writes when set
-	catalog           *bases.Catalog // sqlite tabular data store
+	kanbanAuth        *auth.Manager // gates vault writes when set
 	share             *share.Store
 	presentations     *presentation.Store
 	canvases          *canvas.Store
@@ -131,10 +129,6 @@ func New(cfg config.Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := bases.OpenCatalog(cfg.DataDir)
-	if err != nil {
-		return nil, err
-	}
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	s := &Server{
 		cfg:        cfg,
@@ -145,7 +139,6 @@ func New(cfg config.Config) (*Server, error) {
 		mux:        http.NewServeMux(),
 		engine:     markdown.New(cfg.BaseURL),
 		db:         db,
-		catalog:    catalog,
 	}
 	initOK := false
 	defer func() {
@@ -241,9 +234,6 @@ func New(cfg config.Config) (*Server, error) {
 	s.mux.HandleFunc("POST /api/share/upload", s.handleShareUpload)
 	s.mux.HandleFunc("POST /api/share/text", s.handleShareText)
 	s.mux.HandleFunc("GET /bases/", s.handleBases)
-	s.mux.HandleFunc("GET /db", s.handleDB)
-	s.mux.HandleFunc("GET /db/", s.handleDB)
-	s.mux.HandleFunc("POST /api/db/query", s.handleDBQueryAPI)
 
 	s.mux.HandleFunc("GET /assets/", s.handleAsset)
 	s.mux.Handle("GET /presentations/", s.presentations)
@@ -260,7 +250,6 @@ func New(cfg config.Config) (*Server, error) {
 	mcpDeps := mcp.Deps{
 		Work:          s.work,
 		DB:            s.db,
-		Catalog:       s.catalog,
 		Kanban:        s.kanban,
 		Vault:         func() *vault.Vault { return s.vault.Load() },
 		BaseURL:       s.base(),
@@ -361,9 +350,6 @@ func (s *Server) Close() error {
 	}
 	if s.kanbanAuth != nil {
 		_ = s.kanbanAuth.Close()
-	}
-	if s.catalog != nil {
-		_ = s.catalog.Close()
 	}
 	if s.db != nil {
 		return s.db.Close()

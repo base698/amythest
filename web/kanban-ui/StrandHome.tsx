@@ -7,11 +7,12 @@ import { strandPath } from './strandViews.ts'
 import { addLink, webLink, buildHome, togglePin, type Home, type HomeLink, type Row } from './homeModel.ts'
 import { loadHome, saveHome } from './homeData.ts'
 import { HomeAdd, type Adding } from './HomeAdd'
+import { CommandBar } from '../src/CommandBar'
 import { HomeSearch } from './HomeSearch'
 import './StrandHome.css'
 
-const base = NOTES_BASE + 'strand/'
-const full = base + 'focus'
+const base = NOTES_BASE
+const full = base + 'strand/focus'
 function selection() {
   const params = new URLSearchParams(location.search)
   return { browse: params.get('tab') === 'browse', item: params.get('item') || '' }
@@ -49,7 +50,7 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
     loadHome(projects, bindings, controller.signal).then(value => {
       if (!controller.signal.aborted) setLoaded(value)
     }).catch(() => {
-      if (!controller.signal.aborted) setError('Could not load Strand home. Refresh or open Focus.')
+      if (!controller.signal.aborted) setError('Could not load Amythest. Refresh or open Focus.')
     })
     return () => controller.abort()
   }, [refresh, projects, bindings])
@@ -91,7 +92,7 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
     setError('')
     try {
       const home = await saveHome(next, session.csrf)
-      setLoaded({ home, data: loaded.data })
+      setLoaded({ ...loaded, home })
       return true
     } catch (e) {
       setError((e as { status?: number }).status === 409
@@ -118,11 +119,17 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
       meta = current?.task ? 'Task' : 'Note'
     } else if (ref.card) {
       const linked = view?.cards.get(ref.card)
+      const completed = loaded?.done.get(ref.card)
       if (linked) {
         const { board, card } = linked
         href = boardPath(board.name) + '#card-' + encodeURIComponent(card.id)
         name = card.title
         meta = status(card.status, card.blocked)
+      } else if (completed) {
+        const { project, bead } = completed
+        name = bead.title
+        href = strandPath({ project, bead: bead.id, scope: '', view: 'board' })
+        meta = 'Done'
       } else meta = 'Not active'
     } else if (ref.project) {
       const graph = loaded?.data.graphs.get(ref.project)
@@ -154,21 +161,8 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
 
   const area = view?.browse.find(g => g.title === current?.area)
   return <div className="strand-home">
-    <header><div className="home-bar">
-      <a className="home-mark" href={base}>
-        <svg width="30" height="34" viewBox="0 0 32 36" aria-hidden="true">
-          <g stroke="currentColor" fill="none" strokeWidth="3"><path d="M7 5v5c0 8 18 8 18 16v5"/><path d="M25 5v5c0 8-18 8-18 16v5" stroke="var(--sea)"/></g>
-          <g fill="currentColor"><circle cx="7" cy="5" r="4"/><circle cx="25" cy="31" r="4"/></g>
-          <g fill="var(--sea)"><circle cx="25" cy="5" r="4"/><circle cx="7" cy="31" r="4"/></g>
-        </svg>Strand</a>
-      <nav aria-label="Strand navigation">
-        <button aria-pressed={!browse} onClick={() => go(false)}>Now</button>
-        <button aria-pressed={browse} onClick={() => go(true)}>Browse</button>
-        <a href={full}>Focus</a>
-      </nav>
-      <HomeSearch onAdd={note => setAdding({ note })} />
-      <a href={NOTES_BASE}>↑ Notes</a>
-    </div></header>
+    <CommandBar base={NOTES_BASE} active={browse ? 'Browse' : 'Now'} access={session.hasAccess}
+      logout={logout} changeTab={go} search={<HomeSearch onAdd={note => setAdding({ note })} />} />
     {loaded && adding && <HomeAdd start={adding} areas={view?.browse.map(g => g.title) || []}
       notes={loaded.data.notes} busy={saving} error={error} close={() => setAdding(undefined)}
       onSave={async (name, link, title) => {
@@ -180,7 +174,7 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
       }} />}
     {error && !adding && <div className="home-alert" role="alert">{error}</div>}
     {loaded?.data.warnings.map(w => <div className="home-alert" key={w} role="status">{w}</div>)}
-    {!loaded && !error && <p className="home-loading" role="status">Loading Strand…</p>}
+    {!loaded && !error && <p className="home-loading" role="status">Loading Amythest…</p>}
     {loaded && <main className={selected ? 'inspecting' : ''}>
       <aside ref={list} tabIndex={-1}>
         <div className="home-intro"><h2>{browse ? 'Browse by area' : 'Now'}</h2>
@@ -238,7 +232,6 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
     <footer>
       <a href={NOTES_BASE + 'kanban/'}>Boards</a>
       <button disabled={saving} onClick={() => setRefresh(n => n + 1)}>Refresh</button>
-      <button onClick={logout}>Sign out</button>
     </footer>
   </div>
 }

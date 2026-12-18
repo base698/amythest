@@ -12,7 +12,7 @@ import (
 
 // An administrator can supply a standalone JSONL export from the same access
 // boundary as this vault. No request parameter selects a project or file.
-func Progress(path, baseURL string) func() map[string]*httpapi.ChildProgress {
+func Progress(path string, baseURLs ...string) func() map[string]*httpapi.ChildProgress {
 	if path == "" {
 		return nil
 	}
@@ -37,7 +37,7 @@ func Progress(path, baseURL string) func() map[string]*httpapi.ChildProgress {
 		}
 		counts = make(map[string]*httpapi.ChildProgress)
 		for _, n := range g.Nodes {
-			id := linkedCardID(n.ExternalRef, baseURL)
+			id := linkedCardID(n.ExternalRef, baseURLs...)
 			if id == "" {
 				continue
 			}
@@ -54,18 +54,25 @@ func Progress(path, baseURL string) func() map[string]*httpapi.ChildProgress {
 }
 
 // Old Herdr links retain the previous board slug after a move. Match only
-// this server's canonical URL and keep the card ID as the stable key.
-func linkedCardID(ref, baseURL string) string {
+// this server's configured URLs and keep the card ID as the stable key.
+func linkedCardID(ref string, baseURLs ...string) string {
 	if id, ok := strings.CutPrefix(ref, "amythest:card:"); ok {
 		return id
 	}
-	if baseURL == "" {
-		return ""
-	}
-	tail, ok := strings.CutPrefix(ref, strings.TrimRight(baseURL, "/")+"/kanban/")
-	slug, id, found := strings.Cut(tail, "#card-")
-	if !ok || !found || slug == "" || strings.ContainsAny(slug, "/?#") {
-		return ""
-	}
+	_, id := cardLink(ref, baseURLs...)
 	return id
+}
+
+func cardLink(ref string, baseURLs ...string) (string, string) {
+	for _, baseURL := range baseURLs {
+		if baseURL == "" {
+			continue
+		}
+		tail, ok := strings.CutPrefix(ref, strings.TrimRight(baseURL, "/")+"/kanban/")
+		slug, id, found := strings.Cut(tail, "#card-")
+		if ok && found && slug != "" && !strings.ContainsAny(slug, "/?#") {
+			return slug, id
+		}
+	}
+	return "", ""
 }

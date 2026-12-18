@@ -211,11 +211,25 @@ func TestNotesStrandNavigation(t *testing.T) {
 				return w.Body.String()
 			}
 			note := get("/Note")
-			want := `<a data-no-spa href="` + base + `strand/">Strand</a>`
-			if strings.Count(note, want) != 1 || strings.Contains(note, ">Kanban</a>") {
-				t.Fatalf("expected a single link to %s", want)
+			if !strings.Contains(get("/notes"), `class="note-content"`) {
+				t.Error("missing Notes landing page")
 			}
-			for _, path := range []string{"/strand", "/strand/", "/strand/?project=Demo&view=graph", "/strand/boards/demo/task", "/strand/focus"} {
+			for _, want := range []string{
+				`href="` + base + `">Now</a>`, `href="` + base + `?tab=browse">Browse</a>`,
+				`href="` + base + `strand/focus">Focus</a>`, `href="` + base + `notes" aria-current="page">Notes</a>`,
+				`href="` + base + `canvas/">Canvas</a>`, `popovertarget="amy-menu"`,
+				`href="` + base + `settings/access">Access</a>`, `id="search-open"`,
+			} {
+				if strings.Count(note, want) != 1 {
+					t.Errorf("expected one %s", want)
+				}
+			}
+			_, rest, _ := strings.Cut(note, `aria-label="Sections">`)
+			local, _, _ := strings.Cut(rest, "</nav>")
+			if strings.Count(local, "<a ") != 3 || !strings.Contains(local, ">Tasks<") || !strings.Contains(local, ">Bases<") || !strings.Contains(local, ">Share<") || strings.Contains(note, ">Data</a>") || strings.Contains(note, ">Strand</a>") {
+				t.Errorf("unexpected Notes navigation %s", local)
+			}
+			for _, path := range []string{"/", "/strand", "/strand/", "/strand/?project=Demo&view=graph", "/strand/boards/demo/task", "/strand/focus"} {
 				body := get(path)
 				if !strings.Contains(body, "<title>Strand — Amythest</title>") || !strings.Contains(body, `src="`+base+`kanban/main.js"`) {
 					t.Errorf("missing Strand shell or wrong bundle path at %s", path)

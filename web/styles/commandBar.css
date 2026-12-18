@@ -1,0 +1,93 @@
+/* Shared by the Notes template and React views. */
+.amy-nav {
+  --ink: #202139; --secondary: #595e77; --rule: #dedfea; --sheet: #fff;
+  --paper: #f3f4fb; --violet: #533ba8; --sea: #147a73; --tint: #ececfa;
+  flex: none; font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  border-bottom: 1px solid var(--rule); color: var(--ink); background: var(--sheet);
+}
+[data-theme=dark] .amy-nav, [data-appearance=dark] .amy-nav {
+  --ink: #f2f1fb; --secondary: #b7b9cf; --rule: #363747; --sheet: #1c1c28;
+  --paper: #13141e; --violet: #b7a6ff; --sea: #64d0be; --tint: #302b47;
+}
+.amy-nav *, .amy-nav *::before { box-sizing: border-box }
+.amy-nav :is(a,button) { font: inherit; text-decoration: none; color: var(--violet); cursor: pointer }
+.amy-nav button { padding: 0; background: none; border: 0; text-align: left }
+.amy-nav :is(a,button,input):focus-visible { outline: 3px solid #3985da; outline-offset: 2px }
+.amy-nav :is(.amy-bar,nav,.amy-brand,.amy-settings,.home-line) { display: flex; align-items: center; gap: 10px }
+.amy-nav .amy-bar { height: 76px; margin: auto; width: min(1160px,94%); gap: clamp(14px,2.35vw,36px) }
+.amy-nav .amy-brand {
+  flex: none; font-size: 24px; font-weight: 735; letter-spacing: -.85px; color: var(--ink); text-decoration: none;
+}
+.amy-nav .amy-brand::before {
+  content: ""; width: 29px; height: 34px;
+  background: center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 36'%3E%3Cg fill='none' stroke-width='3'%3E%3Cpath d='M7 5v5c0 8 18 8 18 16v5' stroke='%23634ace'/%3E%3Cpath d='M25 5v5c0 8-18 8-18 16v5' stroke='%23147a73'/%3E%3C/g%3E%3Cg fill='%23634ace'%3E%3Ccircle cx='7' cy='5' r='4'/%3E%3Ccircle cx='25' cy='31' r='4'/%3E%3C/g%3E%3Cg fill='%23147a73'%3E%3Ccircle cx='7' cy='31' r='4'/%3E%3Ccircle cx='25' cy='5' r='4'/%3E%3C/g%3E%3C/svg%3E");
+}
+:is([data-theme=dark],[data-appearance=dark]) .amy-brand::before { filter: brightness(1.6) }
+.amy-nav nav { height: 100%; flex: none }
+.amy-nav nav :is(button,a) {
+  display: flex; align-items: center; height: 100%; padding: 3px 10px 0; color: var(--secondary);
+  font-weight: 565; text-decoration: none; border-bottom: 3px solid transparent;
+}
+.amy-nav nav :is([aria-pressed=true],[aria-current=page]) { color: var(--violet); border-color: currentColor }
+.amy-nav nav :is(a,button):hover, .amy-nav #amy-menu :is(a,button):hover { background: var(--tint); text-decoration: none }
+.amy-nav .amy-settings {
+  color: var(--secondary); font-size: 15px; gap: 7px; min-height: 40px; font-weight: 540; flex: none;
+}
+.amy-nav .amy-settings::before {
+  content: ""; width: 20px; height: 20px; background-color: currentColor;
+  mask: center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linejoin='round' fill='none'%3E%3Cpath d='M10 2h4l.7 2.7 2 .9 2.5-1.1 2 3.5-2 2v4l2 2-2 3.5-2.5-1.1-2 .9L14 22h-4l-.7-2.7-2-.9-2.5 1.1-2-3.5 2-2v-4l-2-2 2-3.5 2.5 1.1 2-.9z'/%3E%3Ccircle cx='12' cy='12' r='3.5'/%3E%3C/svg%3E");
+}
+.amy-nav .amy-settings:hover { color: var(--violet); text-decoration: none }
+.amy-nav #amy-menu {
+  position: absolute; inset: 62px max(3vw, (100% - 1160px)/2) auto auto; margin: 0; padding: 6px; width: 178px;
+  color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 12px 36px #18144321;
+}
+.amy-nav #amy-menu :is(a,button) { display: block; width: 100%; border-radius: 7px; padding: 10px 12px; color: var(--ink); text-align: left; font-size: 15px }
+.amy-nav :is(.home-search,.amy-search) { margin-left: auto; position: relative; width: min(27%,300px); min-width: 0 }
+.amy-nav :is(.amy-search,.home-search input[type=search]) {
+  padding: 9px 12px; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 9px; font: inherit; font-size: 15px; height: 41px;
+}
+.amy-nav .home-search input[type=search] { width: 100% }
+.amy-nav .home-search input::placeholder { color: var(--secondary); opacity: 1 }
+.amy-nav .amy-search { display: flex; justify-content: space-between; align-items: center; color: var(--secondary); white-space: nowrap; overflow: hidden }
+.amy-nav .amy-search kbd { font: inherit; font-size: 13px; margin-left: 6px }
+.amy-nav .amy-search:hover { text-decoration: none; border-color: var(--violet) }
+.amy-nav .home-hits {
+  position: absolute; z-index: 20; right: 0; top: calc(100% + 8px); width: min(514px,90vw); max-height: 73vh; overflow: auto;
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 15px; box-shadow: 0 12px 36px #1814431a;
+}
+.amy-nav .home-hit { border-top: 1px solid var(--rule); padding: 12px 0; overflow-wrap: anywhere }
+.amy-nav .home-hit small { display: block; color: var(--secondary) }
+.amy-nav .home-line { justify-content: space-between }
+.amy-nav .home-hits button { flex: none; font-size: 14px }
+.amy-nav .home-hits label { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 }
+.amy-nav .home-hits input[type=checkbox] { width: auto }
+.amy-nav .home-hits > .home-line { margin-bottom: 12px }
+@media(max-width: 1020px) {
+  .amy-nav .amy-bar { gap: 14px }
+  .amy-nav nav { gap: 2px }
+  .amy-nav nav :is(a,button) { padding-inline: 7px }
+  .amy-nav .amy-search kbd { display: none }
+}
+@media(max-width: 880px) {
+  .amy-nav .amy-settings { justify-content: center; width: 36px }
+  .amy-nav .amy-settings span { display: none }
+  .amy-nav .amy-bar { position: relative; height: auto; flex-wrap: wrap; gap: 6px; padding-top: 9px }
+  .amy-nav .amy-brand { font-size: 21px; gap: 6px }
+  .amy-nav .amy-brand::before { width: 24px }
+  .amy-nav nav { order: 2; height: 46px; width: 100%; justify-content: space-between; font-size: clamp(14px,3.9vw,16px) }
+  .amy-nav nav :is(a,button) { padding-inline: 1.3vw }
+  .amy-nav :is(.home-search,.amy-search) { position: static; width: min(46%,300px); flex-shrink: 1; flex-basis: 0; flex-grow: 1; max-width: 300px }
+  .amy-nav .home-search input[type=search] { font-size: 16px; padding-inline: 8px }
+  .amy-nav .home-hits { width: 100%; top: 54px }
+  .amy-nav #amy-menu { top: 53px }
+}
+@media(max-width: 410px) {
+  .amy-nav .amy-search { font-size: 14px; padding-inline: 6px }
+  .amy-nav .amy-search span { overflow: hidden; text-overflow: ellipsis }
+  .amy-nav .home-search input::placeholder { font-size: 14px }
+}
+@media(max-width: 354px) {
+  .amy-nav .amy-brand { font-size: 18px }
+  .amy-nav .amy-brand::before { display: none }
+}

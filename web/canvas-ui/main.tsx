@@ -6,6 +6,8 @@
 // text into the canvas inbox; this page places them, selects them so the person
 // sees what arrived, and saves. "Send to agent" wakes `amy canvas wait`.
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { CommandBar } from "../src/CommandBar"
+import { HomeSearch } from "../kanban-ui/HomeSearch"
 import { createRoot } from "react-dom/client"
 import type { ExcalidrawImperativeAPI, BinaryFileData, AppState } from "@excalidraw/excalidraw/types"
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types"
@@ -16,6 +18,8 @@ import { flattenSubgraphs } from "./subgraphs.ts"
 const rootEl = document.getElementById("canvas-root")!
 const base = rootEl.dataset.base || "/"
 const canvasID = rootEl.dataset.id || ""
+const hasStrand = rootEl.dataset.strand === "true"
+rootEl.dataset.appearance = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
 // Fonts are served from our own bundle (see web/build.mjs), never a CDN.
 ;(window as any).EXCALIDRAW_ASSET_PATH = `${location.origin}${base}static/canvas-ui/`
 
@@ -238,10 +242,13 @@ function CanvasList() {
     }
   }
   return (
+    <>
+    {hasStrand && <CommandBar active="Canvas" base={base} access={rootEl.dataset.access === "true"}
+      search={<HomeSearch base={base} />} />}
     <div className="canvas-list">
-      <nav className="canvas-list-nav" aria-label="Breadcrumb">
-        <a className="canvas-notes" href={base} aria-label="Up to Notes">↑ Notes</a>
-      </nav>
+      {!hasStrand && <nav className="canvas-list-nav" aria-label="Breadcrumb">
+        <a className="canvas-notes" href={hasStrand ? base + "notes" : base} aria-label="Up to Notes">↑ Notes</a>
+      </nav>}
       <header>
         <h1>Canvases</h1>
         <button className="primary" onClick={create}>
@@ -265,6 +272,7 @@ function CanvasList() {
         ))}
       </ul>
     </div>
+    </>
   )
 }
 
@@ -649,7 +657,7 @@ function Editor({ id }: { id: string }) {
   if (status === "error" && !initial) {
     return (
       <div className="canvas-list">
-        <a className="canvas-notes" href={base} aria-label="Up to Notes">↑ Notes</a>
+        <a className="canvas-notes" href={hasStrand ? base + "notes" : base} aria-label="Up to Notes">↑ Notes</a>
         <SignInError message={message} />
         <a href={`${base}canvas/`}>All canvases</a>
       </div>
@@ -672,7 +680,7 @@ function Editor({ id }: { id: string }) {
         <a className="canvas-home" href={`${base}canvas/`} title="All canvases" aria-label="All canvases">
           ←
         </a>
-        <a className="canvas-notes" href={base} aria-label="Up to Notes">↑ Notes</a>
+        <a className="canvas-notes" href={hasStrand ? base + "notes" : base} aria-label="Up to Notes">↑ Notes</a>
         <input
           className="canvas-title"
           value={title}

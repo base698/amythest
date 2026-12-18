@@ -21,25 +21,37 @@
   <script type="module" src="{{.Base}}static/src/main.js" defer></script>
 </head>
 <body data-base="{{.Base}}">
+  <header class="amy-nav"><div class="amy-bar">
+    <a data-no-spa class="amy-brand" href="{{.Base}}" aria-label="Amythest home">Amythest</a>
+    <nav aria-label="Amythest">
+      {{if .HasStrand}}
+      <a data-no-spa href="{{.Base}}">Now</a>
+      <a data-no-spa href="{{.Base}}?tab=browse">Browse</a>
+      <a data-no-spa href="{{.Base}}strand/focus">Focus</a>
+      {{end}}
+      <a href="{{.Base}}{{if .HasStrand}}notes{{end}}" aria-current="page">Notes</a>
+      <a data-no-spa href="{{.Base}}canvas/">Canvas</a>
+    </nav>
+    <button id="search-open" type="button" class="amy-search" aria-label="Search Amythest">
+      <span>Search Amythest</span><kbd>⌘K</kbd>
+    </button>
+    {{if .HasAccess}}
+    <button type="button" class="amy-settings" aria-label="Settings" popovertarget="amy-menu"><span>Settings</span></button>
+    <div id="amy-menu" popover="auto"><a data-no-spa href="{{.Base}}settings/access">Access</a></div>
+    {{end}}
+  </div></header>
   <div class="page">
     <aside class="sidebar sidebar-left">
       <div class="site-header">
-        <a class="site-title" href="{{.Base}}">{{.SiteName}}</a>
+        <a class="site-title" href="{{.Base}}{{if .HasStrand}}notes{{end}}">{{if eq .SiteName "Amythest"}}Notes{{else}}{{.SiteName}}{{end}}</a>
         <button id="sidebar-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">☰</button>
         <button id="darkmode-toggle" type="button" aria-label="Toggle dark mode">◐</button>
       </div>
       <div class="sidebar-drawer">
-      <button id="search-open" type="button" class="search-button">
-        <span>Search</span><kbd>⌘K</kbd>
-      </button>
       <nav class="site-nav" aria-label="Sections">
         <a href="{{.Base}}tasks">Tasks</a>
         <a href="{{.Base}}bases/">Bases</a>
-        <a href="{{.Base}}db">Data</a>
         <a href="{{.Base}}share">Share</a>
-        {{if .HasAccess}}<a data-no-spa href="{{.Base}}settings/access">Access</a>{{end}}
-        {{if .HasStrand}}<a data-no-spa href="{{.Base}}strand/">Strand</a>{{end}}
-        <a data-no-spa href="{{.Base}}canvas/">Canvas</a>
       </nav>
       <nav class="explorer" aria-label="Explorer">
         <h2 class="panel-title">Explorer</h2>

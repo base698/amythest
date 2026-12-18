@@ -123,3 +123,12 @@ func TestNonKanbanNotesKeepTheirNormalURL(t *testing.T) {
 		t.Fatalf("ordinary note rewritten:\n%s", res.HTML)
 	}
 }
+
+func TestCachedMountChanges(t *testing.T) {
+	if markdown.New("/amythest").RenderSalt() == markdown.New("/notes").RenderSalt() {
+		t.Fatal("changed mount reused stale note links")
+	}
+	if markdown.New("/amythest/").RenderSalt() != markdown.New("/amythest").RenderSalt() {
+		t.Fatal("trailing slash changed the cache key")
+	}
+}

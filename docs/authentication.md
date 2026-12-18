@@ -24,7 +24,7 @@ and are revoked by logout, Access settings, or a bootstrap credential change.
 `auth_session_ttl` accepts 24h–8760h. `auth_allow_http: true` is for loopback-only local
 development; never enable it for a deployed site.
 
-Open `/notes/settings/access` to create named tokens, approve
+Choose **Settings → Access** at `/settings/access` under the configured mount to create named tokens, approve
 registration, inspect expiration/last use, or revoke tokens and browser sessions.
 Token lifetime is 90 days, independent of browser renewal. Token secrets are shown once
 and stored hashed. Use **Replace token** to issue another secret for the same client
@@ -34,8 +34,7 @@ an existing collector queue.
 
 For an MCP reader, configure the server URL `/notes/mcp` and the HTTP header
 `Authorization: Bearer <token>` using the client's secret store. Readers can discover
-and invoke note/task/base/board read tools, but not writes, catalog SQL or preview-copy
-creation. The reader MCP transport is stateless and reauthorizes every HTTP request;
+and invoke note/task/base/board read tools. Writes and preview-copy creation require other access. The reader MCP transport is stateless and reauthorizes every HTTP request;
 revocation prevents subsequent requests. HTTP bearer reads are deliberately restricted
 to the documented notes/search/tasks and Work read APIs; use MCP for board reads.
 A collector token can ingest its own Work stream when Work is enabled, but cannot

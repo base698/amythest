@@ -36,13 +36,13 @@ func (c CanvasCard) Contains(m canvas.Meta) bool {
 // Suppress this convenience in that case, leaving explicit pins alone.
 func (s *Handler) ResolveCanvasCard(ctx context.Context, projects map[string]EditProject, who access.Identity, proof access.Proof, g strand.Graph, n *strand.Node) CanvasCard {
 	var none CanvasCard
-	id := linkedCardID(n.ExternalRef, s.cfg().AuthPublicURL)
+	id := linkedCardID(n.ExternalRef, s.cfg().AuthPublicURL, s.cfg().PreviousPublicURL())
 	if g.ProjectID == "" || !canvasCardID.MatchString(id) {
 		return none
 	}
 	conflict := func(graph strand.Graph) bool {
 		for _, other := range graph.Nodes {
-			if other != n && linkedCardID(other.ExternalRef, s.cfg().AuthPublicURL) == id {
+			if other != n && linkedCardID(other.ExternalRef, s.cfg().AuthPublicURL, s.cfg().PreviousPublicURL()) == id {
 				return true
 			}
 		}
@@ -72,7 +72,7 @@ func (s *Handler) ResolveCanvasCard(ctx context.Context, projects map[string]Edi
 		return none
 	}
 	if !strings.HasPrefix(n.ExternalRef, "amythest:card:") {
-		slug, _, _ := strings.Cut(strings.TrimPrefix(n.ExternalRef, strings.TrimRight(s.cfg().AuthPublicURL, "/")+"/kanban/"), "#card-")
+		slug, _ := cardLink(n.ExternalRef, s.cfg().AuthPublicURL, s.cfg().PreviousPublicURL())
 		if !card.Boards[slug] {
 			return none
 		}

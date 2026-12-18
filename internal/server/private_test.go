@@ -114,7 +114,7 @@ func TestPrivateReaderMCPAndCollectorIsolation(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "search_notes") {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	for _, name := range []string{"create_note", "toggle_task", "kanban_archive", "query_sql", "present_content"} {
+	for _, name := range []string{"create_note", "toggle_task", "kanban_archive", "present_content"} {
 		if strings.Contains(w.Body.String(), `"name":"`+name+`"`) {
 			t.Fatal("reader discovered forbidden tool", name)
 		}

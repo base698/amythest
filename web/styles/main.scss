@@ -1,3 +1,4 @@
+@use "commandBar.css";
 @use "../src/pickBead.css";
 @use "../src/noteBeadDialog.css";
 
@@ -450,30 +451,6 @@ blockquote.transclude {
 }
 
 // ---- search modal ----
-
-.search-button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 0.4rem 0.7rem;
-  margin-bottom: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-alt);
-  color: var(--fg-muted);
-  font-size: 0.85rem;
-  cursor: pointer;
-  &:hover { border-color: var(--accent); }
-  kbd {
-    font-family: inherit;
-    font-size: 0.7rem;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 0 0.3em;
-    background: var(--bg);
-  }
-}
 
 #search-modal {
   position: fixed;
@@ -1049,32 +1026,6 @@ body:not(.tasks-selecting) .tasks-bulkbar .selecting-only { display: none; }
   }
 }
 
-// ---- db / catalog ----
-
-.db-query {
-  display: flex;
-  gap: 0.5rem;
-  align-items: flex-start;
-  margin-bottom: 1rem;
-  textarea {
-    flex: 1;
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    background: var(--bg-alt);
-    color: var(--fg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0.5rem 0.7rem;
-  }
-  .db-run {
-    border: 1px solid var(--accent);
-    background: var(--accent);
-    color: #fff;
-    border-radius: 8px;
-    padding: 0.45rem 1rem;
-    cursor: pointer;
-  }
-}
 
 .muted { color: var(--fg-muted); font-size: 0.85rem; }
 

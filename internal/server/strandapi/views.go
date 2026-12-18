@@ -164,7 +164,7 @@ func (s *Handler) MountViews(raw string) {
 						return
 					}
 					for _, n := range g.Nodes {
-						if linkedCardID(n.ExternalRef, s.cfg().AuthPublicURL) == card {
+						if linkedCardID(n.ExternalRef, s.cfg().AuthPublicURL, s.cfg().PreviousPublicURL()) == card {
 							if match != nil {
 								s.writeJSON(w, nil)
 								return

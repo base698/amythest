@@ -8,7 +8,7 @@ See the [command guide](strand-commands.md) to choose between `amy`,
 
 ## Boards and their Strands
 
-Use **Now ↗** in the Herdr server project list to open the [Strand home
+Use **Now ↗** in the Herdr server project list to open the [Amythest home
 page](strand-views.md). Herdr suggests reviewing a workspace with more
 than eight unsettled tabs, or an inactive workspace where every unsettled
 tab reports at least a week of idle time. Missing timestamps never imply

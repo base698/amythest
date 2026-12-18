@@ -187,10 +187,14 @@ func (s *Server) noteOutOfSync(v *vault.Vault, n *vault.Note) bool {
 
 // tryFolderPage renders a listing when the slug names a folder.
 func (s *Server) tryFolderPage(w http.ResponseWriter, v *vault.Vault, slug string) bool {
+	prefix, title := slug+"/", path.Base(slug)
+	var trail []crumb
 	if slug == "" {
-		return false
+		// A vault without a Home or index note still has a Notes page.
+		prefix, title = "", "Notes"
+	} else {
+		trail = breadcrumbs(s.base(), slug+"/x")
 	}
-	prefix := slug + "/"
 	type entry struct {
 		Name   string
 		URL    string
@@ -209,7 +213,7 @@ func (s *Server) tryFolderPage(w http.ResponseWriter, v *vault.Vault, slug strin
 			notes = append(notes, entry{Name: n.Title, URL: s.noteURL(n.Slug)})
 		}
 	}
-	if len(notes) == 0 && len(folders) == 0 {
+	if slug != "" && len(notes) == 0 && len(folders) == 0 {
 		return false
 	}
 
@@ -222,7 +226,7 @@ func (s *Server) tryFolderPage(w http.ResponseWriter, v *vault.Vault, slug strin
 	sort.Strings(folderNames)
 	for _, f := range folderNames {
 		b.WriteString(`<li class="listing-folder"><a href="` +
-			template.HTMLEscapeString(s.base()+slug+"/"+f) + `">` + template.HTMLEscapeString(f) + `/</a></li>`)
+			template.HTMLEscapeString(s.base()+prefix+f) + `">` + template.HTMLEscapeString(f) + `/</a></li>`)
 	}
 	sort.Slice(notes, func(i, j int) bool { return strings.ToLower(notes[i].Name) < strings.ToLower(notes[j].Name) })
 	for _, n := range notes {
@@ -234,9 +238,9 @@ func (s *Server) tryFolderPage(w http.ResponseWriter, v *vault.Vault, slug strin
 	s.renderPage(w, pageData{
 		SiteName:    s.cfg.SiteName,
 		Base:        s.base(),
-		Title:       path.Base(slug),
+		Title:       title,
 		HTML:        template.HTML(b.String()),
-		Breadcrumbs: breadcrumbs(s.base(), slug+"/x"),
+		Breadcrumbs: trail,
 		Tree:        s.tree.Load(),
 		Slug:        slug,
 	})
@@ -317,12 +321,15 @@ func (s *Server) notFound(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) renderPage(w http.ResponseWriter, data pageData) {
-	data.HasAccess = s.cfg.AuthMode == "private"
 	s.renderPageStatus(w, http.StatusOK, data)
 }
 
 func (s *Server) renderPageStatus(w http.ResponseWriter, status int, data pageData) {
+	data.HasAccess = s.cfg.AuthMode == "private"
 	data.HasStrand = s.kanban != nil
+	if data.HasStrand && len(data.Breadcrumbs) > 0 && data.Breadcrumbs[0].URL == s.base() {
+		data.Breadcrumbs[0] = crumb{Name: "Notes", URL: s.base() + "notes"}
+	}
 	data.Themes = s.themeNames()
 	var buf bytes.Buffer
 	if err := s.tmpl.ExecuteTemplate(&buf, "base.html", data); err != nil {
