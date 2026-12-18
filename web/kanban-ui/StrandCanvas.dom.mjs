@@ -11,6 +11,12 @@ const { document, Event } = window
 document.oninput = null
 window.HTMLElement.prototype.scrollIntoView = () => {}
 window.HTMLElement.prototype.scrollTo = () => {}
+window.HTMLElement.prototype.scrollBy = () => {}
+Object.defineProperties(window.HTMLElement.prototype, {
+  clientWidth: { get: () => 900 }, clientHeight: { get: () => 650 },
+})
+window.HTMLInputElement.prototype.setCustomValidity = () => {}
+globalThis.ResizeObserver = class { observe() {} disconnect() {} }
 window.location = new URL('https://fixture.invalid/notes/kanban/_strand')
 Object.assign(globalThis, { window, document, location: window.location, IS_REACT_ACT_ENVIRONMENT: true })
 const { createRoot } = require('react-dom/client')
@@ -26,7 +32,7 @@ const project = 'demo', project_id = 'verified', bead = 'wg-a', id = 'abcdefghij
 const nodes = [bead, 'wg-b'].map(id => ({ id, title: 'Task ' + id, type: 'task', column: 'ready', status: 'open', priority: 2 }))
 const item = { id, title: 'Workspace routing', rev: 7, drawing: true, updated: '2026-01-01', applied: 0, inbox: 0, attached: true }
 const view = { project, project_id, bead, revision: 'p1', canEdit: true, items: [item], pins: [] }
-let deny = false, conflict = true, exported = false, delayed
+let library = false, deny = false, conflict = true, exported = false, delayed
 const calls = [], writes = []
 globalThis.fetch = async (input, options) => {
   const url = new URL(input, location)
@@ -35,7 +41,7 @@ globalThis.fetch = async (input, options) => {
   if (url.pathname === '/notes/kanban/api/strand/edits') {
     return exported ? new Response('', { status: 404 }) : Response.json({ project, project_id, revision: view.revision, canEdit: true, nodes })
   }
-  if (url.pathname === '/notes/kanban/api/strand') return Response.json({ project, nodes })
+  if (url.pathname === '/notes/kanban/api/strand') return Response.json({ project, nodes, ...(library && { canvas_project_id: project_id, revision: "p2" }) })
   if (url.pathname === '/notes/kanban/api/strand/canvas') {
     if (deny) return new Response('', { status: 403 })
     if (options.method === 'POST') {
@@ -131,6 +137,13 @@ try {
   assert.ok(query('.strand-canvas-mentions a'))
   assert.equal(query('.canvas-sheet'), null)
   assert.ok(!calls.some(path => path.includes('canvas')))
+  library = true
+  deny = false
+  await render('graph', bead, 'library')
+  await click('Canvas')
+  assert.ok(button('New canvas'))
+  assert.ok(button('Link existing'))
+  assert.ok(!button('Save bead'))
   console.log('Strand Canvas DOM interactions passed')
 } finally {
   await act(async () => root.unmount())

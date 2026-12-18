@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addLink, buildHome, isHome, noteMatches, togglePin, webLink, type Home, type HomeData } from './homeModel.ts'
+import { attachTask, addLink, buildHome, isHome, noteMatches, togglePin, webLink, type Home, type HomeData } from './homeModel.ts'
 
 const home: Home = {
   revision: 'r', pins: ['guide'], areas: [{ name: 'Studio', board: 'lab', items: [
@@ -68,4 +68,14 @@ test('links are references, deduplicated within an area, with opaque navigation 
 test('the note picker prioritizes active exact titles over older copies and folder matches', () => {
   const notes=new Map([['Archive/Plan','My Plan'],['My-Planning/B','B'],['Project/Plan','My Plan']])
   assert.equal(noteMatches(notes,'my plan')[0].path,'Project/Plan')
+})
+
+test('attaching a task keeps one live reference in its campaign, even on retry', () => {
+  const next = attachTask(home, 'lab', 'guide', 'k_other')
+  assert.equal(attachTask(next, 'lab', 'guide', 'k_other'), next)
+  assert.throws(() => attachTask(next, 'another', 'guide', 'k_other'))
+  assert.equal(home.areas[0].items[0].links.length, 1)
+  const view = buildHome(next, data, day, day)
+  assert.equal(view.browse[0].rows.some(r => r.key === 'card:k_other'), false)
+  assert.equal(view.browse[0].rows[0].links.at(-1)?.card, 'k_other')
 })

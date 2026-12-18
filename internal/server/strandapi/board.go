@@ -52,7 +52,7 @@ func (s *Handler) BoardView(project, id string) (View, error) {
 		}
 		view.Nodes = append(view.Nodes, ViewNode{
 			ID: key, Parent: root, Title: c.Title, Description: c.Description, Type: "task",
-			Status: status, Column: strand.Column(c.Status), Blocked: c.Blocked, Priority: priority,
+			Status: status, UpdatedAt: c.UpdatedAt.UTC().Format(time.RFC3339Nano), Column: strand.Column(c.Status), Blocked: c.Blocked, Priority: priority,
 			Assignee: c.Assignee, Labels: c.Labels, Archived: b.Archived,
 			Card: &strandBoardCard{Board: id, ID: c.ID, DoneAt: c.DoneAt, Comments: c.Comments},
 		})

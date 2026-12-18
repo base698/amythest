@@ -1824,3 +1824,33 @@ func assertDoneMetadataMatchesActive(t *testing.T, store *Store, name string) {
 		t.Fatalf("%s done metadata does not match active:\nactive=%#v\ndone=%#v", name, active, done)
 	}
 }
+
+func TestCommentOnCompletedCard(t *testing.T) {
+	s := NewStore(t.TempDir(), fixedClock)
+	if err := s.EnsureBoard("proof"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.CreateCard("proof", CardInput{Title: "Finished", Status: Ready})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := s.MoveCard("proof", c.ID, Done, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddComment("proof", c.ID, "Operator", "Follow-up"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListArchived("proof", "", 10)
+	if err != nil || len(list) != 1 || list[0].Status != Done || !list[0].DoneAt.Equal(*done.DoneAt) || len(list[0].Comments) != 1 || list[0].Comments[0].Body != "Follow-up" {
+		t.Fatalf("archive: %+v, %v", list, err)
+	}
+	active, err := s.Load("proof")
+	if err != nil || len(active.Cards) != 0 {
+		t.Fatalf("unexpected active card: %+v, %v", active, err)
+	}
+	restored, err := s.RestoreCard("proof", c.ID, Ready)
+	if err != nil || len(restored.Comments) != 1 {
+		t.Fatalf("missing comment on restore: %+v, %v", restored, err)
+	}
+}

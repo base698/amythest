@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Drawing } from './CardCanvas'
-import type { CanvasMeta } from './CardCanvasData.ts'
+import { listCanvases, type CanvasMeta } from './CardCanvasData.ts'
 import { NOTES_BASE } from './mount.ts'
 import {
   CanvasDenied, canvasEvidence, canvasInput, canvasMentions, linkCandidate, readBoardDrawings, readStrandCanvas, saveStrandCanvas,
@@ -9,6 +9,7 @@ import {
 import './StrandCanvas.css'
 
 type Props = {
+  library?: boolean
   card?: { board: string; id: string }
   source?: { project: string; projectId?: string; revision: number }
   bead: string; title: string; text: string; csrf?: string; dirty: boolean
@@ -42,7 +43,7 @@ function Mentions({ ids }: { ids: string[] }) {
   </div>
 }
 
-export function StrandCanvas({ source, card, bead, title, text, csrf, dirty }: Props) {
+export function StrandCanvas({ library, source, card, bead, title, text, csrf, dirty }: Props) {
   if (!source) return <p role="status">Refresh the project or resolve the draft conflict to check canvases.</p>
   const ids = canvasMentions(text, location.href)
   if (!source.projectId && card) return <BoardDrawings key={JSON.stringify([source.project, bead, card.board, card.id])}
@@ -53,7 +54,7 @@ export function StrandCanvas({ source, card, bead, title, text, csrf, dirty }: P
     <Mentions ids={ids} />
   </>
   const ref = { project: source.project, project_id: source.projectId, bead }
-  return <VerifiedCanvas key={JSON.stringify(ref)} subject={ref} epoch={source.revision}
+  return <VerifiedCanvas library={library} key={JSON.stringify(ref)} subject={ref} epoch={source.revision}
     title={title} ids={ids} csrf={csrf} dirty={dirty} />
 }
 
@@ -95,9 +96,39 @@ function BoardDrawings({ project, bead, board, card, epoch, ids }: {
   </section>
 }
 
-type VerifiedProps = Pick<Props, 'title' | 'csrf' | 'dirty'> & { subject: CanvasRef; epoch: number; ids: string[] }
+type VerifiedProps = Pick<Props, 'library' | 'title' | 'csrf' | 'dirty'> & { subject: CanvasRef; epoch: number; ids: string[] }
 
-function VerifiedCanvas({ subject, epoch, title, ids, csrf, dirty }: VerifiedProps) {
+// Fetch the private library only on an explicit user request. A selection
+// still goes through the scoped candidate check and revision-checked link.
+function FindDrawing({ items, choose, library }: { library?: boolean; items: CanvasMeta[]; choose: (id: string) => void }) {
+  const [list, setList] = useState<CanvasMeta[]>()
+  const [query, setQuery] = useState('')
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    listCanvases(NOTES_BASE, controller.signal).then(rows => {
+      if (!controller.signal.aborted) setList(rows.filter(m => (!m.board || library) && !m.card))
+    }, () => { if (!controller.signal.aborted) setError(true) })
+    return () => controller.abort()
+  }, [library])
+  const matches = list?.filter(m => !items.some(i => i.id === m.id) &&
+    (m.title + ' ' + m.id + ' ' + (m.board || '')).toLowerCase().includes(query.trim().toLowerCase()))
+  return <div className="canvas-find">
+    <input type="search" aria-label="Find a drawing" onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} placeholder="Find a drawing…" value={query}
+      onChange={e => setQuery(e.target.value)} />
+    {!matches ? <small>{error ? 'Could not load drawings. Paste an editor link below.' : 'Loading drawings…'}</small>
+      : !matches.length ? <small>No available drawings found.</small>
+      : <div>{matches.map(m => <button type="button" key={m.id} className="quiet" onClick={() => choose(m.id)}>
+          {m.drawing || m.stale
+            ? <img alt="" loading="lazy" src={NOTES_BASE + 'api/canvas/' + m.id + '/drawing.png?rev=' + m.rev} />
+            : <small className="canvas-find-blank">Blank</small>}
+          <span>{m.title}</span>
+          <small>{m.board && m.board + ' · '}{new Date(m.updated).toLocaleDateString()} · r{m.rev}</small>
+        </button>)}</div>}
+  </div>
+}
+
+function VerifiedCanvas({ library, subject, epoch, title, ids, csrf, dirty }: VerifiedProps) {
   const { project, project_id, bead } = subject
   const key = JSON.stringify([project_id, bead])
   const [form, setForm] = useState<Form>(() => csrf && csrf === draftSession ? drafts.get(key) || {} : {})
@@ -179,6 +210,10 @@ function VerifiedCanvas({ subject, epoch, title, ids, csrf, dirty }: VerifiedPro
     if (form.mode === 'create') return save({ action: 'create', title: name.trim() })
     if (!input) return
     if (candidate?.id === input) return save({ action: 'link', id: input, rev: candidate.rev })
+    await check(input)
+  }
+
+  async function check(input: string) {
     checking.current?.abort()
     const controller = checking.current = new AbortController()
     setError('')
@@ -207,9 +242,13 @@ function VerifiedCanvas({ subject, epoch, title, ids, csrf, dirty }: VerifiedPro
       {form.mode === 'create'
         ? <label>Canvas title<input type="text" required maxLength={200} disabled={disabled} value={name}
             onChange={e => update({ ...form, title: e.target.value })} /></label>
-        : <label>Canvas ID or editor link<input type="text" required autoComplete="off" maxLength={512} disabled={disabled}
-            value={form.link || ''} onChange={e => update({ ...form, link: e.target.value })} /></label>}
-      {candidate && <span>{candidate.title} · r{candidate.rev}</span>}
+        : <>{view && !candidate && !disabled && <FindDrawing library={library} items={view.items} choose={id => {
+            update({ ...form, link: id })
+            void check(id)
+          }} />}
+          <label>Canvas ID or editor link<input type="text" required autoComplete="off" maxLength={512} disabled={disabled}
+            value={form.link || ''} onChange={e => update({ ...form, link: e.target.value })} /></label></>}
+      {candidate && <Drawing item={candidate} showRevision />}
       <button type="submit" className="primary" disabled={disabled || dirty || (form.mode === 'create' ? !name.trim() : !input)}>
         {form.mode === 'create' ? 'Create' : candidate ? 'Link canvas' : 'Check drawing'}
       </button>

@@ -1,4 +1,6 @@
 import { Activity, Fragment, isValidElement, useState, type ReactNode } from 'react'
+import { API_BASE, api } from './kanbanApi.ts'
+import type { Card, Comment } from './BoardView'
 import { CardIcon, CardProgress } from './CardSignals'
 import { CardSections, type CardSection } from './CardSections'
 import { ExternalIssues } from './ExternalIssues'
@@ -23,18 +25,22 @@ type Props = {
 }
 
 export function StrandInspector({ pairing, node, hierarchy, draft, hidden, source, editable, saveControl, onSelect, onScope, onEdit, onReveal }: Props) {
+  const [posted, setPosted] = useState<Comment[]>([])
   const [section, setSection] = useState<CardSection>('details')
   const [editing, setEditing] = useState(!!draft)
   const [target, setTarget] = useState('')
   const [kind, setKind] = useState('blocks')
   const { nodes, children, ordered } = hierarchy
   const card = asCard(node)
+  const comments = [...(card.comments || []), ...posted.filter(p => !card.comments?.some(c => c.id === p.id))]
   const waits = waitReasons(node, nodes)
   // The workspace passes its session and draft base in the existing edit
   // control. Its history refresh counter is not a store revision.
   const edits = isValidElement<StrandEditsProps>(saveControl) && saveControl.type === StrandEdits &&
     saveControl.props.bead === node.id ? saveControl.props : undefined
-  const canvasCSRF = editable && edits?.current?.canEdit && edits.current.project === source?.project &&
+  const libraryId = source && !source.projectId && edits?.current?.project === source.project && edits.current.revision
+    ? edits.current.canvas_project_id : undefined
+  const canvasCSRF = libraryId ? edits?.csrf : editable && edits?.current?.canEdit && edits.current.project === source?.project &&
     edits.current.project_id === source.projectId && edits.current.revision ? edits.csrf : undefined
   // The shared library keeps artifact and Canvas lookups on the view alias.
   const reviewProject = source?.projectId || edits?.current?.review_project_id
@@ -73,6 +79,10 @@ export function StrandInspector({ pairing, node, hierarchy, draft, hidden, sourc
       {node.archived && <span>Archived</span>}
       {!!waits.length && <span className="strand-held">{node.card ? 'Blocked' : 'Waiting'}</span>}
       {node.assignee && <span>{node.assignee}</span>}
+      {node.card && source && edits?.csrf && !node.archived && <button type="button" className="quiet" onClick={() => {
+        setSection('details')
+        requestAnimationFrame(() => document.getElementById('strand-comment')?.focus())
+      }}>Comment{comments.length ? ' · ' + comments.length : ''}</button>}
     </div>
     {!!waits.length && <section className="strand-reasons">
       <h3>{node.card ? 'Why this card is blocked' : 'What’s holding this up'}</h3>
@@ -87,8 +97,8 @@ export function StrandInspector({ pairing, node, hierarchy, draft, hidden, sourc
     <CardSections prefix="strand" cardId={node.id} selected={section} workEnabled={false} disabled={false} onSelect={setSection} />
     <div role="tabpanel" id="strand-panel-canvas" aria-labelledby="strand-tab-canvas" hidden={section !== 'canvas'}>
       <Activity mode={section === 'canvas' ? 'visible' : 'hidden'}>
-        <StrandCanvas source={source} bead={node.id} title={card.title} card={node.card}
-          text={[card.description, ...(node.card?.comments || []).map(c => c.body)].join('\n')}
+        <StrandCanvas library={!!libraryId} source={source && libraryId ? { ...source, projectId: libraryId } : source} bead={node.id} title={card.title} card={node.card}
+          text={[card.description, ...comments.map(c => c.body)].join('\n')}
           csrf={canvasCSRF} dirty={!!edits?.base || !!draft} />
       </Activity>
     </div>
@@ -143,8 +153,10 @@ export function StrandInspector({ pairing, node, hierarchy, draft, hidden, sourc
           href={`${BOARD_MOUNT}/${encodeURIComponent(node.card.board)}#card-${encodeURIComponent(node.card.id)}`}>
           Edit card ↗
         </a>}
-        <h3>Comments · {card.comments?.length || 0}</h3>
-        {card.comments?.map(comment => <article key={comment.id}>
+        <h3>Comments · {comments.length}</h3>
+        {source && edits?.csrf && !node.archived && <CommentForm board={node.card.board} id={node.card.id}
+          csrf={edits.csrf} onSaved={setPosted} done={node.column === 'done'} />}
+        {comments.map(comment => <article key={comment.id}>
           <strong>{comment.author}</strong>{' '}
           <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString()}</time>
           <p>{comment.body}</p>
@@ -192,4 +204,39 @@ export function StrandInspector({ pairing, node, hierarchy, draft, hidden, sourc
         {nested.map(n => <div key={n.id}>{link(n.id, n.type)}</div>)}</>}
     </div>
   </aside>
+}
+
+function CommentForm({ board, id, csrf, done, onSaved }: {
+  board: string; id: string; csrf: string; done: boolean; onSaved: (items: Comment[]) => void
+}) {
+  const [body, setBody] = useState('')
+  const [busy, setBusy] = useState(false)
+  const tooLong = new TextEncoder().encode(body.trim()).length > 2000
+  const [error, setError] = useState('')
+  return <form onSubmit={async event => {
+    event.preventDefault()
+    if (!body.trim() || busy || tooLong) return
+    setBusy(true)
+    setError('')
+    try {
+      const saved = await api<Card>(API_BASE + '/boards/' + encodeURIComponent(board) + '/cards/' + encodeURIComponent(id) + '/comments', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ body: body.trim() }),
+      })
+      if (saved.id !== id || !saved.comments?.length) throw new Error()
+      onSaved(saved.comments)
+      setBody('')
+    } catch {
+      setError('Could not confirm the comment. Refresh to check the card before retrying.')
+    } finally { setBusy(false) }
+  }}>
+    <textarea id="strand-comment" rows={3} aria-label="Add a comment" placeholder="Add a comment…"
+      required disabled={busy} value={body} onChange={e => setBody(e.target.value)} maxLength={2000} />
+    <div><small>{tooLong ? 'Shorten this comment to 2,000 bytes.' : done ? 'This card stays done.' : ''}</small>
+      <button className="primary" disabled={busy || !body.trim() || tooLong}>
+        {busy ? 'Posting…' : 'Post comment'}
+      </button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </form>
 }

@@ -208,7 +208,13 @@ func TestReadStrandCanvases(t *testing.T) {
 				n["card"] = map[string]string{"board": "demo", "id": "c"}
 			}
 			reply["nodes"] = []map[string]any{n}
+			if project == "library" || project == "library-stale" {
+				reply["canvas_project_id"], reply["revision"] = "verified", "r1"
+			}
 		case prefix + "/edits":
+			if strings.HasPrefix(project, "library") {
+				t.Error("unexpected edit enrollment request")
+			}
 			if project == "unavailable" {
 				http.Error(w, "unavailable", http.StatusServiceUnavailable)
 				return
@@ -223,7 +229,7 @@ func TestReadStrandCanvases(t *testing.T) {
 				t.Error("wrong scope")
 			}
 			reply["project_id"], reply["revision"], reply["bead"], reply["items"] = "verified", "r1", "item", items
-			if project == "stale" {
+			if project == "stale" || project == "library-stale" {
 				reply["revision"] = "r2"
 			}
 			if project == "unrelated" {
@@ -241,7 +247,7 @@ func TestReadStrandCanvases(t *testing.T) {
 	if _, err := New(cfg).storeSession("amythest_kanban_session=test", "csrf"); err != nil {
 		t.Fatal(err)
 	}
-	for _, project := range []string{"board", "enrolled"} {
+	for _, project := range []string{"board", "enrolled", "library"} {
 		got, err := ReadStrandCanvases(t.Context(), cfg, project, "item")
 		if err != nil || got.Base != cfg.KanbanBase() || got.Project != project || got.Bead != "item" || len(got.Items) != 1 || got.Items[0].Rev != 4 {
 			t.Fatal(got, err)
@@ -251,7 +257,7 @@ func TestReadStrandCanvases(t *testing.T) {
 		got.Project != "snapshot" || got.Bead != "item" || got.Items == nil || len(got.Items) != 0 {
 		t.Fatal(got, err)
 	}
-	for _, project := range []string{"unavailable", "moved", "unrelated", "stale", "malformed"} {
+	for _, project := range []string{"unavailable", "moved", "unrelated", "stale", "library-stale", "malformed"} {
 		if _, err := ReadStrandCanvases(t.Context(), cfg, project, "item"); err == nil {
 			t.Fatal(project)
 		}

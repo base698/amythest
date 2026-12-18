@@ -57,6 +57,13 @@ func ReadStrandCanvases(ctx context.Context, cfg Config, project, bead string) (
 			reply.Board != card.Board || reply.Card != card.ID || reply.ProjectID != "" {
 			return result, invalid
 		}
+	} else if view.canvasProject != "" {
+		q.Set("project_id", view.canvasProject)
+		q.Set("bead", bead)
+		if view.canvasRevision == "" || c.do(ctx, http.MethodGet, path+"/canvas?"+q.Encode(), nil, &reply) != nil ||
+			reply.ProjectID != view.canvasProject || reply.Revision != view.canvasRevision {
+			return result, invalid
+		}
 	} else {
 		// The published snapshot cannot supply an enrollment identity.
 		var enrollment struct {

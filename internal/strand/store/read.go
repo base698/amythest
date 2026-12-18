@@ -120,6 +120,8 @@ func (t *transaction) list() (table, string, error) {
 		if r.ID == "" || raw[r.ID] != nil {
 			return nil, "", fmt.Errorf("missing or duplicate issue %q", r.ID)
 		}
+		// bd advances updated_at on writes, outside our recovery journal.
+		_ = json.Unmarshal(fields["updated_at"], &r.UpdatedAt)
 		slices.SortFunc(r.Dependencies, order)
 		slices.Sort(r.Labels)
 		raw[r.ID], rows[r.ID] = b, r
@@ -197,6 +199,7 @@ func (t *transaction) read(target string) (view, error) {
 		for _, n := range g.Nodes {
 			ok := ready[n.ID]
 			n.BDReady = &ok
+			n.UpdatedAt = rows[n.ID].UpdatedAt
 			if b := rows[n.ID].Metadata; len(b) > 0 {
 				meta[n.ID] = b
 			}

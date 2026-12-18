@@ -4,6 +4,7 @@ export interface StrandEditSnapshot extends StrandSnapshot {
   revision?: string
   canEdit?: boolean
   review_project_id?: string
+  canvas_project_id?: string
   project_id?: string
 }
 

@@ -6,6 +6,9 @@
 // text into the canvas inbox; this page places them, selects them so the person
 // sees what arrived, and saves. "Send to agent" wakes `amy canvas wait`.
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { attachDrawing, findTargets, loadTargets, type Target } from "./beadPicker.ts"
+import { strandPath } from "../kanban-ui/strandViews.ts"
+import type { CanvasMeta } from "../kanban-ui/CardCanvasData.ts"
 import { CommandBar } from "../src/CommandBar"
 import { HomeSearch } from "../kanban-ui/HomeSearch"
 import { createRoot } from "react-dom/client"
@@ -30,7 +33,7 @@ if (canvasID) {
   ex = await import("@excalidraw/excalidraw")
 }
 
-interface Meta {
+interface Meta extends CanvasMeta {
   id: string
   title: string
   rev: number
@@ -211,6 +214,7 @@ function fitLabels(els: ExcalidrawElement[]): ExcalidrawElement[] {
 // ---------------------------------------------------------------- list page
 
 function CanvasList() {
+  const [attaching, setAttaching] = useState<Meta>()
   const [items, setItems] = useState<Meta[] | null>(null)
   const [error, setError] = useState("")
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -262,12 +266,18 @@ function CanvasList() {
               <span className="title">{m.title}</span>
               <span className="muted">{new Date(m.updated).toLocaleString()}</span>
             </a>
+            <div className="canvas-list-actions">
+            {hasStrand && !m.card && <button disabled={deleting !== null} onClick={() => setAttaching(m)}>Attach to bead</button>}
+            {hasStrand && m.card && m.board && <a className="canvas-placement" href={base + "strand/boards/" + encodeURIComponent(m.board) + "#card-" + encodeURIComponent(m.card)}>Open card ↗</a>}
             <button className="canvas-delete" aria-label={`Delete ${m.title}`} disabled={deleting !== null} onClick={() => remove(m)}>
               {deleting === m.id ? "Deleting…" : "Delete"}
             </button>
+            </div>
           </li>
         ))}
       </ul>
+      {attaching && <AttachDialog canvas={attaching} close={() => setAttaching(undefined)}
+        saved={m => setItems(rows => rows?.map(row => row.id === m.id ? { ...row, ...m } : row) || [])} />}
     </div>
   )
 }
@@ -297,6 +307,7 @@ function Editor({ id }: { id: string }) {
   const [status, setStatus] = useState<Status>("loading")
   const [message, setMessage] = useState("")
   const [toast, setToast] = useState("")
+  const [attaching, setAttaching] = useState<Meta>()
   const [sendOpen, setSendOpen] = useState(false)
   const [sendText, setSendText] = useState("")
   const [mermaidOpen, setMermaidOpen] = useState(false)
@@ -707,12 +718,19 @@ function Editor({ id }: { id: string }) {
             <button onClick={() => download("svg")}>Download SVG</button>
             <button onClick={saveToNote}>Save to note</button>
             <button onClick={copyID}>Copy canvas id</button>
+            {hasStrand && <button onClick={e => {
+              e.currentTarget.closest("details")?.removeAttribute("open")
+              setSendOpen(true)
+            }}>Notify waiting agent</button>}
           </div>
         </details>
-        <button className="primary" onClick={() => setSendOpen(true)} title="Hand this to the agent waiting on it">
-          Send<span className="wide-only"> to agent</span>
-          {meta && meta.sent > 0 ? ` (${meta.sent})` : ""}
-        </button>
+        {hasStrand ? meta?.card && meta.board
+          ? <a href={base + "strand/boards/" + encodeURIComponent(meta.board) + "#card-" + encodeURIComponent(meta.card)}>Open card ↗</a>
+          : <button className="primary" aria-label="Attach to bead" disabled={!meta || status === "saving" || status === "conflict"}
+              onClick={async () => {
+                if (meta && await save()) setAttaching({ ...meta, title, rev: revRef.current })
+              }}>Attach<span className="wide-only"> to bead</span></button>
+          : <button className="primary" onClick={() => setSendOpen(true)}>Send to agent</button>}
       </header>
       <div className="canvas-stage">
       <ex.Excalidraw
@@ -748,6 +766,8 @@ function Editor({ id }: { id: string }) {
           {message} <button onClick={() => void save(true)}>Retry</button>
         </div>
       )}
+      {attaching && <AttachDialog canvas={attaching} close={() => setAttaching(undefined)}
+        saved={m => setMeta(prev => prev && { ...prev, board: m.board, card: m.card })} />}
       {sendOpen && (
         <Dialog title="Send to agent" onClose={() => setSendOpen(false)}>
           <textarea
@@ -807,3 +827,68 @@ createRoot(rootEl).render(
     {canvasID ? <Editor id={canvasID} /> : <CanvasList />}
   </StrictMode>,
 )
+
+function AttachDialog({ canvas, close, saved }: { canvas: Meta; close: () => void; saved: (m: CanvasMeta) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [data, setData] = useState<Awaited<ReturnType<typeof loadTargets>>>()
+  const [query, setQuery] = useState("")
+  const [selected, setSelected] = useState<Target>()
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState("")
+  useEffect(() => {
+    const controller = new AbortController()
+    const el = dialog.current!
+    el.showModal()
+    loadTargets(base, canvas, controller.signal).then(d => {
+      if (!controller.signal.aborted) setData(d)
+    }, () => {
+      if (!controller.signal.aborted) setError("Could not load beads. Check your sign-in and try again.")
+    })
+    return () => { el.close(); controller.abort() }
+  }, [canvas])
+  const matches = findTargets(data?.targets || [], query)
+  async function attach() {
+    if (busy || !selected) return
+    setBusy(true)
+    setError("")
+    try {
+      const m = await attachDrawing(base, selected, canvas, csrf)
+      saved(m)
+      setDone(true)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not confirm the attachment. Refresh to check this bead.")
+    } finally { setBusy(false) }
+  }
+  return <dialog ref={dialog} className="canvas-dialog canvas-attach" aria-labelledby="attach-heading"
+    onCancel={e => { e.preventDefault(); if (!busy) close() }} onKeyDown={e => e.stopPropagation()}>
+    <h2 id="attach-heading">{done ? "Canvas attached" : "Attach to bead"}</h2>
+    <p className="muted">{canvas.title}</p>
+    {done && selected ? <div className="row">
+      <a href={strandPath({ project: selected.project, bead: selected.bead, view: "board", scope: "" })}>
+        {selected.project} / {selected.title} ↗
+      </a>
+      <button className="primary" autoFocus onClick={close}>Done</button>
+    </div> : <>
+      <input type="search" autoFocus placeholder="Search by title, project or bead ID" aria-label="Find a bead"
+        value={query} disabled={busy} onChange={e => { setSelected(undefined); setQuery(e.target.value) }} />
+      {data && <p className="muted">Active first, then recently updated</p>}
+      <div className="canvas-targets">
+        {!data && !error && <p role="status">Loading beads…</p>}
+        {data && !matches.length && <p>No open beads found.</p>}
+        {matches.map(t => <button key={JSON.stringify([t.project, t.bead])} aria-pressed={selected === t}
+          onClick={() => setSelected(t)} disabled={busy}>
+          <span>{t.title}</span><small data-active={t.active}>{t.state}</small>
+          <small>{t.project} · {t.bead}</small>
+          <small>{t.updated ? new Date(t.updated).toLocaleDateString(undefined, { month:"short", day:"numeric" }) : ""}</small>
+        </button>)}
+      </div>
+      {!!data?.missing.length && <small>Could not load {data.missing.join(", ")}.</small>}
+      {error && <p role="alert" className="error">{error}</p>}
+      <div className="row">
+        <button disabled={busy} onClick={close}>Cancel</button>
+        <button className="primary" disabled={!selected || busy} onClick={attach}>{busy ? "Attaching…" : "Attach"}</button>
+      </div>
+    </>}
+  </dialog>
+}

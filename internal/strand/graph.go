@@ -62,6 +62,8 @@ type Progress struct {
 }
 
 type Node struct {
+	// UpdatedAt is display metadata only. Keep it out of writer fingerprints.
+	UpdatedAt    string       `json:"-"`
 	ID           string       `json:"id"`
 	Title        string       `json:"title"`
 	Type         string       `json:"issue_type"`

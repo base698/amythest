@@ -94,14 +94,17 @@ func (s *Handler) readStrandCanvasAction(w http.ResponseWriter, r *http.Request,
 	return true
 }
 
-// Only the private, enrolled edit binding can supply identity and grants.
+// Only a private, enrolled project or library can supply identity and grants.
 // The view alias, exports, and browser's project ID are never authorities.
-func (s *Handler) mountStrandCanvas(views map[string]string) {
+func (s *Handler) mountStrandCanvas(views map[string]string, library *Library, boards map[string]string) {
 	raw := os.Getenv("AMYTHEST_STRAND_EDITS")
-	if raw == "" || s.cfg().AuthMode != "private" || s.kanbanAuth() == nil || s.canvases() == nil {
+	if (raw == "" && library == nil) || s.cfg().AuthMode != "private" || s.kanbanAuth() == nil || s.canvases() == nil {
 		return
 	}
-	projects := s.EditProjects(raw, views)
+	projects := map[string]EditProject{}
+	if raw != "" {
+		projects = s.EditProjects(raw, views)
+	}
 	seen := map[string]bool{}
 	for _, p := range projects {
 		if seen[p.ID] {
@@ -109,6 +112,26 @@ func (s *Handler) mountStrandCanvas(views map[string]string) {
 			break
 		}
 		seen[p.ID] = true
+	}
+	// Herdr files new sketches on the workspace board before there is
+	// a card. The private library can reference those through an explicit
+	// link without moving them. Never take a drawing from another card.
+	visibleBoards := map[string]bool{}
+	for _, id := range boards {
+		visibleBoards[id] = true
+	}
+	// A library shares a single authority across aliases. Never let an
+	// ambiguous enrollment turn a root-scoped request into a full-store read.
+	roots := map[string]string{}
+	if library != nil && projects != nil {
+		roots = library.Roots
+		for alias := range roots {
+			if _, exists := projects[alias]; exists || seen[library.Project.ID] {
+				projects = nil
+				break
+			}
+			projects[alias] = library.Project
+		}
 	}
 	s.mux().HandleFunc(CanvasPath, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -165,7 +188,13 @@ func (s *Handler) mountStrandCanvas(views map[string]string) {
 			return
 		}
 		client := base.ForRequest(p.Authority, proof)
-		v, err := ReadEdit(ctx, client, p.ID)
+		root := roots[q.Get("project")]
+		var v strandEditRead
+		if root != "" {
+			v, err = liveStrand(ctx, client, p.ID, root)
+		} else {
+			v, err = ReadEdit(ctx, client, p.ID)
+		}
 		if err != nil {
 			strandEditError(w, err)
 			return
@@ -200,18 +229,21 @@ func (s *Handler) mountStrandCanvas(views map[string]string) {
 			s.strandCanvasDownload(w, r, ref, manifest, pins)
 			return
 		}
+		binding := strandCanvasBinding{ref: ref, manifest: manifest, linked: linked}
+		if root != "" {
+			binding.visibleBoards = visibleBoards
+		}
 		if candidate {
 			id := q.Get("candidate")
 			m, err := s.canvases().Meta(id)
-			if err != nil || m.ID != id || linked[id] || m.Board != "" || m.Card != "" {
+			if err != nil || m.ID != id || linked[id] || !binding.available(m) {
 				http.NotFound(w, r)
 				return
 			}
 			s.writeJSON(w, canvasItem(m, false))
 			return
 		}
-		binding := strandCanvasBinding{ref: ref, manifest: manifest, linked: linked}
-		if !write || (action.Action != "create" && !linked[action.ID]) {
+		if root == "" && (!write || (action.Action != "create" && !linked[action.ID])) {
 			binding.card = s.ResolveCanvasCard(ctx, projects, who, proof, v.graph, n)
 		}
 		if write {
@@ -228,10 +260,15 @@ func (s *Handler) mountStrandCanvas(views map[string]string) {
 }
 
 type strandCanvasBinding struct {
-	ref      strand.BeadRef
-	manifest artifact.Manifest
-	linked   map[string]bool
-	card     CanvasCard
+	ref           strand.BeadRef
+	manifest      artifact.Manifest
+	linked        map[string]bool
+	card          CanvasCard
+	visibleBoards map[string]bool
+}
+
+func (b strandCanvasBinding) available(m canvas.Meta) bool {
+	return m.Card == "" && (m.Board == "" || b.visibleBoards[m.Board])
 }
 
 func (b strandCanvasBinding) items(c *canvas.Store) ([]CanvasItem, error) {
@@ -284,8 +321,8 @@ func (s *Handler) saveStrandCanvas(w http.ResponseWriter, r *http.Request, clien
 		}
 		switch a.Action {
 		case "link":
-			// Explicit link by ID never acquires another board's drawing.
-			if b.linked[a.ID] || (current.Card != "" || current.Board != "") && !b.card.Contains(current) {
+			// Explicit references never transfer ownership of a drawing.
+			if b.linked[a.ID] || !b.available(current) && !b.card.Contains(current) {
 				strandEditError(w, access.ErrForbidden)
 				return
 			}

@@ -52,7 +52,7 @@ func (s *Handler) MountViews(raw string) {
 	s.MountEdits(sources)
 	s.MountInbox(sources, InboxOptions{Library: library})
 	s.MountSync(sources)
-	s.mountStrandCanvas(sources)
+	s.mountStrandCanvas(sources, library, boards)
 	s.mountStrandPairing(sources)
 	s.mountStrandNotes(sources)
 	s.viewSources = maps.Clone(sources)
@@ -134,8 +134,9 @@ func (s *Handler) MountViews(raw string) {
 				s.writeJSON(w, struct {
 					View
 					ReviewProject string `json:"review_project_id"`
+					CanvasProject string `json:"canvas_project_id"`
 					Revision      string `json:"revision"`
-				}{live.View, live.ProjectID, live.Revision})
+				}{live.View, live.ProjectID, live.ProjectID, live.Revision})
 				return
 			}
 			g, err := strand.ReadSnapshot(path)
@@ -204,6 +205,7 @@ func (s *Handler) MountViews(raw string) {
 // Keep references, raw metadata, session identities, handoff details and
 // credentials out of the wire format. Use resolved containment exactly once.
 type ViewNode struct {
+	UpdatedAt      string              `json:"updatedAt,omitempty"`
 	ID             string              `json:"id"`
 	Title          string              `json:"title"`
 	Type           string              `json:"type"`
@@ -309,7 +311,7 @@ func projectViewWithReadiness(project string, g strand.Graph, verified map[strin
 	for _, n := range g.Nodes {
 		place := status[n.ID]
 		node := ViewNode{
-			ID: n.ID, Title: n.Title, Type: n.Type, Status: n.Status, Column: place.Column,
+			ID: n.ID, Title: n.Title, Type: n.Type, Status: n.Status, Column: place.Column, UpdatedAt: n.UpdatedAt,
 			Inputs: inputs[n.ID], Workgraph: n.Type == "epic" && n.Workgraph != nil, Archived: n.Status == "archived" || n.Workgraph != nil && n.Workgraph.Archived,
 			Priority: n.Priority, Description: n.Description, Acceptance: n.Acceptance, Assignee: n.Assignee,
 			Labels: n.Labels, Parent: n.Parent, ChildProgress: n.ChildProgress,

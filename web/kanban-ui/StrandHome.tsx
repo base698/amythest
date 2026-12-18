@@ -6,6 +6,7 @@ import { localDateStamp } from '../src/slashCommands.ts'
 import { strandPath } from './strandViews.ts'
 import { addLink, webLink, buildHome, togglePin, type Home, type HomeLink, type Row } from './homeModel.ts'
 import { loadHome, saveHome } from './homeData.ts'
+import { HomeTask } from './HomeTask'
 import { HomeAdd, type Adding } from './HomeAdd'
 import { CommandBar } from '../src/CommandBar'
 import { HomeSearch } from './HomeSearch'
@@ -31,6 +32,7 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
   const [refresh, setRefresh] = useState(0)
   const [loaded, setLoaded] = useState<Loaded>()
   const [error, setError] = useState('')
+  const [taskItem, setTaskItem] = useState('')
   const [adding, setAdding] = useState<Adding>()
   const [saving, setSaving] = useState(false)
   const [place, setPlace] = useState(selection)
@@ -160,6 +162,9 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
   }
 
   const area = view?.browse.find(g => g.title === current?.area)
+  const taskBoard = loaded?.data.boards.find(b => b.name === area?.board && !b.archived)
+  const taskTarget = loaded?.home.areas.find(a => a.board === taskBoard?.name && a.name === current?.area)
+    ?.items.find(i => i.key === current?.key)
   return <div className="strand-home">
     <CommandBar base={NOTES_BASE} active={browse ? 'Browse' : 'Now'} access={session.hasAccess}
       logout={logout} changeTab={go} search={<HomeSearch onAdd={note => setAdding({ note })} />} />
@@ -212,6 +217,11 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
         </div>
         <h1>{current.title}</h1>
         {current.summary && <p className="home-lede">{current.summary}</p>}
+        {taskBoard && taskTarget && <>
+          <button className="home-task-add" onClick={() => setTaskItem(current.key)}>+ Add task</button>
+          {taskItem === current.key && <HomeTask board={taskBoard} item={taskTarget} csrf={session.csrf}
+            close={reload => { setTaskItem(''); if (reload) setRefresh(n => n + 1) }} />}
+        </>}
         <div className="home-sources">{current.links.map(source)}</div>
         {current.workspace && <section><h3>Workspace</h3><p>{current.workspace}</p></section>}
         <div className="home-actions">

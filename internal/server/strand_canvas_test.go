@@ -440,3 +440,59 @@ func TestStrandCanvasEnrolled(t *testing.T) {
 	strandCanvasCall(t, f, path, action("share", id, 2), 403)
 	strandCanvasCall(t, f, path+"&candidate="+free.ID, "", 403)
 }
+
+func TestStrandCanvasLibrary(t *testing.T) {
+	f, base, initial := handoffFixture(t)
+	enc, _ := json.Marshal(map[string]any{"roots": []map[string]string{{"alias": "fixture", "root": "wg-root"}}, "source": f.src})
+	t.Setenv("AMYTHEST_STRAND_LIBRARY", string(enc))
+	t.Setenv("AMYTHEST_STRAND_EDITS", "")
+	t.Setenv("AMYTHEST_STRAND_ENROLL", "")
+	views := map[string]string{"fixture": f.view}
+	lib, err := f.server.strand().ResolveLibrary(views)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := base.ForRequest(lib.Project.Authority, access.Proof{}).EnableGates(t.Context(), initial.Revision, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.server.cfg.DataDir = t.TempDir()
+	f.server.canvases, err = canvas.New(filepath.Join(f.server.cfg.DataDir, "canvases"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(views)
+	f.server.mux = http.NewServeMux()
+	f.server.strand().MountViews(string(raw))
+	f.server.handler = f.server.privateGuard(f.server.mux)
+	path := strandapi.CanvasPath + "?project=fixture&project_id=" + url.QueryEscape(initial.ProjectID) + "&bead="
+	call := func(id, body string, status int) []byte {
+		t.Helper()
+		return strandCanvasCall(t, f.editFixture, path+id, body, status)
+	}
+	var v strandapi.CanvasView
+	read := func() {
+		t.Helper()
+		if err := json.Unmarshal(call("wg-made", "", 200), &v); err != nil || !v.CanEdit || v.Revision == "" {
+			t.Fatalf("library read failed: %v %+v", err, v)
+		}
+	}
+	read()
+	create := fmt.Sprintf(`{"action":"create","title":"Sketch","revision":%q}`, v.Revision)
+	call("wg-solo", "", 403)
+	call("wg-solo", create, 403)
+	call("wg-made", create, 200)
+	call("wg-made", create, 409)
+	read()
+	if len(v.Items) != 1 || !v.Items[0].Attached {
+		t.Fatal("missing new drawing")
+	}
+	existing, err := f.server.canvases.Create("Existing", canvas.Placement{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("wg-made", fmt.Sprintf(`{"action":"link","id":%q,"rev":%d,"revision":%q}`, existing.ID, existing.Rev, v.Revision), 200)
+	read()
+	if len(v.Items) != 2 || !v.Items[0].Attached || !v.Items[1].Attached {
+		t.Fatal("missing linked drawing")
+	}
+}

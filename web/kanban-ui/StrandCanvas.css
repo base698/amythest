@@ -42,3 +42,11 @@
   .strand-inspector .strand-canvas :is(button, a, input) { min-height: 44px; }
   .strand-canvas-actions a, .strand-canvas-mentions a { display: flex; align-items: center; }
 }
+.canvas-find { display: grid; gap: 6px; min-width: 0; }
+.canvas-find > div { max-height: 200px; overflow: auto; }
+.canvas-find button.quiet { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 4px 10px; width: 100%; text-align: left; padding: 8px; }
+.canvas-find img, .canvas-find-blank { grid-row: 1 / span 2; width: 60px; height: 44px; border-radius: 5px; }
+.canvas-find img { background: white; object-fit: contain; }
+.canvas-find-blank { display: grid; place-items: center; border: 1px dashed var(--border); }
+.canvas-find button small { white-space: normal; }
+.canvas-find button span { white-space: normal; overflow-wrap: anywhere; }

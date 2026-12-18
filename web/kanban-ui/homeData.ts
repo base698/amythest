@@ -2,7 +2,7 @@ import { api } from './kanbanApi.ts'
 import { fetchFocusData } from './focusData.ts'
 import { NOTES_BASE } from './mount.ts'
 import { strandAPI, type Bead, type StrandSnapshot } from './strandViews.ts'
-import type { Home, HomeData } from './homeModel.ts'
+import { attachTask, type Home, type HomeData } from './homeModel.ts'
 
 const endpoint = strandAPI + '/home'
 export function saveHome(home: Home, csrf: string) {
@@ -50,4 +50,12 @@ export async function loadHome(projects: string[], bindings: Map<string, string>
     }
   }))
   return { home, data, done }
+}
+
+export async function linkHomeTask(board: string, key: string, id: string, csrf: string) {
+  // A card may have just been created in a separate request. Merge with
+  // the latest home and keep the server's revision check on the final PUT.
+  const latest = await api<Home>(endpoint, { cache: 'no-store' })
+  const next = attachTask(latest, board, key, id)
+  if (next !== latest) await saveHome(next, csrf)
 }

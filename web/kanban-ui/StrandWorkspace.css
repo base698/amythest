@@ -239,3 +239,7 @@
 .strand-output > span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .strand-output button { border:none; background:transparent; color:#b4d3ff; cursor:pointer; padding:0; }
 .strand-owner { font:inherit; border:0; background:transparent; padding:10px 0; color:var(--accent-text); cursor:pointer; text-align:left; }
+.strand-card-comments form { display:grid; gap:8px; margin:8px 0 16px; }
+.strand-card-comments textarea { resize:vertical; width:100%; box-sizing:border-box; font:inherit; }
+.strand-card-comments form > div { display:flex; gap:6px; align-items:center; justify-content:space-between; }
+.strand-card-comments small { color:var(--muted); }

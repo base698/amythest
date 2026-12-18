@@ -1,12 +1,12 @@
 // Browser routes and the API share the Notes prefix. Old bookmarks keep
 // their original history and still use the same session and API.
 export function strandMounts(pathname: string) {
-  const match = pathname.match(/^(.*?\/)(strand|kanban)(?:\/|$)/)
+  const match = pathname.match(/^(.*?\/)(strand|kanban|canvas)(?:\/|$)/)
   // At the app root there is no /strand or /kanban suffix to strip.
   const root = !match && pathname.endsWith('/')
   const notes = match?.[1] || (root ? pathname : '/')
   const api = notes + 'kanban'
-  const clean = root || match?.[2] === 'strand'
+  const clean = root || match?.[2] === 'strand' || match?.[2] === 'canvas'
   const app = clean ? notes + 'strand' : api
   return { notes, api, app, boards: clean ? app + '/boards' : app, project: clean ? app + '/' : api + '/_strand' }
 }

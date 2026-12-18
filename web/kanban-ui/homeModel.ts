@@ -154,3 +154,14 @@ export function buildHome(home: Home, data: HomeData, today: string, through: st
   collect('Needs review', review, 3)
   return { now, browse: [...groups.values()], cards }
 }
+
+// Link the original card by ID. A campaign can share a task with another
+// project without copying it, changing its status or moving it between boards.
+export function attachTask(home: Home, board: string, key: string, card: string): Home {
+  const area = home.areas.find(a => a.board === board && a.items.some(i => i.key === key))
+  const item = area?.items.find(i => i.key === key)
+  if (!area || !item || !card) throw new Error('This item has changed. Refresh and check the board.')
+  if (item.links.some(l => l.card === card)) return home
+  return { ...home, areas: home.areas.map(a => a !== area ? a :
+    { ...a, items: a.items.map(i => i !== item ? i : { ...i, links: [...i.links, { card }] }) }) }
+}

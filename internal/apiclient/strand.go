@@ -83,14 +83,15 @@ type StrandAreaItem struct {
 }
 
 type StrandView struct {
-	Areas      []StrandArea  `json:"areas,omitempty"`
-	RemoteOnly bool          `json:"remoteOnly,omitempty"`
-	Bead       *StrandDetail `json:"bead,omitempty"`
-	Viewer     string        `json:"viewer"`
-	Base       string        `json:"base,omitempty"`
-	Projects   []string      `json:"projects,omitempty"`
-	Project    string        `json:"project,omitempty"`
-	Nodes      []StrandNode  `json:"nodes,omitempty"`
+	canvasProject, canvasRevision string
+	Areas                         []StrandArea  `json:"areas,omitempty"`
+	RemoteOnly                    bool          `json:"remoteOnly,omitempty"`
+	Bead                          *StrandDetail `json:"bead,omitempty"`
+	Viewer                        string        `json:"viewer"`
+	Base                          string        `json:"base,omitempty"`
+	Projects                      []string      `json:"projects,omitempty"`
+	Project                       string        `json:"project,omitempty"`
+	Nodes                         []StrandNode  `json:"nodes,omitempty"`
 	// Keys maps each project in this response to an opaque cache key. It is
 	// empty when the account behind the response cannot be confirmed.
 	Keys map[string]string `json:"keys,omitempty"`
@@ -168,8 +169,10 @@ func readStrand(ctx context.Context, cfg Config, project, bead string, areas boo
 		}
 	} else if bead != "" {
 		var data struct {
-			Project string         `json:"project"`
-			Nodes   []StrandDetail `json:"nodes"`
+			Project       string         `json:"project"`
+			Nodes         []StrandDetail `json:"nodes"`
+			CanvasProject string         `json:"canvas_project_id"`
+			Revision      string         `json:"revision"`
 		}
 		err = c.do(ctx, http.MethodGet, path+"?project="+url.QueryEscape(project), nil, &data)
 		if err == nil {
@@ -182,6 +185,7 @@ func readStrand(ctx context.Context, cfg Config, project, bead string, areas boo
 						return StrandView{}, errors.New("ambiguous bead")
 					}
 					view.Project, view.Bead = data.Project, &data.Nodes[i]
+					view.canvasProject, view.canvasRevision = data.CanvasProject, data.Revision
 				}
 			}
 			if view.Bead == nil {

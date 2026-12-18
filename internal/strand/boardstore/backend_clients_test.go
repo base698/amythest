@@ -135,3 +135,29 @@ func TestBackendConcurrentClients(t *testing.T) {
 		}
 	}
 }
+
+// Completed cards are still visible in Strand. A reply must persist across
+// reopening the actual Beads-backed board, without restoring the card.
+func TestBackendCommentOnDoneCard(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs real bd")
+	}
+	if _, err := exec.LookPath("bd"); err != nil {
+		t.Skip("no bd on PATH")
+	}
+	seed := board.NewStore(t.TempDir(), time.Now)
+	must(seed.CreateBoard("inbox"))(t)
+	c := must(seed.CreateCard("inbox", board.CardInput{Title: "Finished", Status: board.Ready}))(t)
+	done := must(seed.MoveCard("inbox", c.ID, board.Done, ""))(t)
+	dir := filepath.Join(t.TempDir(), "managed")
+	if err := boardstore.Initialize(t.Context(), dir, []board.Board{must(seed.ReadWithArchive("inbox"))(t)}, ""); err != nil {
+		t.Fatal(err)
+	}
+	db := must(boardstore.OpenBackend(dir, time.Now))(t)
+	must(db.AddComment("inbox", c.ID, "Reviewer", "Follow-up"))(t)
+	reopened := must(boardstore.OpenBackend(dir, time.Now))(t)
+	list := must(reopened.ListArchived("inbox", "", 10))(t)
+	if len(list) != 1 || list[0].Status != board.Done || !list[0].DoneAt.Equal(*done.DoneAt) || len(list[0].Comments) != 1 || list[0].Comments[0].Body != "Follow-up" {
+		t.Fatalf("unexpected archive %+v", list)
+	}
+}

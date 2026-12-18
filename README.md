@@ -16,6 +16,19 @@ other Strands. In **Browse**, use **+ Add** beside an area to link an
 existing note or a web page, then **Pin in Now** to keep it on the home
 page. Areas stay available when you close a workspace.
 
+On a project or campaign with a board, choose **+ Add task** to create a
+Ready card or link an existing task. Open a board card in Strand and choose
+**Comment** to reply. Commenting on a completed card keeps it in the archive.
+
+On a live bead, open **Canvas → New canvas** or **Link existing**. From the
+library or editor, choose **Attach to bead** and search by project, title or
+ID. Active work appears first, followed by recent changes. Linking a drawing
+leaves its workspace intact. Sharing a saved revision as evidence is a
+separate action. **More → Notify waiting agent** still reaches `amy canvas wait`.
+
+For a [next-turn drawing notice in Herdr](docs/strand.md#canvas-notices-in-herdr),
+use the optional local prompt hook.
+
 In the [Herdr App panel](docs/strand.md#boards-and-their-strands), press
 **⌘⇧G** to browse by area. Select a project's status chip to see its
 matching beads or a workspace button to switch to its open tabs.

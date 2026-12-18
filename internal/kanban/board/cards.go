@@ -549,15 +549,35 @@ func (s *Store) AddComment(name, id, author, body string) (Card, error) {
 		if err != nil {
 			return err
 		}
+		// A follow-up on completed work stays in the archive. Do not move
+		// the card, reset its completion date or change the active board.
+		target := &board
 		index := cardIndex(board.Cards, id)
 		if index < 0 {
-			return os.ErrNotExist
+			archived, err := readBoard(s.donePath(name))
+			if err != nil {
+				return err
+			}
+			target = &archived
+			index = cardIndex(target.Cards, id)
+			if index < 0 {
+				return os.ErrNotExist
+			}
 		}
 		now := s.now().UTC()
 		comment := Comment{ID: newID(now), Author: author, Body: body, CreatedAt: now}
-		board.Cards[index].Comments = append(board.Cards[index].Comments, comment)
-		board.Cards[index].UpdatedAt = now
-		updated = board.Cards[index]
+		card := &target.Cards[index]
+		card.Comments = append(card.Comments, comment)
+		card.UpdatedAt = now
+		updated = *card
+		if target != &board {
+			copyBoardMetadata(target, board)
+			if err := s.writeFile(s.donePath(name), renderBoard(*target, true, now)); err != nil {
+				return err
+			}
+			removeLegacySibling(s.donePath(name))
+			return nil
+		}
 		return s.writeActive(name, board)
 	})
 	return updated, err

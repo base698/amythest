@@ -328,3 +328,31 @@ Local sessions, graph edits and queue recovery still use the Python 3
 bridge, `hc` and `bd`. Keep existing data separate from the mod source.
 The mod's session launcher owns its own queue. Do not point a second
 launcher at that project.
+
+## Canvas notices in Herdr
+
+The optional `scripts/strand_canvas_notice.py` hook checks the current
+terminal's process, agent identity and exact collector binding on prompt
+submission. It passes drawing IDs and revisions to the session once per
+change, after the drawing has a saved revision. Idle agents stay idle until
+the next prompt. Unbound sessions and unavailable services get no notice.
+
+On the collector Mac, install the script in `~/.local/lib/amythest/` with
+permissions 0700. It uses `~/.local/bin/hc`, `~/bin/amy` and the collector's
+default state directory. Merge this entry into the `hooks.UserPromptSubmit`
+array in the desired client's user configuration. Preserve existing hooks.
+
+```json
+{
+  "hooks": [{
+    "type": "command",
+    "command": "/usr/bin/python3 -I \"$HOME/.local/lib/amythest/strand_canvas_notice.py\"",
+    "timeout": 8
+  }]
+}
+```
+
+Use [Claude Code settings](https://code.claude.com/docs/en/hooks) in
+`~/.claude/settings.json` or [Codex hooks](https://developers.openai.com/codex/hooks/)
+in `~/.codex/hooks.json`. Review the command with `/hooks` in Codex. Start a
+fresh session if an existing terminal has cached its hook configuration.

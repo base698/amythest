@@ -125,7 +125,7 @@
 .home-add::backdrop { background: #16133263 }
 .strand-home .home-add form { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px }
 .strand-home .home-add label { display: grid; gap: 5px; margin: 0; font-size: 14px }
-.strand-home .home-add :is(input,select) {
+.strand-home .home-add :is(input,select,textarea) {
   border: 1px solid var(--rule); border-radius: 7px; color: var(--ink); background: var(--paper);
   width: 100%; font-size: 16px; padding: 9px 10px;
 }
@@ -141,3 +141,6 @@
   .board-tabs button.strand-tab { display: inline-flex }
 }
 .strand-home .home-row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.strand-home .home-task-add { padding: 7px 12px; border-radius: 8px; background: var(--tint); font-weight: 600; }
+.strand-home .home-task-add:hover { background: var(--active); }
+.strand-home .home-add textarea { font: inherit; resize: vertical; }
