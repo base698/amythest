@@ -122,8 +122,10 @@ a {
 #sidebar-toggle { display: none; }
 
 @media (max-width: 800px) {
-  .page { grid-template-columns: minmax(0, 1fr); padding: 0 1rem; }
-  .sidebar-left { position: static; height: auto; }
+  .page { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 1rem; }
+  .sidebar-left { position: static; height: auto; padding: 1rem 0 0; }
+  .sidebar-left:not(.drawer-open) .site-header { margin: 0; }
+  .page .center { padding-top: 1rem; }
   // Collapsible drawer: navigation folds away so content leads the page.
   #sidebar-toggle {
     display: inline-block;
@@ -269,6 +271,7 @@ a {
 }
 
 .note-content {
+  overflow-wrap: anywhere;
   h1, h2, h3, h4, h5, h6 {
     line-height: 1.25;
     margin: 1.6em 0 0.5em;
