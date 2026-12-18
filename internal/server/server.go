@@ -232,14 +232,7 @@ func New(cfg config.Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/bases", s.handleBasesList)
 	s.mux.HandleFunc("GET /api/base", s.handleBaseData)
 	s.mux.HandleFunc("GET /api/tasks", s.handleTasksAPI)
-	s.taskAPI = taskapi.New(taskapi.Host{
-		Vault:                  func() *vault.Vault { return s.vault.Load() },
-		Kanban:                 func() board.Backend { return s.kanban },
-		TaskWriteMu:            &s.taskWriteMu,
-		RequireSession:         s.requireKanbanSession,
-		Rescan:                 s.Rescan,
-		RescanWhileVaultLocked: s.rescanWhileVaultLocked,
-	})
+	s.taskAPI = s.newTaskAPI()
 	s.taskAPI.Register(s.mux)
 	s.mux.HandleFunc("POST /api/notes/property", s.handleNoteProperty)
 	s.mux.HandleFunc("GET /tasks", s.handleTasksPage)
@@ -611,4 +604,15 @@ func (s *Server) handleContentIndex(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=60")
 	}
 	s.writeJSON(w, ci)
+}
+
+func (s *Server) newTaskAPI() *taskapi.Handler {
+	return taskapi.New(taskapi.Host{
+		Vault:                  func() *vault.Vault { return s.vault.Load() },
+		Kanban:                 func() board.Backend { return s.kanban },
+		TaskWriteMu:            &s.taskWriteMu,
+		RequireSession:         s.requireKanbanSession,
+		Rescan:                 s.Rescan,
+		RescanWhileVaultLocked: s.rescanWhileVaultLocked,
+	})
 }

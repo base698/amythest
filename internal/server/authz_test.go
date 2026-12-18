@@ -26,6 +26,10 @@ func authorizeTestServer(t *testing.T, s *Server) *http.Cookie {
 		t.Fatal(err)
 	}
 	s.kanbanAuth = manager
+	// Lightweight task tests construct Server literals without running New.
+	if s.taskAPI == nil {
+		s.taskAPI = s.newTaskAPI()
+	}
 	return &http.Cookie{Name: kanbanSessionCookie, Value: token}
 }
 
