@@ -21,11 +21,11 @@ import './StrandWorkspace.css'
 type Navigation = { route: StrandRoute; go: (route: StrandRoute) => void }
 export type BoardSlot = (done: ReturnType<typeof asCard>[], selected: string, inspect: (id: string) => void) => ReactNode
 type Shell = {
-  actions: ReactNode; favorites: string[]; focus?: ReactNode; focusNav?: ReactNode; onFocus: () => void
+  actions: ReactNode; favorites: string[]; focus?: ReactNode
   bindings: ReadonlyMap<string, string>
   board?: BoardSlot; boardData: unknown
 }
-type Props = Navigation & { shell?: Shell } & { projects?: string[]; csrf?: string; returnLabel: string; onReturn: () => void }
+type Props = Navigation & { shell?: Shell } & { commandBar: ReactNode; projects?: string[]; csrf?: string; returnLabel: string; onReturn: () => void }
 type Preview = { base: StrandEditSnapshot; edits: Drafts }
 type Place = { x: number; y: number; bead: string }
 const noop = () => {}
@@ -105,7 +105,7 @@ function useSnapshot(project: string, boardData?: unknown) {
   return { snapshot, historyRevision, busy, error, accept, refresh: () => setRevision(v => v + 1) }
 }
 
-export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, shell }: Props) {
+export function StrandViews({ commandBar, route, go, projects, csrf, returnLabel, onReturn, shell }: Props) {
   const [previews, setPreviews] = useState(new Map<string, Preview>())
   const [host, setHost] = useState<PairingHost>()
   const filters = useRef(new Map<string, string>())
@@ -129,7 +129,7 @@ export function StrandViews({ route, go, projects, csrf, returnLabel, onReturn, 
     go({ project, view, scope: '', bead: '' })
   }
   return <div className="strand-workspace">
-    {shell?.focusNav}
+    {commandBar}
     <header className="strand-header">
       {returnLabel && <button type="button" className="quiet" onClick={onReturn}>← {returnLabel}</button>}
       <h1><a href={NOTES_BASE} aria-label="Strand home">Strand</a></h1>
@@ -317,7 +317,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
 
   return <>
     <div className="strand-toolbar">
-      <ViewTabs active={view} onFocus={shell?.onFocus} onView={mode => {
+      <ViewTabs active={view} onView={mode => {
         if (view === mode) return
         go(paired ? { project: input.project, view: mode, scope: '', bead: '' } :
           { ...route, view: mode, source: undefined })
@@ -438,8 +438,8 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
   </>
 }
 
-function ViewTabs({active, onFocus, onView}: {
-  active: StrandRoute['view'] | 'focus'; onFocus?: () => void; onView: (view: StrandRoute['view']) => void
+function ViewTabs({active, onView}: {
+  active: StrandRoute['view'] | 'focus'; onView: (view: StrandRoute['view']) => void
 }) {
   return (
       <nav aria-label="Strand views">
@@ -450,7 +450,6 @@ function ViewTabs({active, onFocus, onView}: {
             <path d="M2 8h4v4H2zm12-6h4v4h-4zm0 12h4v4h-4zM6 10h4V4h4m-4 6v6h4" />
           </svg> Graph</>}
         </button>)}
-        {onFocus && <button type="button" aria-pressed={active === 'focus'} onClick={onFocus}>◎ Focus</button>}
       </nav>
   )
 }

@@ -31,7 +31,6 @@
 .focus-desk .focus-section-heading { margin:0; }
 .loop-body .markdown-body { color:var(--text-soft); font-size:13px; line-height:1.55; }
 .loop-body li { margin-bottom:9px; }
-.strand-account { display:flex; align-items:center; gap:14px; margin-left:auto; }
 .strand-dialogs > .error-banner { position:fixed; z-index:40; bottom:12px; left:16px; max-width:90%; gap:16px; }
 .board-viewport > :is(.board-toolbar,.focus-card,.board-workspace,.card-search,.label-filter) { margin:10px var(--gutter); }
 .board-viewport .toolbar-actions { align-items:center; flex-wrap:wrap; }
@@ -39,8 +38,6 @@
 @media (max-width:760px) {
   .focus-desk { grid-template-columns:minmax(0,1fr); }
   .focus-desk > .tasks-section, .focus-loops { height:254px; }
-  .strand-account { gap:8px; }
-  .strand-header .strand-account { width:100%; justify-content:space-between; }
   .board-viewport .toolbar-actions { flex-wrap:nowrap; }
 }
 .focus-desk .focus-task-main strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }

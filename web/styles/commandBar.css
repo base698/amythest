@@ -28,7 +28,7 @@
   display: flex; align-items: center; height: 100%; padding: 3px 10px 0; color: var(--secondary);
   font-weight: 565; text-decoration: none; border-bottom: 3px solid transparent;
 }
-.amy-nav nav :is([aria-pressed=true],[aria-current=page]) { color: var(--violet); border-color: currentColor }
+.amy-nav nav :is([aria-pressed=true],[aria-current=page],[aria-current=location]) { color: var(--violet); border-color: currentColor }
 .amy-nav nav :is(a,button):hover, .amy-nav #amy-menu :is(a,button):hover { background: var(--tint); text-decoration: none }
 .amy-nav .amy-settings {
   color: var(--secondary); font-size: 15px; gap: 7px; min-height: 40px; font-weight: 540; flex: none;

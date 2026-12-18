@@ -35,7 +35,7 @@ test('selector stays touch-accessible while mobile navigation yields space', () 
   assert.match(css, /\.board-selector\s*\{[^}]*display:flex/)
   assert.match(css, /\.board-favorite-button\s*\{[^}]*min-width:38px/)
   assert.match(css, /@media \(max-width: 650px\)[\s\S]*\.board-selector\s*\{[^}]*flex:1/)
-  assert.match(css, /@media \(max-width: 650px\)[\s\S]*\.board-tabs button:not\(\.focus-tab\)/)
+  assert.match(css, /@media \(max-width: 650px\)[\s\S]*\.board-tabs button:not\(\.strand-tab\)/)
 })
 
 test('favorite limit explanation remains exposed to assistive technology', () => {
@@ -56,12 +56,11 @@ test('favorite limit explanation remains exposed to assistive technology', () =>
   assert.doesNotMatch(html, /title="You can favorite/)
 })
 
-test('320px header uses bounded grid geometry and hides only the Notes link', () => {
+test('320px header uses bounded grid geometry', () => {
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
   const mobile = css.match(/@media \(max-width: 540px\) \{([\s\S]*)\}\s*$/)?.[1] || ''
   assert.match(mobile, /\.topbar\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*28px minmax\(0, 1fr\) auto[^}]*max-width:\s*100vw[^}]*overflow-x:\s*clip/s)
   assert.match(mobile, /\.board-selector\s*\{[^}]*min-width:\s*0[^}]*width:\s*100%/s)
-  assert.match(mobile, /\.top-actions \.notes-home-link\s*\{[^}]*display:\s*none/s)
   assert.doesNotMatch(mobile, /\.top-actions a\s*\{[^}]*display:\s*none/s)
 })
 

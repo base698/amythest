@@ -138,6 +138,6 @@
 .strand-home .home-options-list button { width: 100%; padding: 8px; display: block; border-bottom: 1px solid var(--rule) }
 .strand-home .home-options-list button:hover { background: var(--tint) }
 @media (max-width: 650px) {
-  .board-tabs button.strand-tab:not(.focus-tab) { display: inline-flex }
+  .board-tabs button.strand-tab { display: inline-flex }
 }
 .strand-home .home-row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
