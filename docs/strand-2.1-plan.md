@@ -55,9 +55,21 @@ and drag in the UI) that:
 - leaves a "moved to" marker in the source store.
 
 Moves inside one area stay a plain re-parent (`nest`, `bd update --parent`).
-Prerequisites on beads left behind stay as links between areas. They still
-count toward readiness and are drawn as external inputs. (Default; to be
-confirmed.)
+Prerequisites on beads left behind still block the moved bead (decided
+2026-12-18). How it works:
+
+- The move rewrites each such prerequisite as a link to the other area's
+  bead (area plus full ID), so it survives later moves through the alias.
+- Readiness checks the other area's store, as `strand.Evaluate` already does
+  for results from another project. The moved bead stays blocked until that
+  bead is done.
+- The graph draws the outside bead as an external input card. Selecting it
+  opens it in its own area.
+- If the outside bead is discarded, the moved bead stays blocked and is
+  flagged until someone removes or replaces the link. It is never unblocked
+  silently.
+- The same applies the other way: beads left behind that depended on the
+  moved bead keep waiting for it.
 
 ### 3. Drawing one level at a time
 
@@ -171,8 +183,3 @@ metadata, so this is real work, not a free side effect.
 7. Backlinks on by default.
 8. Herdr App panel and terminal plugin brought to the same rules, with shared tests.
 9. Migration, docs, release.
-
-## Open question
-
-- Should prerequisites on beads left behind in another area still block a
-  moved bead? Default: yes.
