@@ -49,6 +49,10 @@ clients ship separately.
   brings them back, each result flagged with its archived provenance.
 - **Amythest home.** With boards enabled, `/` opens Now, `/?tab=browse`
   opens Browse, `/strand/focus` opens Focus and `/notes` opens the vault.
+  Focus shows collected work beside each daily note. Today and Yesterday
+  also work without a note. Each vault task has a shortcut to its source
+  line. [Map local checkouts](docs/collector.md#routing-herdr-work-and-indexing-commits)
+  to include Herdr tabs, bead links and commit history in Focus and search.
   A server mounted at `/amythest` serves the same pages below that prefix.
   A vault without boards keeps its homepage at `/`.
   Existing `/kanban/` links and API clients still work. By default, boards are

@@ -427,3 +427,11 @@ func TestMessagesUnavailableIsReportedNotFatal(t *testing.T) {
 		t.Fatalf("view:\n%s", view)
 	}
 }
+
+func TestHerdrHitsOpenThePaneOrWorkRecord(t *testing.T) {
+	hit := apiclient.SearchHit{Kind: "work", WorkKind: "herdr", Run: "r-open", Title: "Review", Project: "Robot", URL: "strand/focus?key=herdr%3Ar-open&run=r-open"}
+	r := fromSearch([]apiclient.SearchHit{hit}, "https://h/amythest/")[0]
+	if r.Viewable() || r.URL != "https://h/amythest/"+hit.URL {
+		t.Fatal(r)
+	}
+}

@@ -33,15 +33,19 @@ function useNote(slug: string, refresh: number) {
 function Day({ slug, refresh, areas, hasNote, close }: { areas: Map<string,string>; hasNote: boolean; slug: string; refresh: number; close: () => void }) {
   const [saved, update] = useState(0)
   const note = useNote(hasNote ? slug : '', refresh + saved)
+  const stamp = slug.split('/')[1]
+  // The panel already supplies the date and an Open Loops section.
+  const preview = note?.markdown?.replace(new RegExp('^# ' + stamp + '\\s*\\n'), '')
+    .replace(/\n## Open Loops\s+See \[\[Open Loops\]\]\.\s*$/, '')
   return <section className="focus-day" aria-label="Daily note">
-    <header><h2>{new Date(slug.split('/')[1] + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'full' })}</h2>
+    <header><h2>{new Date(stamp + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'full' })}</h2>
       {note?.markdown !== undefined && <button className="quiet" type="button" onClick={async () => {
         if (await linkNote(NOTES_BASE, slug)) update(n => n + 1)
       }}>Link bead</button>}{hasNote && <a href={NOTES_BASE + slug}>Open daily note ↗</a>}
       <button type="button" className="quiet" onClick={close}>Close</button></header>
     {!hasNote ? <p className="muted">No daily note for this date.</p> :
-      note?.markdown !== undefined ? <Markdown text={note.markdown} /> : <p role="status">{note?.error || 'Loading note…'}</p>}
-    <DayActivity stamp={slug.split('/')[1]} refresh={refresh} areas={areas} />
+      preview !== undefined ? <Markdown text={preview} /> : <p role="status">{note?.error || 'Loading note…'}</p>}
+    <DayActivity stamp={stamp} refresh={refresh} areas={areas} />
   </section>
 }
 

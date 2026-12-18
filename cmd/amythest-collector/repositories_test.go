@@ -110,6 +110,14 @@ func TestRoutedHerdrAndGitHistoryReachWorkAndSearch(t *testing.T) {
 	}
 	for _, term := range []string{"Demo navigation", "wg-123", "Daily focus", "wg-456"} {
 		hits, e := server.Search(work.SearchOptions{Query: term, Project: "Demo"})
+		for _, hit := range hits {
+			if hit.Kind == "commit" && len(hit.Body) != 40 {
+				t.Fatal("search lost commit SHA", hit)
+			}
+			if hit.Kind == "herdr" && hit.Body != "wg-123" {
+				t.Fatal("search lost bead ID", hit)
+			}
+		}
 		if e != nil || len(hits) != map[string]int{"Demo navigation": 2, "wg-123": 1, "Daily focus": 1, "wg-456": 0}[term] {
 			t.Fatalf("%s: %v %v", term, hits, e)
 		}

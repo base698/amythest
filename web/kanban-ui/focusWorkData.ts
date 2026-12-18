@@ -10,7 +10,7 @@ export function workDay(stamp: string) {
 
 export type Activity = {
   project: string; key: string; run: string; kind: string; title: string
-  at: string; url?: string; bead?: string
+  at: string; url?: string; bead?: string; suggested?: boolean
 }
 
 // Show a commit once even when several panes discovered it. A repository
@@ -23,7 +23,8 @@ export function dailyWork(data: Pick<Snapshot, 'artifacts' | 'documents'>) {
     if (entries.has(key) && a.attribution !== 'branch') continue
     entries.set(key, {
       key, project: a.project || '', run: a.run_id, at: a.created_at || '',
-      kind: a.kind, title: a.title || a.kind,
+      kind: a.kind, title: a.title || (a.kind === 'pr' ? a.ref : a.kind),
+      suggested: a.attribution === 'suggested' && !a.card_id,
       url: a.kind === 'commit' ? githubCommitURL(a.identity_key || '', a.ref) || undefined : undefined,
     })
   }

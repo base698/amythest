@@ -424,7 +424,8 @@ func (s *Store) Search(q SearchOptions) ([]SearchHit, error) {
 			}
 		}
 	}
-	rows, e := s.db.Query(`SELECT d.key,d.kind,d.title,snippet(work_fts,2,'','',' … ',32),d.run_id,d.created,d.version,
+	rows, e := s.db.Query(`SELECT d.key,d.kind,d.title,
+ CASE WHEN d.kind IN('commit','herdr') THEN d.body ELSE snippet(work_fts,2,'','',' … ',32) END,d.run_id,d.created,d.version,
  CASE WHEN d.artifact_id='' THEN r.card_id ELSE COALESCE((SELECT MIN(l.card_id) FROM links l WHERE l.artifact_id=d.artifact_id AND (?='' OR l.card_id=?)),'') END,r.project
  FROM work_fts JOIN documents d ON d.key=work_fts.key JOIN effective_runs r ON r.id=d.run_id
  WHERE work_fts MATCH ? AND ((d.artifact_id='' AND (?='' OR r.card_id=?) AND (?='' OR r.project=?)) OR (d.artifact_id!='' AND EXISTS(SELECT 1 FROM links l JOIN effective_runs lr ON lr.id=l.run_id WHERE l.artifact_id=d.artifact_id AND (?='' OR l.card_id=?) AND (?='' OR lr.project=?))))

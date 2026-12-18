@@ -39,7 +39,7 @@ function ActivityLine({ row }: { row: Activity }) {
   return <li>
     <time dateTime={row.at}>{new Date(row.at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</time>
     <a href={href} target={row.url ? '_blank' : undefined} rel="noreferrer">{row.title}{row.url && ' ↗'}</a>
-    <small>{row.kind === 'herdr' ? 'Herdr' : row.kind}</small>
+    <small>{row.suggested && 'Suggested · '}{row.kind === 'herdr' ? 'Herdr' : row.kind}</small>
   </li>
 }
 

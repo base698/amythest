@@ -55,7 +55,7 @@ type Result struct {
 // Viewable reports whether the result is a thing an agent made (a commit, an
 // image, a file) rather than something said: it can be shown itself.
 func (r Result) Viewable() bool {
-	return r.Group == "agents" && r.Kind != "chat" && r.Kind != "observation" && r.Project != ""
+	return r.Group == "agents" && r.Kind != "chat" && r.Kind != "observation" && r.Kind != "herdr" && r.Project != ""
 }
 
 // Pane ids tell the two herdr runtimes apart: terminal herdr's are
@@ -158,7 +158,7 @@ func fromWork(hits []apiclient.WorkHit, p *Places, endpoint string) []Result {
 		r := Result{Group: "agents", Kind: h.Kind, Title: oneLine(h.Title), Run: h.Run, Project: h.Project, URL: strings.TrimRight(endpoint, "/") + "/kanban/focus"}
 		// What was said is worth quoting; an artifact's body is its path or id.
 		switch h.Kind {
-		case "chat", "observation":
+		case "chat", "observation", "herdr":
 			r.Snippet = oneLine(h.Body)
 		case "commit":
 			if id := oneLine(h.Body); len(id) >= 7 && strings.Trim(id, "0123456789abcdef") == "" {
@@ -200,6 +200,9 @@ func fromSearch(hits []apiclient.SearchHit, endpoint string) []Result {
 			continue
 		}
 		w := fromWork([]apiclient.WorkHit{{Key: h.Key, Kind: h.WorkKind, Title: h.Title, Body: plainHTML(h.Excerpt), Run: h.Run, Created: h.Date, Card: h.Card, Project: h.Project}}, nil, endpoint)
+		if h.URL != "" {
+			w[0].URL = vault[i].URL
+		}
 		out = append(out, w[0])
 	}
 	return out
