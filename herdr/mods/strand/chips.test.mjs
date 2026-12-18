@@ -767,3 +767,33 @@ test("the Browse Canvas shortcut opens the current session's sole drawing with t
     assert.equal(ui.currentBead("Alpha"),undefined);
   } finally { for(const k of ["spaces","panes","terminals","focused","links"]) delete server[k]; }
 });
+
+test("the open sidebar and graph agree as a ready task starts and stops working", async () => {
+  const member = {space:"desk", id:"hc:t:42", provider:"Codex", bead:"w"};
+  server.links = [[key("a","Alpha"),[member]]];
+  server.spaces = [{id:"desk",tabs:[{id:"tab"}]}];
+  server.panes = [{tab:"tab",pane:"p",terminal:"t"}];
+  server.terminals = [{address:"t",state:"live",created_ms:42}];
+  server.agents = [{address:"t",app:"codex",status:"working"}];
+  try {
+    const data = project("Alpha");
+    Object.assign(data.nodes[0], {column:"ready",type:"task",provider:""});
+    const {ui,cx} = await atStrand(data);
+    await tap(ui,cx,"node-w");
+    await reply(server.calls[0],[{...member,title:"Test chat"}]);
+    function check(label) {
+      const elements = all(ui.render(cx));
+      const header = elements.find(el => el.id_ === "bead-status");
+      assert.equal(words(header),label);
+      assert.ok(words(elements.find(el => el.id_ === "node-w")).includes(label));
+      if (label === "Working") assert.match(header.tooltip_,/Ready/);
+    }
+    check("Working");
+    server.agents[0].status = "idle";
+    check("Ready");
+    server.agents[0].status = "working";
+    check("Working");
+    server.terminals[0].created_ms++;
+    check("Ready");
+  } finally { for (const k of ["spaces","panes","terminals","agents","links"]) delete server[k]; }
+});

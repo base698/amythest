@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { closeOverlay, props, pickFiles, pickFolder, focused } from "herdr";
 import { TYPES, basename, gateReady, statusOf, beadActivity, isTest, testBoard, hierarchy, ancestors, jumpLabel, strandArtifactLink } from "./graph.js";
-import { drawing, icon, when } from "./draw.js";
+import { displayStatus, drawing, icon, when } from "./draw.js";
 import { strandGraph } from "./server.js";
 import { areaURL, browseAreas, spaceLabel, workspaceReviews } from "./workspace.js";
 
@@ -684,10 +684,13 @@ const localOnly = m => m.provider === "Test" || !!m.queued;
 
 function beadRail(ui, c) {
   const {node, matches, files, loading, error, opening, reader} = ui.beadPanel;
+  const {kind, state, status} = displayStatus(node, ui.activity?.sessions, c);
   return v_flex().min_h(0).border_l_1().border_color(c.border).bg(c.surface)
     .when(ui.width > 580, d => d.w(340).flex_none()).when(ui.width <= 580, d => d.flex_1())
     .child(row().px(14).h(46).gap(8).border_b_1().border_color(c.border)
-      .child(text(node.provider).font_semibold()).child(text(node.remoteState).text_color(c.muted).flex_1())
+      .child(text(node.provider).font_semibold())
+      .child(text(state).id("bead-status").text_color(status).flex_1()
+        .when(kind === "working", d => d.tooltip("Amythest workflow · " + node.remoteState)))
       .child(button(c, "bead-close", "", () => { ui.beadPanel = null; }, false, "x")))
     .child(v_flex().id("selected-" + node.id).flex_1().min_h(0).overflow_y_scrollbar().gap(10).p(14)
       .child(div().child(node.title).font_semibold().text_size(16))

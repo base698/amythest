@@ -102,19 +102,26 @@ function graphCard(n, view, c, ui) {
       .child(icon("chevron-right", c.graphInk, 15 * z)));
 }
 
+// Compute this on every render so an open inspector follows the same live
+// session changes as its card. Review and completion stay authoritative.
+export function displayStatus(n, sessions, c) {
+  const running = n.remoteKind && n.remoteKind !== "review" && n.remoteKind !== "done" &&
+    sessions && (n.tasks || [n.id]).filter(id => sessions.get(id)?.status === "working").length;
+  const kind = running ? "working" : n.remoteKind || beadActivity(n)[0];
+  const state = running ? (n.child ? running + " working" : "Working") : n.remoteState || ({ done: "Done", review: "Needs review", working: "Working", waiting: "Waiting",
+    queued: n.waiting ? "Waiting · " + n.waiting : "Queued" })[kind] ||
+    (isTest(n) ? "Open" : n.address ? "Live" : n.unavailable ? "Unavailable" : n.helper ? "Helper" : "Saved");
+  const status = kind === "review" ? c.orange : kind === "done" ? c.mint : kind === "working" ? c.blue : c.soft;
+  return {kind, state, status};
+}
+
 function card(n, view, c, ui, hit) {
   if (n.workgraph) return graphCard(n, view, c, ui);
   const { z, x, y } = view, a = n.items?.[0];
   const test = isTest(n);
   const color = a ? c[a.kind] : test && n.beadStatus === "closed" ? c.mint : n.provider === "Claude" ? c.orange : c.blue;
   const label = a ? a.title : n.title;
-  const running = n.remoteKind && n.remoteKind !== "review" && n.remoteKind !== "done" &&
-    ui.activity?.sessions && (n.tasks || [n.id]).filter(id => ui.activity.sessions.get(id)?.status === "working").length;
-  const kind = running ? "working" : n.remoteKind || beadActivity(n)[0];
-  const state = running ? (n.child ? running + " working" : "Working") : n.remoteState || ({ done: "Done", review: "Needs review", working: "Working", waiting: "Waiting",
-    queued: n.waiting ? "Waiting · " + n.waiting : "Queued" })[kind] ||
-    (test ? "Open" : n.address ? "Live" : n.unavailable ? "Unavailable" : n.helper ? "Helper" : "Saved");
-  const status = kind === "review" ? c.orange : kind === "done" ? c.mint : kind === "working" ? c.blue : c.soft;
+  const {kind, state, status} = displayStatus(n, ui.activity?.sessions, c);
   const action = a ? "Open " + a.target : n.remoteState ? (n.child ? "Open Strand" : "View in Amythest") : ui.linking ? "Choose session" : n.queued ? "Edit dependencies" : test ? "Show test procedure" : "Review, open session or see artifacts";
   let box = v_flex().id("node-" + n.id).absolute().left(x + n.x * z).top(y + n.y * z)
     .w(W * z).h(H * z).px(12 * z).py(8 * z).rounded(9 * z).overflow_hidden()
