@@ -337,6 +337,12 @@ submission. It passes drawing IDs and revisions to the session once per
 change, after the drawing has a saved revision. Idle agents stay idle until
 the next prompt. Unbound sessions and unavailable services get no notice.
 
+When a Codex background service runs outside the pane's process tree,
+the hook checks for one explicit chat link in the paired Herdr library.
+The conversation ID, terminal ID and creation time, workspace, project
+and bead must agree with the live pane and collector. A stale terminal
+variable, matching folder or tab title alone cannot route a notice.
+
 On the collector Mac, install the script in `~/.local/lib/amythest/` with
 permissions 0700. It uses `~/.local/bin/hc`, `~/bin/amy` and the collector's
 default state directory. Merge this entry into the `hooks.UserPromptSubmit`

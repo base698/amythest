@@ -13,6 +13,7 @@ HOME = Path.home()
 STATE = HOME / ".local/state/amythest-collector"
 AMY = HOME / "bin/amy"
 HC = HOME / ".local/bin/hc"
+HERDR = HOME / ".config/herdr-app/data"
 
 
 def read_json(*args):
@@ -30,32 +31,92 @@ def ancestors():
             ["/bin/ps", "-p", str(parent), "-o", "ppid="], stderr=subprocess.DEVNULL, timeout=0.25))
 
 
-def target(tid, event, terminal, parents, sessions):
-    # Desktop apps can inherit stale HC_TERMINAL_ID. Require an actual parent
-    # process and the collector's live identity, never cwd or tab title alone.
+def target(tid, event, terminal, parents, sessions, *, binding=None):
     if (not event.get("session_id") or event.get("hook_event_name") != "UserPromptSubmit"
-            or terminal.get("address") != tid or terminal.get("state") != "live"
-            or terminal.get("foreground", {}).get("pid") not in parents):
+            or terminal.get("address") != tid or terminal.get("state") != "live"):
         return
     agent = {"claude-code": "claude", "codex": "codex"}.get(terminal["status"]["app"])
     if not agent:
         return
     label = terminal.get("labels", {}).get("workgraph.bead")
     hc_id = "hc:%s@%s" % (tid, terminal["created_ms"])
+    if binding is None:
+        if terminal.get("foreground", {}).get("pid") not in parents:
+            return
+    else:
+        # A Codex daemon can outlive its original terminal. Only a local
+        # conversation link to this exact incarnation can replace ancestry.
+        key, space, project, bead = binding
+        report = terminal.get("report") or {}
+        reported = report.get("session_id") or report.get("sessionId")
+        if (agent != "codex" or key != "hc:%s:%s" % (tid, terminal["created_ms"])
+                or not label or label != bead or terminal["labels"].get("herdr.space") != space
+                or (reported and reported != event["session_id"])):
+            return
     matches = []
     for session in sessions:
         pane = session["Pane"]
         if (pane["ID"] != tid or pane["Agent"] != agent or pane["Status"] == "gone"
                 or pane["Provider"] not in {event["session_id"], hc_id}):
             continue
+        if binding is not None and pane.get("Project") != project:
+            continue
         if label and label == pane.get("Bead") and pane.get("Project"):
             matches.append((pane["Project"], label, ""))
         elif not label and not pane.get("Bead"):
-            binding = session.get("Binding") or {}
-            if binding.get("card_id") and binding.get("session_id") == session.get("ID"):
-                matches.append(("", "", binding["card_id"]))
+            card = session.get("Binding") or {}
+            if card.get("card_id") and card.get("session_id") == session.get("ID"):
+                matches.append(("", "", card["card_id"]))
     if len(matches) == 1:
         return matches[0]
+
+
+def linked_terminal(event, directory):
+    """Use only explicit Codex chat links in the device's paired library."""
+    sid = event.get("session_id", "")
+    if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", sid):
+        return
+    graphs = json.loads((directory / "remote-sessions.json").read_text())
+    roots = json.loads((directory / "server-links.json").read_text())
+    library = {g["id"]: g for g in graphs}
+    matches = []
+    for graph in graphs:
+        for m in graph["members"]:
+            if (m["id"] != "codex:" + sid or m["provider"] != "Codex"
+                    or m.get("queued") or m.get("beadStatus") == "closed"):
+                continue
+            root = graph
+            seen = set()
+            while root.get("parentId"):
+                if root["id"] in seen:
+                    return
+                seen.add(root["id"])
+                root = library[root["parentId"]]
+            projects = {name for pairs in roots.values() for name, epic in pairs.items()
+                        if epic and epic == root.get("epic")}
+            if len(projects) != 1 or not graph.get("space"):
+                return
+            matches.append((m["terminalKey"], graph["space"], projects.pop(), m["bead"]))
+    if len(matches) == 1 and re.fullmatch(r"hc:t[a-z0-9]+:[0-9]+", matches[0][0]):
+        return matches[0]
+
+
+def resolve(event, sessions):
+    tid = os.getenv("HC_TERMINAL_ID", "")
+    if re.fullmatch(r"t[a-z0-9]+", tid):
+        try:
+            term = read_json(HC, "get", tid, "--json")
+        except subprocess.CalledProcessError:
+            term = None
+        if term:
+            parents = tuple(ancestors())
+            if (term.get("foreground") or {}).get("pid") in parents:
+                return target(tid, event, term, parents, sessions)
+    directory = HERDR / "workgraph"
+    binding = linked_terminal(event, directory if directory.exists() else HERDR / "strand")
+    if binding:
+        tid = binding[0].split(":")[1]
+        return target(tid, event, read_json(HC, "get", tid, "--json"), (), sessions, binding=binding)
 
 
 def drawings(project, bead, card):
@@ -86,13 +147,11 @@ def notice(directory, identity, items):
 
 
 def main():
-    tid = os.getenv("HC_TERMINAL_ID", "")
-    if not re.fullmatch(r"t[a-z0-9]+", tid):
-        return
     event = json.load(sys.stdin)
-    term = read_json(HC, "get", tid, "--json")
+    if event.get("hook_event_name") != "UserPromptSubmit" or not event.get("session_id"):
+        return
     sessions = json.loads((STATE / "hub.json").read_text())["Sessions"].values()
-    ref = target(tid, event, term, ancestors(), sessions)
+    ref = resolve(event, sessions)
     if ref:
         items = drawings(*ref)
         if items is not None:
