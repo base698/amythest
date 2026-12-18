@@ -12,6 +12,48 @@ import (
 	"time"
 )
 
+func TestHCSocketDiscovery(t *testing.T) {
+	// A short path also fits the macOS Unix-domain socket limit.
+	dir, err := os.MkdirTemp("/tmp", "hc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Setenv("HOME", dir)
+	t.Setenv("AMYTHEST_COLLECTOR_HC_SOCK", "")
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	fallback := filepath.Join(dir, ".local", "state", "herdr-core", "default", "default.sock")
+	check := func(want string) {
+		t.Helper()
+		if got := hcSocketPath(); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	check(fallback)
+	path := filepath.Join(dir, "herdr-core", "default.sock")
+	if err := os.Mkdir(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(fallback)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	check(path)
+	t.Setenv("AMYTHEST_COLLECTOR_HC_SOCK", "/custom/core.sock")
+	check("/custom/core.sock")
+	t.Setenv("AMYTHEST_COLLECTOR_HC_SOCK", "")
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	check(fallback)
+}
+
 // serve answers one events.subscribe request with reply, then sends extra lines.
 func serve(t *testing.T, reply string, extra ...string) {
 	t.Helper()

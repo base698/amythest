@@ -20,7 +20,8 @@ def output(*args):
 
 
 def payload(version):
-    files = ["LICENSE", "NOTICE", "scripts/install-herdr-strand.py",
+    files = ["LICENSE", "NOTICE", "deploy/install-collector.py", "deploy/collector_migration.py",
+             "scripts/install-herdr-strand.py",
              "scripts/strand_canvas_notice.py", "docs/authentication.md", "docs/collector.md",
              f"docs/releases/v{version}.md"]
     for name in output("git", "ls-files", "herdr/mods/strand", "docs/strand*.md").splitlines():

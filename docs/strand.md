@@ -363,7 +363,7 @@ The conversation ID, terminal ID and creation time, workspace, project
 and bead must agree with the live pane and collector. A stale terminal
 variable, matching folder or tab title alone cannot route a notice.
 
-On the collector Mac, install the script in `~/.local/lib/amythest/` with
+On each collector host, install the script in `~/.local/lib/amythest/` with
 permissions 0700. It uses `~/.local/bin/hc`, `~/bin/amy` and the collector's
 default state directory. Merge this entry into the `hooks.UserPromptSubmit`
 array in the desired client's user configuration. Preserve existing hooks.

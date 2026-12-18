@@ -15,6 +15,15 @@ func hcSocketPath() string {
 	if p := os.Getenv("AMYTHEST_COLLECTOR_HC_SOCK"); p != "" {
 		return p
 	}
+	// On Linux herdr-core can keep its socket in the user runtime
+	// directory. Check on each reconnect because the service can start
+	// before the core, or the core can move after a restart.
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(dir) {
+		path := filepath.Join(dir, "herdr-core", "default.sock")
+		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSocket != 0 {
+			return path
+		}
+	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".local", "state", "herdr-core", "default", "default.sock")
 }

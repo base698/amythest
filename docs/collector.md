@@ -99,11 +99,37 @@ the vault. The vault’s own periodic scan picks up externally edited notes.
 
 ## Lifecycle hooks and services
 
-Herdr supplies agent lifecycle events via its local socket. Install the native
-integrations for agents you use (`herdr integration install claude`, and `... hermes`)
-so status and provider session IDs are authoritative. Amythest Collector subscribes before taking
-its live snapshot so startup does not leave a gap in event capture.
+Install the integrations for the agents you use on each machine where
+they run. In a Herdr terminal, the session hooks report the provider session
+ID to Herdr. The collector listens to Herdr for lifecycle changes.
 
+```sh
+herdr integration install claude
+herdr integration install codex
+herdr integration status
+```
+
+In Codex, open `/hooks` and review the Herdr session command. Start a new
+session after changing hooks. For the Herdr App, add each Codex checkout
+to [repositories.json](#routing-herdr-work-and-indexing-commits) and restart
+the collector. Unmapped Codex terminals in the app are skipped. The optional
+[Canvas prompt hook](strand.md#canvas-notices-in-herdr) delivers drawing
+notices separately. Review it in Codex too.
+
+The collector looks for a Herdr App socket at
+`$XDG_RUNTIME_DIR/herdr-core/default.sock` and falls back to
+`~/.local/state/herdr-core/default/default.sock`. Set
+`AMYTHEST_COLLECTOR_HC_SOCK` in the service environment to select a
+specific socket. The terminal Herdr socket has its own override,
+`AMYTHEST_COLLECTOR_HERDR_SOCK`.
+
+For local Claude Code artifact records, replace any retired `corral hook`
+command in `~/.claude/settings.json` with
+`"$HOME/.local/bin/amythest-collector" hook`. Keep the `PostToolUse`
+matcher `Write|Edit|NotebookEdit|Bash`. This command appends local discovery
+records. The sync service handles delivery to Work.
+
+For Hermes, run `herdr integration install hermes`.
 Hermes also uses the bundled `integrations/hermes/amythest-lifecycle` backend plugin.
 Copy it to `~/.hermes/plugins/amythest-lifecycle`, then enable it with `hermes plugins enable amythest-lifecycle`. It spools metadata-only
 start/end/approval/session-finalize facts to `$AMYTHEST_COLLECTOR_STATE/hooks` (default
