@@ -18,6 +18,7 @@ Beads:
 - Boards have their own store that maps cards to beads.
 - Note links go one way. **Link bead** writes a Markdown link into the
   note and nothing back. Backlinks need the opt-in private index.
+- The Herdr Strand panel has its own graph code with the same workgraph check.
 - The installed CLIs (`amy`, `st`) write only local Beads stores. Server
   writes needed the retired `kanban.py`, so agents cannot create, move or
   comment on cards.
@@ -121,7 +122,35 @@ confirmed.)
 - This lands right after the data model, so the rest of 2.1 can be tracked as
   beads created with these commands.
 
-### 9. Migration and release
+### 9. Herdr follows the same rules
+
+Both Herdr front ends follow everything above: the Herdr App Strand panel
+(`herdr/mods/strand`) and the terminal herdr plugin (`herdr/herdr-plugin.toml`,
+`herdr/bin/amy`). The App panel has its own graph code (`graph.js`,
+`draw.js`) and bd writer (`store.py`), and both still check for workgraph
+metadata, so this is real work, not a free side effect.
+
+- **Browse:** Browse by area lists area stores, then projects, strands and
+  tasks, with the same levels as the web.
+- **Drawing:** one level at a time for every scope, with Expand all. No
+  workgraph gating. Herdr session graphs stay the same as any other strand.
+- **Status:** the same statuses and roll-up. Discarded is hidden by default,
+  and Review is shown. Work waiting for a restart has a visible state and a
+  **Restart** action.
+- **Claims:** claim, release and coordinator display at any level. The panel
+  launches the next agent only when a launch is defined.
+- **Creating and moving:** + New for the next level down, and move within or
+  across areas.
+- **Backlinks:** the inspector shows note backlinks.
+- **One write path:** server writes go through the same `amy`/`st` commands.
+  Local mode keeps its local store but applies the same rules.
+- **Terminal plugin:** its "tasks and kanban boards" view moves to the
+  area/project hierarchy. Board-only actions are removed.
+- **No drift:** the level, roll-up and status rules live in one shared module
+  that the web and Herdr both use. One fixture hierarchy runs through both
+  front ends in the tests.
+
+### 10. Migration and release
 
 - Browse areas become area stores.
 - Boards (Personal, Operations, School, Robotics/TRAC-E, …) become areas and
@@ -140,7 +169,8 @@ confirmed.)
 5. Moves between areas.
 6. Claims, coordinators and handoff.
 7. Backlinks on by default.
-8. Migration, docs, release.
+8. Herdr App panel and terminal plugin brought to the same rules, with shared tests.
+9. Migration, docs, release.
 
 ## Open question
 
