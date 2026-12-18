@@ -9,7 +9,7 @@ import { palette } from "./draw.js";
 import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, handoffRoutes, strandGraph, countCache, sameSource, limiter } from "./server.js";
 import { render } from "./panels.js";
 import { areaURL, pairingPlace, pairingURL, samePairing } from "./workspace.js";
-import { readPosition, writePosition, restoredProject, readRemoteOnly, saveRemoteOnly } from "./position.js";
+import { projectPosition, readPosition, writePosition, restoredProject, readRemoteOnly, saveRemoteOnly } from "./position.js";
 
 const empty = () => ({ sessions: [], artifacts: [], warnings: [] });
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
@@ -79,6 +79,7 @@ export default class Strand extends View {
     this.countCache = countCache(localStorage);
     this.countSlot = limiter(4);
     const here = focused();
+    this.originTerminal = here?.terminal || panes().find(p => p.pane === here?.pane)?.terminal || here?.agent;
     this.originSpace = here?.space || spaces().find(s => s.active)?.id;
     const jumpKey = here?.pane && "jump:" + here.pane;
     const jumped = readPosition(localStorage, jumpKey);
@@ -201,7 +202,9 @@ export default class Strand extends View {
     this.load(cx, id, target);
   }
 
-  readServer(cx, project = "", scope = "", kind = null, resume = null, jump = false) {
+  readServer(cx, project = "", scope = "", kind = null, resume = null, jump = false, canvasBead = "") {
+    const sourceKey = this.remote?.keys?.[project];
+    if (this.serverView) this.remember();
     this.pendingView = null;
     this.returnToServer = this.beadPanel = null;
     if (project !== this.remote?.project) this.showDone = false;
@@ -227,17 +230,23 @@ export default class Strand extends View {
         if (!project) {
           const last = restoredProject(data, resume);
           this.hasAreas = !!data.areas?.length;
-          if (last && (jump || !this.hasAreas)) return this.readServer(cx, last, resume.scope, resume.activity, resume);
-          // An ordinary open starts at Browse. Explicit jumps still go straight
-          // to their bead, and Resume uses the verified per-workspace position.
+          if (last && (jump || resume.reopen || !this.hasAreas)) return this.readServer(cx, last, resume.scope, resume.activity, resume);
+          // Explicitly returning to Browse keeps Browse as the next starting
+          // point. Resume and each project row retain the graph position.
           const saved = readPosition(localStorage, this.originSpace);
           const previous = restoredProject(data, saved);
           this.resumeProject = previous && this.hasAreas ? {name:previous, saved} : null;
-        } else if (resume && data.keys?.[project] !== resume.key) {
+          if (previous && saved.reopen) writePosition(localStorage, this.originSpace, {...saved, reopen:false});
+        } else if ((resume && data.keys?.[project] !== resume.key) ||
+                   (canvasBead && (!sourceKey || data.keys?.[project] !== sourceKey))) {
           return this.readServer(cx);
         }
         this.remote = data;
         if (project) {
+          if (!resume && !kind && !scope) {
+            resume = projectPosition(localStorage, this.originSpace, data.keys?.[project]);
+            if (resume) { scope = resume.scope; kind = resume.activity; }
+          }
           if (resume) {
             this.showDone = resume.showDone;
             if (scope && !data.nodes.some(n => n.id === scope)) { scope = ""; resume = null; }
@@ -245,12 +254,13 @@ export default class Strand extends View {
           this.serverScope(scope, cx);
           if (resume) {
             const n = this.serverView.nodes.find(n => n.id === resume.bead && !n.child);
-            if (n) this.inspectServer(n, cx);
-            if (resume.view && (!resume.bead || n)) this.view = this.pendingView = resume.view;
+            if (n && !canvasBead) this.inspectServer(n, cx);
+            if (resume.view) this.view = this.pendingView = resume.view;
           }
           if (this.activity.buckets[kind]?.length || kind === "working") this.activityKind = kind;
           this.countCache.save(data.keys?.[project], serverActivity(data));
           this.readActivityLinks(cx, data);
+          if (canvasBead) this.openDrawingFor(cx, canvasBead);
         } else {
           // Show the last counts for this verified list, then check them all.
           // Opening a project cancels the remaining reads and always fetches
@@ -411,7 +421,10 @@ export default class Strand extends View {
     this.scene = this.serverView.scene;
     this.showOutputs = true;
     this.drag = this.owner = null;
-    this.fit(true);
+    const key = this.remote.keys?.[this.remote.project];
+    const saved = key && this.originSpace && readPosition(localStorage, this.originSpace + ":scope:" + key + ":" + scope);
+    if (saved?.key === key && saved?.view && saved.showDone === !!this.showDone) this.view = this.pendingView = saved.view;
+    else { this.fit(true); this.measureGraph = true; }
     cx.notify();
   }
 
@@ -425,8 +438,13 @@ export default class Strand extends View {
     if (!space) return;
     if (this.page === "server" && this.serverView) {
       const key = this.remote.keys?.[this.remote.project];
-      writePosition(localStorage, space, { key, scope:this.scope, bead:this.beadPanel?.node.id,
-        activity:this.activityKind, showDone:this.showDone, view:this.view });
+      const entry = { key, reopen:true, scope:this.scope, bead:this.beadPanel?.node.id || this.canvasPanel?.node?.id,
+        activity:this.activityKind, showDone:this.showDone, view:this.view };
+      writePosition(localStorage, space, entry);
+      if (space === this.originSpace && key) {
+        writePosition(localStorage, space + ":project:" + key, entry);
+        writePosition(localStorage, space + ":scope:" + key + ":" + this.scope, entry);
+      }
     } else if (this.page === "server" && this.remote?.projects && !this.hasAreas) {
       writePosition(localStorage, space, null);
     } else if (!this.serverEnabled && !this.reading && !this.loading && !this.localPosition) {
@@ -522,6 +540,59 @@ export default class Strand extends View {
     });
   }
 
+  currentBead(project) {
+    const key = this.remote?.keys?.[project];
+    if (!key || !this.originTerminal) return;
+    const matches = new Set();
+    const members = this.activityLinks?.get(key) || [];
+    for (const m of members) {
+      if (m.terminalKey && !m.terminalKey.startsWith("hc:" + this.originTerminal + ":")) continue;
+      if (this.chatTarget(m).address === this.originTerminal) matches.add(m.bead);
+    }
+    if (matches.size === 1) return [...matches][0];
+    // A single chat can have worked on several beads. Only an explicit
+    // live label distinguishes its current assignment.
+    const label = terminals().find(t => t.address === this.originTerminal)?.labels?.["workgraph.bead"];
+    if (matches.has(label)) return label;
+  }
+
+  newDrawing(cx) {
+    const panel = this.canvasPanel, remote = this.remote;
+    if (!panel?.node || panel.loading || panel.snapshot) return;
+    panel.loading = true;
+    panel.error = "";
+    cx.spawn(async cx => {
+      try {
+        const node = panel.node;
+        const args = ["canvas", "new", "-json", "-title", node.title];
+        const result = await exec(home() + "/bin/amy", args, {timeout:20000});
+        if (panel !== this.canvasPanel || remote !== this.remote) return;
+        const id = !result.code && JSON.parse(result.stdout).id;
+        if (!/^[a-z2-7]{12}$/.test(id)) throw new Error();
+        this.showDrawing(node, id, false);
+      } catch {
+        panel.loading = false;
+        panel.error = "Could not confirm creation. Check the Canvas library before trying again.";
+        cx.notify();
+      }
+    });
+  }
+
+  showDrawing(node, id, attached) {
+    const project = this.remote.project;
+    this.remember();
+    run("pane.split", {direction:"right", mod:"amythest-canvas", props:{id, attached,
+      target:{project, key:this.remote.keys?.[project], bead:node.id, title:node.title}}});
+    closeOverlay(props().overlay);
+  }
+
+  openDrawingFor(cx, id) {
+    const source = this.remote.nodes.find(n => n.id === id);
+    const node = source && {id, title:source.title, href:this.remote.base + "/_strand?view=graph&project=" +
+      encodeURIComponent(this.remote.project) + "&bead=" + encodeURIComponent(id)};
+    this.pickDrawing(cx, node, "single");
+  }
+
   pickDrawing(cx, node, open, web = false) {
     this.beadPanel = this.routesPanel = null;
     this.activityKind = null;
@@ -541,6 +612,7 @@ export default class Strand extends View {
           }));
         }
         // Recheck membership and revision on the explicit open gesture.
+        if (open === "single") open = panel.items.length === 1 ? panel.items[0] : null;
         if (open && !panel.snapshot) {
           const item = panel.items.find(i => i.id === open.id && i.rev === open.rev);
           if (!item) panel.error = "The drawing changed. Check the latest revision.";
@@ -548,8 +620,7 @@ export default class Strand extends View {
             const r = await exec("/usr/bin/open", [item.editor]);
             if (r.code) panel.error = "Could not open the web editor.";
           } else {
-            run("pane.split", {direction:"right", mod:"amythest-canvas", props:{id:item.id}});
-            closeOverlay(props().overlay);
+            this.showDrawing(node, item.id, true);
             return;
           }
         }

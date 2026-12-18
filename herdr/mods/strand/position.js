@@ -14,7 +14,7 @@ export function readPosition(storage, space) {
   try {
     const entry = JSON.parse(storage.getItem(keyOf(space)));
     if (!entry || (!validKey(entry.key) && !field(entry.local))) return null;
-    return { key:entry.key, local:field(entry.local), scope:field(entry.scope), bead:field(entry.bead),
+    return { key:entry.key, reopen:entry.reopen === true, local:field(entry.local), scope:field(entry.scope), bead:field(entry.bead),
       activity:field(entry.activity), showDone:entry.showDone === true, view:viewport(entry.view) };
   } catch { return null; }
 }
@@ -28,7 +28,7 @@ export function writePosition(storage, space, entry) {
       return;
     }
     if (!validKey(entry.key) && !field(entry.local)) return;
-    const json = JSON.stringify({key:entry.key, local:field(entry.local), scope:field(entry.scope),
+    const json = JSON.stringify({key:entry.key, reopen:entry.reopen === true, local:field(entry.local), scope:field(entry.scope),
       bead:field(entry.bead), activity:field(entry.activity), showDone:!!entry.showDone, view:viewport(entry.view)});
     if (old !== json) storage.setItem(key, json);
   } catch { /* Navigation works without persistent storage. */ }
@@ -55,4 +55,11 @@ export function saveRemoteOnly(storage, data) {
     if (on !== readRemoteOnly(storage)) storage.setItem(REMOTE_ONLY, on ? "1" : "0");
   } catch { /* This window still follows the answer. */ }
   return on;
+}
+
+// Keep each graph's viewport when the user opens another project from Browse.
+export function projectPosition(storage, space, key) {
+  if (!space || !validKey(key)) return null;
+  const entry = readPosition(storage, space + ":project:" + key) || readPosition(storage, space);
+  return entry?.key === key ? entry : null;
 }

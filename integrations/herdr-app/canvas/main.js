@@ -6,13 +6,14 @@
 //   - pane ({id}): the canvas drawn natively, kept live. Drag the PNG chip
 //     onto a terminal, Finder or Messages; drop images on it to add them.
 //
-// All server access goes through `amy canvas`, so the mod holds no
+// All server access goes through `amy`, so the mod holds no
 // credentials. Snapshots land in .cache/ (hidden, so writing them does not
 // reload the mod) and images are read from there.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, props, theme, appHome, checking, closeOverlay, run, spaces, focused, writeTextFile } from "herdr";
+import { exec, props, theme, appHome, checking, closeOverlay, run, spaces, focused, panes, terminals, writeTextFile } from "herdr";
+import { sourcePane, projectBeads, suggestedTarget } from "./beads.js";
 import { binary } from "./config.js";
 import { drawElement, fit, bounds } from "./draw.js";
 import { pngDocument } from "./png.js";
@@ -49,6 +50,7 @@ function ago(iso) {
 export default class Canvas extends View {
   init(_p, cx) {
     const p = props() ?? {};
+    this.origin = p.origin || sourcePane(focused(), panes(), terminals());
     this.mode = p.id ? "pane" : "picker";
     this.error = "";
     this.note = "";
@@ -108,7 +110,7 @@ export default class Canvas extends View {
   }
 
   showPane(id) {
-    run("pane.split", { direction: "right", mod: MOD, props: { id } });
+    run("pane.split", { direction: "right", mod: MOD, props: { id, origin: this.origin } });
     this.close();
   }
 
@@ -222,6 +224,10 @@ export default class Canvas extends View {
 
   initPane(p, cx) {
     this.id = p.id;
+    this.target = p.attached ? null : p.target;
+    this.attached = p.attached && p.target;
+    this.search = InputState.new({ placeholder: "Filter by name or bead ID" });
+    this.search.on("change", (_, cx) => cx.notify());
     this.snap = null;
     this.view = null;
     this.size = null;
@@ -241,6 +247,7 @@ export default class Canvas extends View {
     this.textInput.on("blur", (_e, cx) => this.commitText(cx));
     if (checking()) return;
     this.refresh(cx);
+    if (p.target && !this.attached) this.chooseBead(cx);
     cx.timer.every(POLL_MS, (cx) => this.refresh(cx));
   }
 
@@ -574,6 +581,10 @@ export default class Canvas extends View {
   }
 
   keyDown(e, cx) {
+    if (this.picker) {
+      if (e.key === "escape" && !this.picker.saving) { this.picker = null; cx.notify(); }
+      return;
+    }
     if (this.textEdit) {
       if (e.key === "escape") {
         this.textInput.set_value(this.textEdit.existing?.text ?? "");
@@ -632,15 +643,106 @@ export default class Canvas extends View {
     });
   }
 
-  send(cx) {
-    cx.spawn(async (cx) => {
+  chooseBead(cx, project, catalog) {
+    if (this.picker?.saving) return;
+    this.commitText(cx);
+    this.search.set_value("");
+    const panel = this.picker = { loading: true };
+    cx.notify();
+    cx.spawn(async cx => {
       try {
-        await amy(["send", this.id]);
-        this.flash(cx, "Sent — the agent can read it now");
+        const strand = async (...args) => {
+          const r = await exec(binary, ["strand", ...args], {timeout:20000});
+          if (r.code) throw new Error("Cannot read Strand. Check your sign-in.");
+          return JSON.parse(r.stdout);
+        };
+        let suggestion = this.target;
+        if (!catalog) {
+          const origin = this.origin;
+          if (!suggestion && origin && terminals().some(t => t.state === "live" &&
+              t.address === origin.address && t.created_ms === origin.created)) {
+            try {
+              suggestion = JSON.parse(await amy(["context", "-terminal", origin.address,
+                "-created", String(origin.created), "-provider", origin.provider || ""]));
+            } catch { /* Manual selection still works without a collector. */ }
+          }
+          catalog = await strand();
+          if (!catalog.projects?.length || !catalog.keys) throw new Error("No signed-in Strand projects available.");
+          if (catalog.projects.includes(suggestion?.project) &&
+              (!suggestion.key || suggestion.key === catalog.keys[suggestion.project])) project = suggestion.project;
+        }
+        if (this.picker !== panel) return;
+        panel.catalog = catalog;
+        if (project) {
+          panel.project = project;
+          panel.items = projectBeads(await strand("-project", project), project, catalog.keys[project]);
+          panel.selected = suggestedTarget(panel.items, suggestion);
+        }
       } catch (e) {
-        this.flash(cx, String(e.message || e));
+        panel.error = String(e.message || e);
+      }
+      panel.loading = false;
+      if (this.picker === panel) cx.notify();
+    });
+  }
+
+  attachBead(cx, panel) {
+    if (panel !== this.picker || panel.saving || !panel.selected) return;
+    if (!this.snap || this.busy()) return this.flash(cx, "Wait for the drawing to finish saving.");
+    const target = panel.selected, rev = this.snap.rev;
+    panel.saving = true;
+    panel.error = "";
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        await amy(["link-bead", this.id, "-project", target.project, "-key", target.key,
+          "-bead", target.bead, "-rev", String(rev)], 30000);
+        this.attached = target;
+        this.target = null;
+        this.picker = null;
+        this.flash(cx, "Attached to " + target.title);
+      } catch (e) {
+        panel.saving = false;
+        panel.error = String(e.message || e);
+        cx.notify();
       }
     });
+  }
+
+  attachmentPanel(t) {
+    const panel = this.picker, {selected, catalog, project, saving} = panel;
+    const box = v_flex().flex_none().px(10).py(8).gap(6).text_color(t.foreground).text_size(12)
+      .border_b_1().border_color(t.border ?? t.dim);
+    const bar = h_flex().items_center().gap(6)
+      .child(div().flex_1().truncate().font_semibold().child(panel.loading ? "Finding beads…" : project || "Choose a project"));
+    if (!saving) {
+      if (project) bar.child(this.button(t, "projects", "Projects", cx => this.chooseBead(cx, null, catalog)));
+      bar.child(this.button(t, "cancel-attach", "Cancel", cx => { this.picker = null; cx.notify(); }));
+    }
+    box.child(bar);
+    if (panel.error) box.child(div().child(panel.error));
+    if (panel.loading || !catalog) return box;
+    if (selected) {
+      return box.child(h_flex().items_center().gap(6)
+        .child(div().flex_1().truncate().child(selected.title).tooltip(selected.title + " · " + selected.bead))
+        .when(!saving, d => d.child(this.button(t, "change-bead", "Change", cx => {
+          panel.selected = null; panel.error = ""; cx.notify();
+        })))
+        .child(this.button(t, "confirm-attach", saving ? "Attaching…" : "Attach", cx => this.attachBead(cx, panel),
+          b => b.bg(ACCENT).text_color("#ffffff").border_color(ACCENT))));
+    }
+    const q = this.search.value().trim().toLowerCase();
+    const items = (project ? panel.items || [] : catalog.projects)
+      .filter(x => (project ? x.title + " " + x.bead : x).toLowerCase().includes(q));
+    box.child(Input.new(this.search).w_full().h(28).text_size(13).text_color(t.foreground));
+    return box.child(v_flex().id("bead-options").h(122).overflow_y_scrollbar()
+      .when(!items.length, d => d.child(div().text_color(t.dim).child("No matching open items")))
+      .children(items.map((x, i) => div().id("choice-" + i).flex_none().h(30).py(5).truncate()
+        .cursor_pointer().hover(d => d.bg(t.hover)).child(project ? x.title + "  ·  " + x.bead : x)
+        .on_click((_, cx) => {
+          if (!project) return this.chooseBead(cx, x, catalog);
+          panel.selected = x; panel.error = ""; cx.notify();
+        }))));
   }
 
   button(t, id, text, onClick, extra) {
@@ -778,7 +880,11 @@ export default class Canvas extends View {
       .when(!!s?.png, (d) =>
         d.child(this.button(t, "png", "PNG ⇲", null, (b) => b.drag_paths([s.png]).on_click((_e, cx) => this.flash(cx, "Drag this onto a terminal, Finder or Messages")))),
       )
-      .child(this.button(t, "send", "Send to agent", (cx) => this.send(cx), (b) => b.bg(ACCENT).text_color("#ffffff").border_color(ACCENT)));
+      .child(this.button(t, "attach", this.attached ? "Attached ✓" : "Attach to bead", (cx) => {
+        if (!this.picker) this.chooseBead(cx);
+        else if (!this.picker.saving) { this.picker = null; cx.notify(); }
+      }, b => b.bg(ACCENT).text_color("#ffffff").border_color(ACCENT)
+        .tooltip(this.attached ? this.attached.project + " · " + this.attached.title : "Choose a Strand bead")));
 
     let surface = div()
       .id("surface")
@@ -844,6 +950,7 @@ export default class Canvas extends View {
       .size_full()
       .bg(t.background)
       .child(header)
+      .when(!!this.picker, d => d.child(this.attachmentPanel(t)))
       .child(surface)
       .when(footer.length > 0, (d) =>
         d.child(div().flex_none().px(10).py(5).text_size(11).text_color(t.foreground).bg(t.background).border_t_1().border_color(t.border ?? t.dim).child(footer.join("  ·  "))),

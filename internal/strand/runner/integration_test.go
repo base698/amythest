@@ -105,9 +105,18 @@ func TestRealStore(t *testing.T) {
 	}
 	wg.Wait()
 	r := l.runner()
-	l.settled(r, 1)
-	l.sweep(r)
+	// The second recovery sweep can see the lead's delegation before
+	// it reaches the child. Only sweep again if the child hasn't started.
+	recovered, err := r.Runs()
+	l.must(err)
+	if len(recovered) == 1 {
+		l.settled(r, 1)
+		l.sweep(r)
+	}
 	runs := l.settled(r, 2)
+	if runs[0].Bead.Bead != "wg-lead" || runs[1].Bead.Bead != "wg-child" || runs[1].Order.Parent != runs[0].Ref() {
+		t.Fatalf("unexpected delegation after recovery: %+v", runs)
+	}
 	if out := l.sweep(r); len(out.Launched) != 0 || len(out.Waiting) != 1 {
 		t.Fatalf("the open child released its dependent: %+v", out)
 	}

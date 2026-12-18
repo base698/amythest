@@ -40,6 +40,8 @@ const canvasUsage = `amy canvas: draw with an agent.
                                     add content; the editor places it
   amy canvas export ID [-svg] [-o PATH|-]
                                     save the PNG (or SVG) and print its path
+  amy canvas link-bead ID -rev N -project NAME -key KEY -bead ID
+                                    attach this revision to a verified Strand bead
   amy canvas attach ID              export the PNG into the Messages hub
 
 ID can be a full canvas id or "last" (the most recently changed canvas).
@@ -81,6 +83,13 @@ func canvasCommand(args []string) error {
 	card := fs.String("card", "", "card id on the board")
 	all := fs.Bool("all", false, "list: every workspace")
 	pane := fs.Bool("pane", false, "new: show it in a Herdr pane")
+	project := fs.String("project", "", "Strand project")
+	key := fs.String("key", "", "account-specific Strand project key")
+	bead := fs.String("bead", "", "exact bead ID")
+	rev := fs.Int64("rev", -1, "current drawing revision")
+	terminal := fs.String("terminal", "", "Herdr terminal ID")
+	created := fs.Int64("created", 0, "Herdr terminal creation time")
+	provider := fs.String("provider", "", "provider session ID")
 	dir := fs.String("dir", "", "snapshot: cache folder")
 	opsFile := fs.String("file", "", "ops: JSON file of element edits")
 	rmFile := fs.Bool("rm", false, "ops: remove -file after reading it")
@@ -117,6 +126,23 @@ func canvasCommand(args []string) error {
 	}
 
 	switch op {
+	case "context":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		dir := os.Getenv("AMYTHEST_COLLECTOR_STATE")
+		if dir == "" {
+			dir = filepath.Join(home, ".local/state/amythest-collector")
+		}
+		return printJSON(canvasContext(dir, *terminal, *created, *provider))
+	case "link-bead":
+		if len(positional) != 1 {
+			return errors.New("expected one drawing ID")
+		}
+		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		return apiclient.LinkCanvasToBead(ctx, cfg, *key, *project, *bead, positional[0], *rev)
 	case "list", "ls":
 		ws := *workspace
 		if ws == "" && !*all {

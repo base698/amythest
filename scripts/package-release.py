@@ -27,6 +27,9 @@ def payload(version):
         path = Path(name)
         if path.suffix in (".py", ".js", ".svg", ".json", ".md") and not path.name.startswith("test_"):
             files.append(name)
+    for name in output("git", "ls-files", "integrations/herdr-app/canvas").splitlines():
+        if name.endswith((".js", ".swift", "/mod.json")) and not name.endswith((".test.js", "/config.js")):
+            files.append(name)
     for name in files:
         path = ROOT / name
         if path.is_symlink() or not path.is_file():

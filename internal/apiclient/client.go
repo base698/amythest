@@ -123,9 +123,18 @@ func (c *Client) ensureSession(ctx context.Context, force bool) (*session, error
 // carry the session's CSRF token. On 401/403 it re-logs-in once and
 // retries, mirroring kanban.py.
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
-	sess, err := c.ensureSession(ctx, false)
-	if err != nil {
-		return err
+	return c.doWithSession(ctx, method, path, body, out, nil)
+}
+
+// A write derived from an account-specific selection must never be replayed
+// under a new login. A pinned session either succeeds or returns the error.
+func (c *Client) doWithSession(ctx context.Context, method, path string, body, out any, pinned *session) error {
+	sess := pinned
+	if sess == nil {
+		var err error
+		if sess, err = c.ensureSession(ctx, false); err != nil {
+			return err
+		}
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		var reader io.Reader
@@ -152,7 +161,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		if err != nil {
 			return wrapUnavailableTransport(err)
 		}
-		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && attempt == 0 {
+		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && attempt == 0 && pinned == nil {
 			resp.Body.Close()
 			if sess, err = c.ensureSession(ctx, true); err != nil {
 				return err

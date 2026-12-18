@@ -22,7 +22,7 @@ function element() {
     if (name === "when") return (on, fn) => { if (on) fn(proxy); return proxy; };
     if (name === "child") return c => { el.children_.push(c); return proxy; };
     if (name === "children") return list => { el.children_.push(...list); return proxy; };
-    if (["id", "tooltip", "on_click", "opacity"].includes(name)) return v => { el[name + "_"] = v; return proxy; };
+    if (["id", "tooltip", "on_click", "on_size_change", "opacity"].includes(name)) return v => { el[name + "_"] = v; return proxy; };
     if (String(name).endsWith("_")) return undefined;
     return () => proxy;
   } });
@@ -42,7 +42,7 @@ globalThis.host = {
   api: {
     home: () => "/synthetic", appHome: () => "/synthetic", checking: () => false, nextCommand: () => new Promise(() => {}),
     agents: () => server.agents || [], panes: () => server.panes || [], terminals: () => server.terminals || [],
-    spaces: () => server.spaces || [], focused: () => null,
+    spaces: () => server.spaces || [], focused: () => server.focused || null,
     props: () => ({}), settings: () => ({}), theme: () => ({}),
     run: (...action) => server.actions.push(action), closeOverlay: () => server.actions.push("close"),
     hc: async (...args) => server.actions.push(args),
@@ -691,4 +691,79 @@ test("ordinary opens show areas and let the same account resume a saved graph", 
     await reply(find("Alpha"),project("Alpha","b"));
     assert.doesNotMatch(screen(),/Resume Alpha/);
   } finally { delete server.spaces; }
+});
+
+test("clicking a project restores the group, selection and viewport across projects and side-panel resizes", async () => {
+  server.spaces = [{id:"desk", active:true, tabs:[]}];
+  server.store = new Map();
+  const areas = [{name:"Area", projects:["Alpha","Beta"],items:[]}];
+  async function browse() {
+    await reply(find(""),{...list("a",["Alpha","Beta"]),areas});
+    await reply(find("Alpha"),nested);
+    await reply(find("Beta"),project("Beta"));
+  }
+  try {
+    const {ui,cx} = view();
+    await browse();
+    await tap(ui,cx,"project-0");
+    await reply(find("Alpha"),nested);
+    ui.serverScope("inner",cx);
+    ui.inspectServer(ui.serverView.nodes.find(n => n.id === "x"),cx);
+    await reply(server.calls[0],[]);
+    const position = {x:-480,y:38,z:1.4};
+    ui.view = position;
+    ui.showDone = true;
+    await tap(ui,cx,"server");
+    await browse();
+    await tap(ui,cx,"project-1");
+    await reply(find("Beta"),project("Beta"));
+    await tap(ui,cx,"server");
+    await browse();
+    await tap(ui,cx,"project-0");
+    await reply(find("Alpha"),nested);
+    assert.equal(ui.scope,"inner");
+    assert.equal(ui.beadPanel.node.id,"x");
+    assert.equal(ui.showDone,true);
+    const el = all(ui.render(cx)).find(e => e.id_ === "surface");
+    for (const width of [780,450,900]) {
+      el.on_size_change_({width,height:650},cx);
+      assert.deepEqual(ui.view,position);
+    }
+    await reply(server.calls[0],[]);
+    ui.serverBack(cx);
+    ui.render(cx);
+    ui.serverScope("inner",cx);
+    assert.deepEqual(ui.view,position);
+    ui.render(cx);
+    const reopened = view();
+    await reply(find(""),{...list("a",["Alpha","Beta"]),areas});
+    assert.deepEqual(pending(),["Alpha"]);
+    await reply(find("Alpha"),nested);
+    assert.equal(reopened.ui.scope,"inner");
+    assert.deepEqual(reopened.ui.view,position);
+    await tap(reopened.ui,reopened.cx,"server");
+    await browse();
+    const again = view();
+    await browse();
+    assert.match(again.screen(),/Browse by area/);
+  } finally { delete server.spaces; }
+});
+
+test("the Browse Canvas shortcut opens the current session's sole drawing with the exact target", async () => {
+  server.spaces = [{id:"desk",active:true,tabs:[{id:"tab"}]}];
+  server.panes = [{tab:"tab",pane:"p",terminal:"t",app:"codex"}];
+  server.terminals = [{address:"t",state:"live",created_ms:42}];
+  server.focused = {space:"desk",pane:"p"};
+  server.links = [[key("a","Alpha"),[{space:"desk",bead:"w",provider:"Codex",id:"codex:session",terminalKey:"hc:t:42"}]]];
+  try {
+    const {ui,cx} = await loaded();
+    await tap(ui,cx,"canvas-project-0");
+    await reply(find("Alpha"),project("Alpha"));
+    assert.equal(server.calls[0].bead,"w");
+    await reply(server.calls[0],{base,project:"Alpha",bead:"w",items:[{id:"abcdefghijkl",title:"Plan",rev:1}]});
+    assert.deepEqual(server.actions,[["pane.split",{direction:"right",mod:"amythest-canvas",
+      props:{id:"abcdefghijkl",attached:true,target:{project:"Alpha",key:key("a","Alpha"),bead:"w",title:"Private title"}}}],"close"]);
+    server.terminals[0].created_ms++;
+    assert.equal(ui.currentBead("Alpha"),undefined);
+  } finally { for(const k of ["spaces","panes","terminals","focused","links"]) delete server[k]; }
 });

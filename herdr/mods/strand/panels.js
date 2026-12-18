@@ -275,7 +275,9 @@ function canvas(ui, c) {
       if (ui.pendingView) {
         ui.view = ui.pendingView;
         ui.pendingView = null;
-      } else ui.fit(false);
+      } else if (!ui.serverView || !ui.view) ui.fit(false);
+      else if (ui.measureGraph) ui.fit(true);
+      ui.measureGraph = false;
       cx.notify();
     })
     .on_mouse_down("left", (e, cx) => { ui.drag = { ...e.position, view: ui.view }; ui.handle.focus(); cx.notify(); })
@@ -625,7 +627,7 @@ function drawingRail(ui, c) {
   if (!node) return body.child(list.child(text("Select a bead to see its drawings.").text_color(c.muted))
     .children(ui.serverView.nodes.filter(n => !n.child).map(n => row().id("canvas-for-" + n.id)
       .cursor_pointer().h(44).px(10).rounded(6).bg(c.raised).hover(d => d.bg(c.hover))
-      .tooltip(n.title).on_click((_, cx) => ui.pickDrawing(cx, n))
+      .tooltip(n.title).on_click((_, cx) => ui.pickDrawing(cx, n, "single"))
       .child(text(n.title).flex_1()).child(icon("chevron-right", c.muted, 14)))));
   return body.child(list.child(text(node.title).font_semibold().tooltip(node.title))
     .child(button(c, "canvas-bead", "View bead ↗", cx => ui.openServerURL(node.href, cx)))
@@ -635,6 +637,8 @@ function drawingRail(ui, c) {
       .children(related.map((ref, i) => button(c, "canvas-related-" + i, "View card in " + ref.project + " ↗",
         cx => ui.openServerURL(ref.href, cx))))
       .child(button(c, "canvas-library", "Open Canvas library ↗", cx => ui.openServerURL(ui.remote.base.slice(0,-"/kanban".length) + "/canvas/", cx))))
+    .when(!!items && !loading && !snapshot && !error && ui.remote.nodes.find(n => n.id === node.id)?.column !== "done",
+      d => d.child(button(c, "new-drawing", "New canvas", cx => ui.newDrawing(cx), !items.length)))
     .when(items?.length === 0 && !error && !snapshot, d => d.child(div().child("No drawings attached to this bead.").text_color(c.muted)))
     .children((items || []).map(item => v_flex().p(10).rounded(8).gap(8).border_1().border_color(c.border)
       .child(text(item.title).font_medium().tooltip(item.title))
@@ -704,7 +708,7 @@ function beadRail(ui, c) {
       .when(!!reader, d => d.child(div().child(reader).text_size(12)))
       .child(row().gap(8)
         .child(button(c, "web-bead", "Open in Amythest ↗", cx => ui.openServerURL(node.href, cx)))
-        .child(button(c, "bead-canvas", "Canvas", cx => ui.pickDrawing(cx, node))))
+        .child(button(c, "bead-canvas", "Canvas", cx => ui.pickDrawing(cx, node, "single"))))
       .when(!!files.length, d => d.child(text("Artifacts · " + files.length).font_semibold()))
       .children(files.map((f,i) => row().id("attached-" + i).cursor_pointer().h(36).gap(7)
         .tooltip(f.target).on_click((_, cx) => ui.openFile(f, cx))
@@ -782,6 +786,7 @@ function projectBrowser(ui, c, data) {
 
   function projectRow(name, nested = false, heading = null) {
     const summary = state(name);
+    const current = ui.currentBead(name);
     const stack = ui.width < (heading ? 1020 : 690);
     const title = heading || text(name).font_medium().text_size(14);
     return row().id("project-" + catalog.get(name)).min_h(46).py(8).px(nested ? 28 : 14).gap(10)
@@ -791,6 +796,8 @@ function projectBrowser(ui, c, data) {
         .child(title.when(!stack, d => d.flex_1()))
         .child(summary ? counts(ui, c, summary, {id:name}) :
           text(ui.summaries.has(name) ? "Counts unavailable" : "Loading…").text_color(c.muted)))
+      .when(!!current, d => d.child(button(c, "canvas-project-" + catalog.get(name), "Canvas",
+        cx => ui.readServer(cx, name, "", null, null, false, current)).tooltip("Open the current session’s drawing")))
       .child(icon("chevron-right", c.muted));
   }
 
@@ -869,9 +876,9 @@ function serverPanel(ui, c) {
     .when(!!scene.board, d => d.child(button(c, "server-cards", scene.board + " cards", cx => ui.readServer(cx, scene.board))))
     .when(!!scene.archived, d => d.child(button(c, "server-done", (ui.showDone ? "Hide " : "Show ") + scene.archived + " done",
       cx => { ui.showDone = !ui.showDone; ui.serverScope(ui.scope, cx); }, !!ui.showDone)))
-    .when(scene.nodes.some(n => !n.child), d => d.child(button(c, "canvases", "Canvas", cx => {
+    .when(scene.nodes.some(n => !n.child) || !!ui.currentBead(data.project), d => d.child(button(c, "canvases", "Canvas", cx => {
       if (ui.canvasPanel) ui.canvasPanel = null;
-      else ui.pickDrawing(cx);
+      else ui.openDrawingFor(cx, ui.beadPanel?.node.id || ui.currentBead(data.project));
     }, !!ui.canvasPanel)))
     .when(strandGraph(data), d => d.child(button(c, "handoffs", "Handoffs", cx => {
       if (ui.routesPanel) ui.routesPanel = null;

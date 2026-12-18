@@ -41,7 +41,7 @@ def main():
     # The canvas mod: Cmd+Shift+C picker, and native canvas panes beside terminals.
     canvas = home / "mods" / "amythest-canvas"
     canvas.mkdir(parents=True, exist_ok=True)
-    for name in ("main.js", "draw.js", "edit.js", "geometry.js", "png.js", "copy-png.swift", "mod.json"):
+    for name in ("main.js", "beads.js", "draw.js", "edit.js", "geometry.js", "png.js", "copy-png.swift", "mod.json"):
         shutil.copy2(root / "integrations/herdr-app/canvas" / name, canvas / name)
     if sys.platform == "darwin":
         helper = canvas / ".copy-png-next"

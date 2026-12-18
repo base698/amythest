@@ -13,7 +13,7 @@ test("positions restore only within a workspace and a verified project list", ()
   writePosition(memory, "a", {...saved, title:"private", id:"private", view:{...saved.view, extra:"private"}});
   assert.ok(!JSON.stringify([...local.values()]).includes("private"));
   const entry = readPosition(memory,"a");
-  assert.deepEqual(entry,{...saved,local:""});
+  assert.deepEqual(entry,{...saved,local:"",reopen:false});
   assert.equal(readPosition(memory,"b"),null);
   const list = {projects:["demo"], keys:{demo:key}};
   assert.equal(restoredProject(list, entry),"demo");

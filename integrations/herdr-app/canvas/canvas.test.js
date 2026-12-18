@@ -5,20 +5,24 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import vm from "node:vm";
+import * as beads from "./beads.js";
 import { pngDocument } from "./png.js";
 
 // Run with node --experimental-vm-modules --test integrations/herdr-app/canvas/*.test.js
 test("picker creates in Herdr by default; browser opening requires an explicit action", async () => {
   const opened = [], panes = [], calls = [], jobs = [];
   const context = vm.createContext({});
+  let answer = () => ({ id: "canvas123", url: "https://example.test/canvas/canvas123" });
   const values = {
     "gpui-kit": { View: class {}, div() {} },
     "gpui-base": { v_flex() {}, h_flex() {}, InputState: {}, Input: {} },
     herdr: {
-      exec: async (_bin, args) => { calls.push(args); return { code: 0, stdout: JSON.stringify({ id: "canvas123", url: "https://example.test/canvas/canvas123" }) }; },
+      exec: async (_bin, args) => { calls.push(args); return { code: 0, stdout: JSON.stringify(answer(args)) }; },
+      panes: () => [], terminals: () => [{address:"t1", created_ms:42, state:"live"}],
       props: () => ({ overlay: "picker" }), theme() {}, appHome: () => "/tmp/test-home",
       checking: () => true, closeOverlay() {}, run: (_command, args) => panes.push(args), spaces() {}, focused() {}, writeTextFile() {},
     },
+    "./beads.js": beads,
     "./config.js": { binary: "amy" },
     "./draw.js": { drawElement() {}, fit() {}, bounds() {} },
     "./png.js": { pngDocument },
@@ -51,6 +55,41 @@ test("picker creates in Herdr by default; browser opening requires an explicit a
   assert.equal(opened.length, 1);
   canvas.pick(cx, true);
   assert.equal(opened.at(-1), canvas.items[0].url);
+
+  const catalog = {viewer:"amythest",projects:["Alpha"],keys:{Alpha:"key"}};
+  answer = args => args[0] === "strand" ? (args.length === 1 ? catalog :
+    {...catalog, project:"Alpha", nodes:[{id:"x",title:"Current"},{id:"y",title:"Other"}]}) :
+    args[1] === "context" ? {project:"Alpha",bead:"x"} : {};
+  canvas.origin = {address:"t1", created:42};
+  canvas.search = {set_value() {}};
+  canvas.id = "abcdefghijkl";
+  canvas.snap = {rev:7};
+  canvas.pending = {upsert:new Map(),delete:new Set()};
+  cx.timer = { after() {} };
+  canvas.chooseBead(cx);
+  await Promise.all(jobs);
+  assert.equal(canvas.picker.selected.bead, "x");
+  assert.ok(!calls.some(c => c[1] === "link-bead"));
+  canvas.attachBead(cx,canvas.picker);
+  canvas.attachBead(cx,canvas.picker);
+  await Promise.all(jobs);
+  assert.equal(calls.filter(c => c[1] === "link-bead").length,1);
+  assert.deepEqual(Array.from(calls.at(-1)), ["canvas","link-bead","abcdefghijkl","-project","Alpha","-key","key","-bead","x","-rev","7"]);
+  assert.equal(canvas.attached.title, "Current");
+  assert.ok(!calls.some(c => c[1] === "send"));
+});
+
+test("Canvas ignores closed beads, duplicate targets, stale sign-ins and stale panes", () => {
+  const data = {viewer:"amythest",project:"P",keys:{P:"k"},nodes:[{id:"x",title:"OK"},{id:"y",title:"Closed",column:"done"}]};
+  const items = beads.projectBeads(data,"P","k");
+  assert.equal(items.length,1);
+  assert.throws(() => beads.projectBeads(data,"P","wrong"));
+  assert.equal(beads.suggestedTarget(items,{project:"P",bead:"y"}),null);
+  assert.equal(beads.suggestedTarget([...items,...items],items[0]),null);
+  assert.equal(beads.suggestedTarget(items,{...items[0],key:"other"}),null);
+  const panes = [{pane:"p",terminal:"t"}], t = {address:"t",state:"live",created_ms:123};
+  assert.equal(beads.sourcePane({pane:"p"},panes,[t]).created,123);
+  assert.equal(beads.sourcePane({pane:"p"},panes,[{...t,state:"gone"}]),null);
 });
 
 test("PNG includes the entire latest scene, escaping text and excluding deleted elements", () => {

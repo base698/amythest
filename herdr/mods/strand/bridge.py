@@ -33,7 +33,7 @@ def session_matches(graphs, roots, refs=None):
             if refs is None:
                 # Activity needs only the identity for a direct match. Never
                 # pass launch data, file paths or a command to the counter.
-                if m.get("bead") and m["provider"] != "Test" and not m.get("queued"):
+                if m.get("bead") and m.get("beadStatus") != "closed" and m["provider"] != "Test" and not m.get("queued"):
                     result.append(dict(bead=m["bead"], space=graph["space"], provider=m["provider"],
                                        id=m["id"], terminalKey=m.get("terminalKey")))
             elif (parent.get("epic"), m.get("bead")) in wanted:

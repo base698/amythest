@@ -168,30 +168,7 @@ func readStrand(ctx context.Context, cfg Config, project, bead string, areas boo
 			}
 		}
 	} else if bead != "" {
-		var data struct {
-			Project       string         `json:"project"`
-			Nodes         []StrandDetail `json:"nodes"`
-			CanvasProject string         `json:"canvas_project_id"`
-			Revision      string         `json:"revision"`
-		}
-		err = c.do(ctx, http.MethodGet, path+"?project="+url.QueryEscape(project), nil, &data)
-		if err == nil {
-			if data.Project != project {
-				return StrandView{}, errors.New("unexpected Strand project response")
-			}
-			for i := range data.Nodes {
-				if data.Nodes[i].ID == bead {
-					if view.Bead != nil {
-						return StrandView{}, errors.New("ambiguous bead")
-					}
-					view.Project, view.Bead = data.Project, &data.Nodes[i]
-					view.canvasProject, view.canvasRevision = data.CanvasProject, data.Revision
-				}
-			}
-			if view.Bead == nil {
-				return StrandView{}, errors.New("bead not found in project")
-			}
-		}
+		return c.strandBead(ctx, view, project, bead)
 	} else {
 		var data struct {
 			Project string       `json:"project"`
@@ -204,6 +181,37 @@ func readStrand(ctx context.Context, cfg Config, project, bead string, areas boo
 		if err == nil {
 			view.Project, view.Nodes = data.Project, data.Nodes
 			view.Keys = strandKeys(ctx, c, project)
+		}
+	}
+	if err != nil {
+		return StrandView{}, errors.New("Cannot read Strand. Check the endpoint, sign-in and project access.")
+	}
+	return view, nil
+}
+
+func (c *Client) strandBead(ctx context.Context, view StrandView, project, bead string) (StrandView, error) {
+	var data struct {
+		Project       string         `json:"project"`
+		Nodes         []StrandDetail `json:"nodes"`
+		CanvasProject string         `json:"canvas_project_id"`
+		Revision      string         `json:"revision"`
+	}
+	err := c.do(ctx, http.MethodGet, "/kanban/api/strand?project="+url.QueryEscape(project), nil, &data)
+	if err == nil {
+		if data.Project != project {
+			return StrandView{}, errors.New("unexpected Strand project response")
+		}
+		for i := range data.Nodes {
+			if data.Nodes[i].ID == bead {
+				if view.Bead != nil {
+					return StrandView{}, errors.New("ambiguous bead")
+				}
+				view.Project, view.Bead = data.Project, &data.Nodes[i]
+				view.canvasProject, view.canvasRevision = data.CanvasProject, data.Revision
+			}
+		}
+		if view.Bead == nil {
+			return StrandView{}, errors.New("bead not found in project")
 		}
 	}
 	if err != nil {

@@ -8,7 +8,9 @@ See the [command guide](strand-commands.md) to choose between `amy`,
 
 ## Boards and their Strands
 
-In Herdr, press **⌘⇧G** to open **Browse by area** for the connected
+In Herdr, press **⌘⇧G** to open Strand. If you closed it on a graph,
+the shortcut reopens that graph in this workspace. Select **Amythest**
+to return to **Browse by area** for the connected
 [Amythest home page](strand-views.md). Areas with working agents come first,
 followed by decisions and reviews, pinned work, projects in progress and
 follow-ups. Within each group, Herdr keeps your Browse order. **Other areas**
@@ -17,7 +19,9 @@ area remain accessible under **Other projects**.
 
 Select a star or a link marked **↗** to open that item in Amythest. Use
 **Now ↗** or **Focus ↗** for a broader view. Choose **Resume** to return to
-your last graph in this workspace. If Browse hasn't been configured, the
+your last graph in this workspace. Selecting a project by name also restores
+its last group, bead, zoom and pan for this workspace and account. Use
+**Fit** to center the graph again. If Browse hasn't been configured, the
 panel keeps the project list and its previous automatic resume behavior.
 
 The **Workspaces** row shows open Herdr spaces with their unsettled tab
@@ -328,6 +332,22 @@ Local sessions, graph edits and queue recovery still use the Python 3
 bridge, `hc` and `bd`. Keep existing data separate from the mod source.
 The mod's session launcher owns its own queue. Do not point a second
 launcher at that project.
+
+## Attach a drawing in Herdr
+
+Install the companion mod with
+`python3 scripts/install-herdr-strand.py --canvas "$HOME/bin/amy"`.
+From a session, press **⌘⇧C**, create or open a drawing, then choose
+**Attach to bead**. Check the suggested project and bead and select
+**Attach**. Use **Change** to pick another bead or **Projects** to switch
+projects. Without a unique live session match, select a project and a bead.
+
+In **⌘⇧G**, select **Canvas** on the current session’s project row or
+inside its graph. A selected bead takes priority within the graph. A single
+drawing opens directly. For multiple drawings, choose one from the list.
+**New canvas** opens a blank drawing with the bead ready for confirmation.
+Attaching links the live drawing. Publishing review evidence and running
+`amy canvas send` remain separate actions.
 
 ## Canvas notices in Herdr
 

@@ -62,6 +62,17 @@ class StrandInstall(unittest.TestCase):
         self.assertEqual(self.keys.read_text(), old)
         self.assertEqual(self.cli.read_text(), "mine")
 
+    def test_optional_canvas_preserves_keys_and_backs_up_the_previous_mod(self):
+        self.keys.write_text('{"global":{"cmd-shift-c":"mine"}}')
+        self.install("--copy", "--canvas", sys.executable)
+        mod = self.app / "mods/amythest-canvas"
+        self.assertIn("Attach to bead", (mod / "main.js").read_text())
+        self.assertTrue((mod / "beads.js").is_file())
+        self.assertIn(json.dumps(sys.executable), (mod / "config.js").read_text())
+        self.assertEqual(json.loads(self.keys.read_text())["global"]["cmd-shift-c"], "mine")
+        self.install("--copy", "--canvas", sys.executable)
+        self.assertTrue(list((self.app / ".strand-backup").glob("*/amythest-canvas/main.js")))
+
     def test_missing_or_invalid_defaults_stop_before_install(self):
         for invalid in (None, "{", '{"global":[]}'):
             if invalid:
