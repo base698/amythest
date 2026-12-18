@@ -13,7 +13,7 @@ order, wherever it is typed.
 | `task` | task lines inside notes | FTS5 retrieval index |
 | `card` | legacy Markdown board cards, by card ID, title and body | FTS5 retrieval index |
 | `file` | non-Markdown vault files (images, PDFs, STL…), by path and file name; contents are not indexed | vault snapshot |
-| `bead` | Strand beads: ID, legacy card aliases, title, description, acceptance, labels | the caller's verified Strand publications |
+| `bead` | Strand beads: ID, legacy card aliases, title, description, acceptance, labels | the caller's verified Strand publications, and the snapshot views in `AMYTHEST_STRAND_VIEWS` (for a project the live library serves, ID and title only) |
 | `work` | agent Work: chats, commits, artifacts (by path) and observations, plus Work documents published to a Strand project | `work.db` FTS5 + Strand publications |
 | `message` | Messages published to a Strand project; **only when asked for** (`type:message` or `kind=message`) | the caller's Strand publications |
 
@@ -67,6 +67,12 @@ edit or attach permission.
   private mode there is one login user, the owner (`AMYTHEST_USERNAME`), and a
   reader token searches with the owner's read grants. Outside private mode a
   reader token sees no Strand records.
+- Snapshot views (`AMYTHEST_STRAND_VIEWS`) are readable by the private-mode
+  login user, as on the Strand page, so their beads are searchable by a
+  session and by a reader token acting as the owner. Every client reads the
+  same snapshot file, so results match; a bead newer than the snapshot
+  appears once the snapshot is refreshed. Board views are not a bead source:
+  their cards are already in the vault index.
 - Grants are applied by each source **before** ranking, counting and limiting,
   so a forbidden result can never take a place on the page.
 - Strand records are rebuilt from verified publications under the vault lock.

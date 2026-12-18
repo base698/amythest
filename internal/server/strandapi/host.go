@@ -56,6 +56,10 @@ type Handler struct {
 	// loaded for this request.
 	Search    func(r *http.Request, who access.Identity, records []notelinks.Record) ([]search.Hit, error)
 	notesLoad notesLoad
+	// Snapshot views (alias to path) and the aliases the live library
+	// serves, for ViewRecords. Board views are not here.
+	viewSources map[string]string
+	viewLive    map[string]bool
 }
 
 // New constructs a Strand Handler bound to the given Host.

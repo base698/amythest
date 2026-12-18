@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -92,12 +93,15 @@ func (s *Server) GlobalSearch(ctx context.Context, who access.Identity, q string
 			return s.searchCache.get(who, func() ([]notelinks.Record, error) {
 				records, err := s.strandAPI.SearchRecords(ctx, who)
 				if errors.Is(err, notelinks.ErrInvalid) {
-					// A missing or unreadable publication hides beads; it does
-					// not fail the notes search.
+					// A missing or unreadable publication hides its records;
+					// it does not fail the search.
 					slog.Warn("search: strand records unavailable", "err", err)
-					return nil, nil
+					records, err = nil, nil
 				}
-				return records, err
+				if err != nil {
+					return nil, err
+				}
+				return append(records, s.strandAPI.ViewRecords()...), nil
 			})
 		}
 	}
@@ -178,5 +182,7 @@ func (s *Server) strandSearch(r *http.Request, who access.Identity, records []no
 	if err != nil {
 		return nil, search.ErrQuery
 	}
-	return s.search(q, o, nil, func() ([]notelinks.Record, error) { return records, nil })
+	return s.search(q, o, nil, func() ([]notelinks.Record, error) {
+		return append(slices.Clip(records), s.strandAPI.ViewRecords()...), nil
+	})
 }

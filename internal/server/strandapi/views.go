@@ -55,6 +55,13 @@ func (s *Handler) MountViews(raw string) {
 	s.mountStrandCanvas(sources)
 	s.mountStrandPairing(sources)
 	s.mountStrandNotes(sources)
+	s.viewSources = maps.Clone(sources)
+	s.viewLive = map[string]bool{}
+	if library != nil {
+		for alias := range library.Roots {
+			s.viewLive[alias] = true
+		}
+	}
 	links := s.readStrandBoardLinks(boards, sources)
 	s.mux().HandleFunc("/kanban/api/strand", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")

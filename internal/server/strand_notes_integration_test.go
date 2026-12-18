@@ -238,9 +238,11 @@ func TestStrandNotesIntegration(t *testing.T) {
 	start()
 	call(bead, "", "", 404)
 	call(doc, "", "", 404)
-	// Without the project grant no bead, Work or message is found; the
-	// owner's own vault notes still are, as in /api/search.
-	if got := call(search, "", "", 200).Body.String(); strings.Contains(got, `"kind":"bead"`) || strings.Contains(got, `"kind":"work"`) || strings.Contains(got, "Visible bead") || !strings.Contains(got, `"slug":"Plan"`) {
+	// Without the publication grant no published Work or message is found.
+	// The bead still is, because the administrator's view allowlist lets
+	// this user open the whole project, as the Strand page does.
+	call("/kanban/api/strand?project=desk", "", "", 200)
+	if got := call(search, "", "", 200).Body.String(); strings.Contains(got, `"kind":"work"`) || strings.Contains(got, "inbox") || !strings.Contains(got, "Visible bead") || !strings.Contains(got, `"slug":"Plan"`) {
 		t.Fatal(got)
 	}
 	// Enrollment can narrow the publication. No live store is opened.
