@@ -3,7 +3,9 @@ import { api } from './kanbanApi.ts'
 import { noteSearchPath, type NoteSearchResult } from './FocusSearch.ts'
 import { NOTES_BASE } from './mount.ts'
 
-export function HomeSearch({ onAdd, base = NOTES_BASE }: { onAdd?: (slug: string) => void; base?: string }) {
+export function HomeSearch({ onAdd, base = NOTES_BASE, shortcutEnabled = true }: {
+  onAdd?: (slug: string) => void; base?: string; shortcutEnabled?: boolean
+}) {
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [matches, setMatches] = useState<NoteSearchResult[]>()
@@ -14,7 +16,7 @@ export function HomeSearch({ onAdd, base = NOTES_BASE }: { onAdd?: (slug: string
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if (document.querySelector('dialog[open]')) return
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if (shortcutEnabled && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         input.current?.focus()
         input.current?.select()
@@ -22,7 +24,7 @@ export function HomeSearch({ onAdd, base = NOTES_BASE }: { onAdd?: (slug: string
     }
     document.addEventListener('keydown', shortcut)
     return () => document.removeEventListener('keydown', shortcut)
-  }, [])
+  }, [shortcutEnabled])
   useEffect(() => {
     if (!term) return
     const controller = new AbortController()

@@ -242,12 +242,9 @@ function CanvasList() {
     }
   }
   return (
-    <>
-    {hasStrand && <CommandBar active="Canvas" base={base} access={rootEl.dataset.access === "true"}
-      search={<HomeSearch base={base} />} />}
     <div className="canvas-list">
       {!hasStrand && <nav className="canvas-list-nav" aria-label="Breadcrumb">
-        <a className="canvas-notes" href={hasStrand ? base + "notes" : base} aria-label="Up to Notes">↑ Notes</a>
+        <a className="canvas-notes" href={base} aria-label="Up to Notes">↑ Notes</a>
       </nav>}
       <header>
         <h1>Canvases</h1>
@@ -272,7 +269,6 @@ function CanvasList() {
         ))}
       </ul>
     </div>
-    </>
   )
 }
 
@@ -657,7 +653,7 @@ function Editor({ id }: { id: string }) {
   if (status === "error" && !initial) {
     return (
       <div className="canvas-list">
-        <a className="canvas-notes" href={hasStrand ? base + "notes" : base} aria-label="Up to Notes">↑ Notes</a>
+        {!hasStrand && <a className="canvas-notes" href={base} aria-label="Up to Notes">↑ Notes</a>}
         <SignInError message={message} />
         <a href={`${base}canvas/`}>All canvases</a>
       </div>
@@ -680,7 +676,7 @@ function Editor({ id }: { id: string }) {
         <a className="canvas-home" href={`${base}canvas/`} title="All canvases" aria-label="All canvases">
           ←
         </a>
-        <a className="canvas-notes" href={hasStrand ? base + "notes" : base} aria-label="Up to Notes">↑ Notes</a>
+        {!hasStrand && <a className="canvas-notes" href={base} aria-label="Up to Notes">↑ Notes</a>}
         <input
           className="canvas-title"
           value={title}
@@ -804,4 +800,10 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
   )
 }
 
-createRoot(rootEl).render(<StrictMode>{canvasID ? <Editor id={canvasID} /> : <CanvasList />}</StrictMode>)
+createRoot(rootEl).render(
+  <StrictMode>
+    {hasStrand && <CommandBar active="Canvas" base={base} access={rootEl.dataset.access === "true"}
+      search={<HomeSearch base={base} shortcutEnabled={!canvasID} />} />}
+    {canvasID ? <Editor id={canvasID} /> : <CanvasList />}
+  </StrictMode>,
+)

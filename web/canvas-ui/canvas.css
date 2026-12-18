@@ -31,12 +31,16 @@ body {
   color: var(--cv-fg);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-#canvas-root,
-.canvas-shell {
+#canvas-root {
   height: 100%;
 }
-.canvas-shell {
+#canvas-root[data-id]:not([data-id=""]) {
+  display: flex;
+  flex-direction: column;
+}
+#canvas-root > .amy-nav {
   position: relative;
+  z-index: 6;
 }
 .canvas-loading {
   padding: 2rem;
@@ -46,6 +50,9 @@ body {
 /* App bar above the drawing: everything of ours lives here, so Excalidraw's
    own toolbars keep their space. */
 .canvas-shell {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
