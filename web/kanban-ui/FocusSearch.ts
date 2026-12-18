@@ -40,20 +40,8 @@ export async function searchNotes(base: string, query: string, signal: AbortSign
   return (await response.json()) ?? []
 }
 
-export function FocusSearch({ query, onChange, notesBase, boards, tasks, busy, taskError, onOpen, onOpenTask, onCompleteTask }: {
-  query: string; onChange: (value: string) => void; notesBase: string; boards: FocusBoard[]; tasks: VaultTask[];
-  busy: boolean; taskError: string; onOpen: (board: string, card: Card) => void;
-  onOpenTask: (task: VaultTask) => void; onCompleteTask: (task: VaultTask) => void;
-}) {
+export function FocusSearchField({ query, onChange }: { query: string; onChange: (value: string) => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [notes, setNotes] = useState<NoteSearchResult[]>([])
-  const [noteError, setNoteError] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [includeArchived, setIncludeArchived] = useState(false)
-  const term = query.trim()
-  const cards = term ? searchFocusCards(boards, term) : []
-  const matchingTasks = term ? searchFocusTasks(tasks, term) : []
-
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (document.querySelector('[role="dialog"]')) return
@@ -67,6 +55,34 @@ export function FocusSearch({ query, onChange, notesBase, boards, tasks, busy, t
     document.addEventListener('keydown', shortcut)
     return () => document.removeEventListener('keydown', shortcut)
   }, [])
+
+  return createElement('div', { className: 'home-search focus-field', role: 'search', 'aria-label': 'Search Focus' },
+    createElement('input', {
+      ref: inputRef, type: 'search', value: query, maxLength: 200,
+      placeholder: 'Search Focus', 'aria-label': 'Search cards, tasks and notes',
+      title: 'Search cards, tasks and notes (⌘K or Ctrl+K)',
+      onChange: (event: { target: HTMLInputElement }) => onChange(event.target.value),
+      onKeyDown: (event: { key: string; preventDefault: () => void }) => {
+        if (event.key === 'Escape') { event.preventDefault(); onChange('') }
+      },
+    }),
+    query ? createElement('button', { type: 'button', 'aria-label': 'Clear search',
+      onClick: () => { onChange(''); inputRef.current?.focus() } }, '×') : createElement('kbd', null, '⌘K'),
+  )
+}
+
+export function FocusSearch({ query, notesBase, boards, tasks, busy, taskError, onOpen, onOpenTask, onCompleteTask }: {
+  query: string; notesBase: string; boards: FocusBoard[]; tasks: VaultTask[];
+  busy: boolean; taskError: string; onOpen: (board: string, card: Card) => void;
+  onOpenTask: (task: VaultTask) => void; onCompleteTask: (task: VaultTask) => void;
+}) {
+  const [notes, setNotes] = useState<NoteSearchResult[]>([])
+  const [noteError, setNoteError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [includeArchived, setIncludeArchived] = useState(false)
+  const term = query.trim()
+  const cards = term ? searchFocusCards(boards, term) : []
+  const matchingTasks = term ? searchFocusTasks(tasks, term) : []
 
   useEffect(() => {
     const controller = new AbortController()
@@ -87,21 +103,6 @@ export function FocusSearch({ query, onChange, notesBase, boards, tasks, busy, t
   }, [notesBase, term, includeArchived])
 
   return createElement('div', { className: 'focus-search' },
-    createElement('div', { className: 'card-search', role: 'search', 'aria-label': 'Search Focus' },
-      createElement('label', null,
-        createElement('span', { className: 'eyebrow' }, 'Search cards, tasks and notes'),
-        createElement('input', {
-          ref: inputRef, type: 'search', value: query, maxLength: 200,
-          placeholder: 'Search cards, tasks and notes…', 'aria-label': 'Search cards, tasks and notes',
-          'aria-describedby': 'focus-search-scope',
-          onChange: (event: { target: HTMLInputElement }) => onChange(event.target.value),
-          onKeyDown: (event: { key: string; preventDefault: () => void }) => { if (event.key === 'Escape') { event.preventDefault(); onChange('') } },
-        }),
-      ),
-      createElement('kbd', { className: 'focus-search-shortcut' }, '⌘ / Ctrl K'),
-      query ? createElement('button', { className: 'quiet', type: 'button', onClick: () => { onChange(''); inputRef.current?.focus() } }, 'Clear search') : null,
-    ),
-    createElement('p', { id: 'focus-search-scope', className: 'muted' }, 'Cards across active boards, open vault tasks, and notes.'),
     term ? createElement('div', { className: 'focus-search-results' },
       createElement('p', { role: 'status', className: 'muted' }, `${cards.length} card${cards.length === 1 ? '' : 's'} · ${matchingTasks.length} task${matchingTasks.length === 1 ? '' : 's'}${loading ? ' · Searching notes…' : ` · ${notes.length} note${notes.length === 1 ? '' : 's'}`}`),
       createElement('section', { className: 'focus-section', 'aria-label': 'Matching cards' },

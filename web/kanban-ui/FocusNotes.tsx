@@ -31,7 +31,7 @@ function Day({ slug, refresh, close }: { slug: string; refresh: number; close: (
   const [saved, update] = useState(0)
   const note = useNote(slug, refresh + saved)
   return <section className="focus-day" aria-label="Daily note">
-    <header><h2>{slug.split('/')[1]}</h2>
+    <header><h2>{new Date(slug.split('/')[1] + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'full' })}</h2>
       {note?.markdown !== undefined && <button className="quiet" type="button" onClick={async () => {
         if (await linkNote(NOTES_BASE, slug)) update(n => n + 1)
       }}>Link bead</button>}<a href={NOTES_BASE + slug}>Open daily note ↗</a>
@@ -65,7 +65,7 @@ export function FocusNotes({ refresh, children }: { refresh: number; children: R
     <nav className="focus-days" aria-label="Daily notes">
       <strong>Daily notes</strong>
       {failed ? <span>Couldn’t load days</span> : !days ? 'Loading…' : !days.length ? 'No daily notes yet' :
-        days.map(slug => {
+        <>{days.slice(0, 3).map(slug => {
           const stamp = slug.split('/')[1]
           const date = new Date(stamp + 'T12:00:00')
           const label = date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -76,6 +76,10 @@ export function FocusNotes({ refresh, children }: { refresh: number; children: R
               setDay(day === slug ? '' : slug)
             }}>{stamp === today ? 'Today' : label}</a>
         })}
+        {days.length > 3 && <select aria-label="Choose a daily note" value={day} onChange={e => setDay(e.target.value)}>
+          <option value="">All dates</option>
+          {days.map(slug => <option key={slug} value={slug}>{slug.split('/')[1]}</option>)}
+        </select>}</>}
     </nav>
     {day && <Day key={day} slug={day} refresh={refresh} close={() => setDay('')} />}
     <div className="focus-desk">

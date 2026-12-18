@@ -10,7 +10,7 @@
   --paper: #13141e; --violet: #b7a6ff; --sea: #64d0be; --tint: #302b47;
 }
 .amy-nav *, .amy-nav *::before { box-sizing: border-box }
-.amy-nav :is(a,button) { font: inherit; text-decoration: none; color: var(--violet); cursor: pointer }
+.amy-nav :is(a,button) { transition-property:color,background-color,border-color; font: inherit; text-decoration: none; color: var(--violet); cursor: pointer }
 .amy-nav button { padding: 0; background: none; border: 0; text-align: left }
 .amy-nav :is(a,button,input):focus-visible { outline: 3px solid #3985da; outline-offset: 2px }
 .amy-nav :is(.amy-bar,nav,.amy-brand,.amy-settings,.home-line) { display: flex; align-items: center; gap: 10px }

@@ -490,7 +490,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
   const focusCard = board ? selectedFocusCard(board.cards, board.focusCardId) : undefined
 
   const aliases = new Map([...strand.bindings].map(([project, name]) => [name, project]))
-  const alias = aliases.get(activeBoard) || (focusMode ? aliases.values().next().value : undefined)
+  const alias = focusMode ? undefined : aliases.get(activeBoard)
   const implicit: StrandRoute | undefined = alias && strand.projects?.includes(alias)
     ? { project: alias, view: 'board', scope: '', bead: '' } : undefined
   const current = strand.route || implicit
@@ -508,16 +508,12 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
       strand.go(next)
     }
   }
-  const commandBar = <CommandBar active={showingFocus ? 'Focus' : 'Strand'} base={NOTES_BASE} access={session.hasAccess}
-    logout={logout} onFocus={showingFocus ? undefined : () => {
+  const commandBar = <CommandBar active="Strand" base={NOTES_BASE} access={session.hasAccess}
+    logout={logout} onFocus={() => {
       if (strand.returning) { window.open(APP_MOUNT + '/focus', '_blank', 'noopener'); return }
       void loadFocusView().then(ok => { if (ok) strand.pop() })
-    }} search={showingFocus ? <button type="button" className="amy-search" onClick={() => {
-      const field = document.querySelector<HTMLInputElement>('.focus-search input[type=search]')
-      field?.focus()
-      field?.select()
-    }}><span>Search Focus</span><kbd>⌘K</kbd></button> : <HomeSearch />} />
-  const focusView = <FocusView
+    }} search={<HomeSearch />} />
+  const focusView = <FocusView access={session.hasAccess} logout={logout}
     boards={focusBoards}
     busy={focusBusy || taskCompleting}
     tasks={focusTasks}
@@ -589,7 +585,6 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
         <StrandViews commandBar={current && commandBar} projects={strand.projects} route={route} go={navigateStrand} csrf={session.csrf}
           shell={unified ? {
             favorites: pinned, bindings: strand.bindings, boardData: board,
-            focus: showingFocus ? focusView : undefined,
             board: target && !strand.returning ? (done, selected, inspect) =>
               board?.name === target.name ? renderBoard(done, selected, inspect) : <p role="status">Loading board…</p> : undefined,
             actions: <>
@@ -606,8 +601,9 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
           }} />
       </Activity>}
       <Activity mode={strand.route && (!unified || strand.returning) ? 'hidden' : 'visible'}>
-        <div className={unified ? 'strand-dialogs' : 'app-shell'}>
-          {!unified && <>
+        {showingFocus && focusView}
+        <div className={unified || showingFocus ? 'strand-dialogs' : 'app-shell'}>
+          {!unified && !showingFocus && <>
             {!current && commandBar}
             <header className="topbar">
               <a className="brand" href={NOTES_BASE} aria-label="Strand home"><span className="brand-mark">A</span><span>Strand</span></a>
@@ -633,7 +629,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
               </div>
             </header>
             <main data-dialog-restore tabIndex={-1}>
-              {focusMode ? focusView : renderBoard()}
+              {renderBoard()}
             </main>
           </>}
           {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError('')} type="button">Dismiss</button></div>}

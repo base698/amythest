@@ -47,9 +47,23 @@ optional bead ID. Optional placement values are `decision`, `followup` and
 `parked`. Pins are ordered item keys. Configured board cards keep their
 original IDs across transfers. Unlisted cards remain available in Browse.
 
+## Daily review in Focus
+
+Use **Focus** to catch what you might have missed in Now. **Overall priority**
+shows one selected or suggested card. Open it to read or edit the card.
+**Open Loops** shows the active sections of `Tasks/Open Loops.md`, alongside
+**Open vault tasks**. The daily note shortcuts cover the three most recent
+notes. Choose **All dates** for older entries. Selecting a date opens the
+note inline. Use **Open daily note** to visit it in Notes.
+
+**Needs review** lists cards in Verify. **More by area** shows other selected
+or suggested work. Expand **Workspace activity** for recent Herdr tabs,
+inputs and commits when collection is enabled. Press **⌘K** or **Ctrl+K**
+to search cards, tasks and notes. Press Escape to return to the daily review.
+
 ## Boards and graphs
 
-On a configured board, use **Board**, **Graph** or **Focus**. Existing
+Use **Board** and **Graph** to switch views within a project. Existing
 board and card links open the same workspace. The star by the project picker
 updates the board's saved favorite. The picker lists starred boards first.
 When boards and standalone graphs share the picker, choosing a board
@@ -59,10 +73,6 @@ button or **Graph source** to visit a linked Strand. A standalone graph
 linked to one configured board has a **cards** button for that board.
 Board retains editing, labels, comments and archive controls. Done cards
 are read-only until restored from Archive.
-
-Focus brings together active board cards, open vault tasks and the active
-sections of the optional `Tasks/Open Loops.md` note. Pick a date to read its
-daily note in Focus. Open the dated link in a new tab for the full note.
 
 Graph shows prerequisites, handoffs and session lineage independently from
 containment. Each nested Strand opens on its own level. File groups come

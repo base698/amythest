@@ -395,25 +395,7 @@
 .card.focused { border-color: var(--accent-2); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent); }
 .card-focus-button { background: transparent; border: 0; color: var(--muted-2); cursor: pointer; font-size: 18px; position: absolute; right: 7px; top: 7px; z-index: 2; }
 .card-focus-button:hover, .card-focus-button[aria-pressed="true"] { color: var(--accent-text); text-shadow: 0 0 10px color-mix(in srgb, var(--accent-2) 55%, transparent); }
-.focus-page { margin: 0 auto; max-width: 1240px; }
-.focus-page-header { align-items: flex-end; display: flex; gap: 20px; justify-content: space-between; margin-bottom: 20px; }
-.focus-page-header h1 { font-size: 28px; margin: 2px 0 4px; }
-.focus-page-header p { color: var(--muted); font-size: 12px; margin: 0; max-width: 720px; }
-.overall-focus { background: radial-gradient(circle at 0 0, color-mix(in srgb, var(--board-color, var(--accent)) 26%, transparent), transparent 48%), var(--input-bg); border: 1px solid color-mix(in srgb, var(--board-color, var(--accent)) 65%, var(--border)); border-radius: 14px; box-shadow: 0 16px 44px rgba(0,0,0,.25); margin-bottom: 18px; padding: 18px; }
-.overall-focus h2 { font-size: 21px; margin: 3px 0 10px; }
 .focus-board-name { color: var(--accent-text) !important; font-size: 11px !important; font-weight: 750; margin: 0 !important; }
-.focus-board-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
-.board-focus-tile { background: var(--input-bg); border: 1px solid var(--border); border-top: 3px solid var(--board-color, var(--accent)); border-radius: 11px; display: flex; flex-direction: column; min-height: 230px; padding: 14px; }
-.board-focus-tile > header { align-items: center; display: flex; gap: 9px; margin-bottom: 14px; }
-.board-focus-tile > header h2 { font-size: 13px; margin: 0; }
-.board-focus-tile > header span:last-child { color: var(--muted); font-size: 9px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; }
-.board-focus-tile h3 { font-size: 15px; line-height: 1.35; margin: 0 0 7px; }
-.board-focus-tile > p { color: var(--text-soft); display: -webkit-box; font-size: 11px; line-height: 1.5; margin: 0 0 12px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.board-focus-tile .focus-card-meta { margin-bottom: 14px; }
-.board-focus-tile > button { margin-top: auto; }
-.focus-empty { background: var(--input-bg); border: 1px dashed var(--border-strong); border-radius: 12px; margin-bottom: 18px; padding: 24px; text-align: center; }
-.focus-empty h2 { font-size: 16px; margin: 0 0 6px; }
-.focus-empty p { color: var(--muted); font-size: 12px; margin: 0; }
 .priority-badge { border: 1px solid var(--border-strong); border-radius: 4px; color: var(--muted); flex: 0 0 auto; font-size: 8px; letter-spacing: .04em; margin-right: 6px; padding: 1px 4px; vertical-align: 2px; }
 .priority-badge.p0 { background: rgba(244,63,94,.15); border-color: rgba(244,63,94,.45); color: var(--danger-text); }
 .priority-badge.p1 { background: rgba(251,146,60,.13); border-color: rgba(251,146,60,.4); color: #fdba74; }
@@ -479,9 +461,8 @@
   .board-tabs { order: 2; }
   main { padding-left: 12px; padding-right: 12px; }
   .board-toolbar { align-items: flex-start; gap: 14px; }
-  .focus-card-content, .focus-card-actions, .focus-page-header { align-items: stretch; flex-direction: column; }
-  .overall-focus .primary { width: 100%; }
-  .focus-board-grid, .board-directory-list { grid-template-columns: 1fr; }
+  .focus-card-content, .focus-card-actions { align-items: stretch; flex-direction: column; }
+  .board-directory-list { grid-template-columns: 1fr; }
   .board-identity-grid, .board-appearance-grid { grid-template-columns: 1fr; }
   .card-focus-control { min-height: 44px; min-width: 44px; }
   .card-focus-control:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
@@ -550,10 +531,6 @@
 }
 
 .focus-search { margin-bottom: 18px; }
-.focus-search > .card-search { margin-bottom: 6px; }
-.focus-search .card-search label { max-width: 680px; }
-.focus-search > p { font-size: 11px; margin: 6px 0 16px; }
-.focus-search-shortcut { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .focus-search-results h2 { font-size: 17px; margin: 0 0 12px; }
 .focus-note-results { display: grid; gap: 9px; }
 .focus-note-results a { text-decoration: none; }

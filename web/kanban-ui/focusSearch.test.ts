@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { FocusSearch, noteSearchPath, searchFocusCards, searchFocusTasks, searchNotes } from './FocusSearch.ts'
+import { FocusSearch, FocusSearchField, noteSearchPath, searchFocusCards, searchFocusTasks, searchNotes } from './FocusSearch.ts'
 import type { FocusBoard, VaultTask } from './focusExperience.ts'
 
 const boards: FocusBoard[] = [
@@ -51,7 +51,7 @@ test('note search sends an encoded same-origin query and propagates cancellation
 
 test('Focus search renders an accessible field, clear action, empty states and escaped results', () => {
   const props = { query: 'release', onChange: () => {}, notesBase: '/notes/', boards, tasks, busy: false, taskError: '', onOpen: () => {}, onOpenTask: () => {}, onCompleteTask: () => {} }
-  const html = renderToStaticMarkup(createElement(FocusSearch, props))
+  const html = renderToStaticMarkup(createElement(FocusSearchField, props)) + renderToStaticMarkup(createElement(FocusSearch, props))
   assert.match(html, /role="search"/)
   assert.match(html, /aria-label="Search cards, tasks and notes"/)
   assert.match(html, /Clear search/)

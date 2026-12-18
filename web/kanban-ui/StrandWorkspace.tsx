@@ -21,7 +21,7 @@ import './StrandWorkspace.css'
 type Navigation = { route: StrandRoute; go: (route: StrandRoute) => void }
 export type BoardSlot = (done: ReturnType<typeof asCard>[], selected: string, inspect: (id: string) => void) => ReactNode
 type Shell = {
-  actions: ReactNode; favorites: string[]; focus?: ReactNode
+  actions: ReactNode; favorites: string[]
   bindings: ReadonlyMap<string, string>
   board?: BoardSlot; boardData: unknown
 }
@@ -139,14 +139,10 @@ export function StrandViews({ commandBar, route, go, projects, csrf, returnLabel
         {[...pinned, ...projects.filter(p => !pinned.includes(p))].map(p => <option value={p} key={p}>{pinned.includes(p) ? '★ ' : ''}{p}{previews.has(p) ? ' · Draft' : ''}</option>)}
       </select>}
       {shell?.actions}
-      {shell?.focus && <div className="strand-toolbar focus-views">
-        <ViewTabs active="focus" onView={view => go({ ...route, view })} />
-      </div>}
       {csrf && !!projects?.length &&
         <StrandPickerWorkspace key={csrf} csrf={csrf} projects={projects} route={route} go={go} onPairing={setHost} />}
     </header>
-    {shell?.focus ? <main className="strand-focus" data-dialog-restore tabIndex={-1}>{shell.focus}</main>
-      : !projects ? <p role="status">Loading projects…</p> : !projects.includes(route.project)
+    {!projects ? <p role="status">Loading projects…</p> : !projects.includes(route.project)
       ? <p role="alert">This Strand project is unavailable.</p>
       : <ProjectSource shell={shell} key={route.project} route={route} go={go} csrf={csrf} host={host} previews={previews} updateProject={update}
           filters={filters.current} positions={positions.current} />}
@@ -439,7 +435,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
 }
 
 function ViewTabs({active, onView}: {
-  active: StrandRoute['view'] | 'focus'; onView: (view: StrandRoute['view']) => void
+  active: StrandRoute['view']; onView: (view: StrandRoute['view']) => void
 }) {
   return (
       <nav aria-label="Strand views">

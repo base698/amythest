@@ -5,6 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   completeFocusTask,
+  focusDue,
   TaskCompletionError,
   FocusReviewSection,
   FocusTaskDialog,
@@ -65,8 +66,8 @@ test('settles board and task loads independently and reports partial failures', 
 test('review DOM exposes every card as an in-focus open action and escapes text', () => {
   const unsafeBoards = [{ ...boards[0], cards: [card('unsafe', 'verify', '<img src=x onerror=alert(1)>')] }]
   const html = renderToStaticMarkup(createElement(FocusReviewSection, { boards: unsafeBoards, onOpen: () => {} }))
-  assert.match(html, /Review across boards/)
-  assert.match(html, /Open &lt;img src=x onerror=alert\(1\)&gt;/)
+  assert.match(html, /Needs review/)
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/)
   assert.doesNotMatch(html, /<img src=x/)
   assert.match(html, /data-focus-card="alpha:unsafe"/)
 })
@@ -492,4 +493,12 @@ test('task details offer completion and disable all actions while saving', () =>
   assert.doesNotMatch(saving, /href=/)
   const failed = renderToStaticMarkup(createElement(FocusTaskDialog, { ...props, error: 'Could not complete the task' }))
   assert.match(failed, /role="alert">Could not complete the task/)
+})
+
+
+test('Focus distinguishes overdue, today and future due dates while preserving the full date', () => {
+  const due = (date: string) => renderToStaticMarkup(focusDue(date, '2026-12-18'))
+  assert.match(due('2026-12-17'), /dateTime="2026-12-17".*Overdue/i)
+  assert.match(due('2026-12-18'), /Due today/)
+  assert.doesNotMatch(due('2027-01-01'), /overdue/i)
 })

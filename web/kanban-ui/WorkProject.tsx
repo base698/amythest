@@ -40,8 +40,8 @@ export function WorkProjects({ boards, workspace, onOpen }: ProjectProps) {
  const open = (id: string) => { for (const b of boards) { const c = b.cards.find(c => c.id === id); if (c) return onOpen(b.name, c) } }
  const machines = overview.machines.filter(m => slots.some(s => s.collector === m.collector) || (current?.runs || []).some(r => r.collector === m.collector))
  return <section className="work-panel work-project" aria-labelledby="work-project-title">
-  <header className="work-inbox-heading"><div><h2 id="work-project-title">{workspace ? project : 'Projects'}</h2><p>Open tabs, shared inputs and output from this workspace.</p></div></header>
-  {!workspace && <div className="work-project-picker" role="group" aria-label="Project">
+  <header className="work-inbox-heading"><div><h2 id="work-project-title">{workspace ? project : 'Herdr workspaces'}</h2><p>Open tabs, shared inputs and output from this workspace.</p></div></header>
+  {!workspace && <div className="work-project-picker" role="group" aria-label="Workspace">
    {projects.map(p => <button key={p} type="button" aria-pressed={p === project} onClick={() => choose(p)}>{p}</button>)}
   </div>}
   <p className="work-project-state">

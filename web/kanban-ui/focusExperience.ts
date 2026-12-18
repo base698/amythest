@@ -1,6 +1,7 @@
 import { createElement, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { buildTaskTogglePayload } from '../src/taskToggle.ts'
 import type { Card } from './BoardView.tsx'
+import { localDateStamp } from '../src/slashCommands.ts'
 import { boardLabel } from './boardOrganization.ts'
 
 export interface FocusBoard {
@@ -265,24 +266,31 @@ export function settleFocusData(
   }
 }
 
+export function focusDue(stamp: string, today = localDateStamp(new Date())) {
+  const overdue = stamp < today
+  const date = new Date(stamp + 'T12:00:00')
+  const day = Number.isNaN(date.getTime()) ? stamp : date.toLocaleDateString(undefined, {
+    month: 'short', day: 'numeric', year: stamp.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
+  })
+  return createElement('time', { dateTime: stamp, title: stamp, className: overdue ? 'focus-task-due overdue' : 'focus-task-due' },
+    stamp === today ? 'Due today' : (overdue ? 'Overdue · ' : 'Due ') + day)
+}
+
 function cardMeta(card: Card) {
   const values = [(card.priority || 'p2').toUpperCase(), card.assignee || 'Unassigned']
-  if (card.dueDate) values.push(`Due ${card.dueDate}`)
-  return createElement('div', { className: 'focus-card-meta' }, values.map((value) => createElement('span', { key: value }, value)))
+  return createElement('div', { className: 'focus-card-meta' },
+    values.map((value) => createElement('span', { key: value }, value)), card.dueDate && focusDue(card.dueDate))
 }
 
 export function FocusReviewSection({ boards, busy = false, onOpen }: { boards: FocusBoard[]; busy?: boolean; onOpen: (board: string, card: Card) => void }) {
   const reviews = collectReviewCards(boards)
   return createElement('section', { className: 'focus-section review-section', 'aria-labelledby': 'focus-review-title' },
     createElement('div', { className: 'focus-section-heading' },
-      createElement('div', null,
-        createElement('p', { className: 'eyebrow' }, 'Ready for a decision'),
-        createElement('h2', { id: 'focus-review-title' }, 'Review across boards'),
-      ),
+      createElement('h2', { id: 'focus-review-title' }, 'Needs review'),
       createElement('span', { className: 'focus-section-count' }, String(reviews.length)),
     ),
     reviews.length === 0
-      ? createElement('p', { className: 'muted' }, 'No cards are in Verify.')
+      ? createElement('p', { className: 'muted' }, 'Nothing is waiting for review.')
       : createElement('div', { className: 'focus-review-list' }, reviews.map(({ board, card }) =>
           createElement('button', {
             className: 'focus-review-card',
@@ -292,8 +300,8 @@ export function FocusReviewSection({ boards, busy = false, onOpen }: { boards: F
             onClick: () => onOpen(board.name, card),
             type: 'button',
           },
-          createElement('span', { className: 'focus-board-name' }, `${board.icon || '▦'} ${boardLabel(board)}`),
-          createElement('strong', null, `Open ${card.title}`),
+          createElement('span', { className: 'focus-board-name' }, boardLabel(board)),
+          createElement('strong', null, card.title),
           card.description ? createElement('span', { className: 'focus-review-description' }, card.description) : null,
           cardMeta(card),
           ),
@@ -347,7 +355,7 @@ export function FocusTasksSection({ tasks, busy, error, onOpen, onComplete, empt
               createElement('strong', null, task.text),
               createElement('small', null, `${task.path} · line ${task.line}`),
             ),
-            task.due ? createElement('span', { className: 'focus-task-due' }, `Due ${task.due}`) : null,
+            task.due ? focusDue(task.due) : null,
             ),
             ),
           )),

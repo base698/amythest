@@ -3,7 +3,7 @@
 Amythest brings notes, tasks, drawings and agent work together in an
 Obsidian-style vault. Open **Now** to see decisions, pinned projects and
 follow-ups. Use **Browse** to organize work by area or **Focus** for a
-daily review across boards.
+daily review of your overall priority, daily notes, Open Loops and vault tasks.
 
 ![Amythest Now with a field recording project, linked notes and live card statuses](docs/images/amythest-now.png)
 

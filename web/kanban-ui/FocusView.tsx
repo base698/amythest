@@ -1,15 +1,21 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { CommandBar } from '../src/CommandBar'
+import type { Home } from './homeModel.ts'
+import { strandAPI } from './strandViews.ts'
+import { WorkContext } from './Work'
 import type { Card } from './BoardView'
 import { FocusNotes } from './FocusNotes'
-import { FocusSearch } from './FocusSearch.ts'
+import { FocusSearch, FocusSearchField } from './FocusSearch.ts'
 import { WorkProjects } from './WorkProject'
 import { NOTES_BASE } from './mount.ts'
 import { boardFocusCandidate, boardLabel } from './boardOrganization.ts'
-import { FocusReviewSection, FocusTasksSection, type VaultTask } from './focusExperience.ts'
-import { statusOptions, type BoardData } from './kanbanApi'
+import { focusDue, FocusReviewSection, FocusTasksSection, type VaultTask } from './focusExperience.ts'
+import { api, statusOptions, type BoardData } from './kanbanApi'
 
-export function FocusView({ boards, tasks, taskError, busy, onOpen, onOpenTask, onCompleteTask, onRefresh }: {
+export function FocusView({ boards, access, logout, tasks, taskError, busy, onOpen, onOpenTask, onCompleteTask, onRefresh }: {
   boards: BoardData[]
+  access?: boolean
+  logout: () => void
   tasks: VaultTask[]
   taskError: string
   busy: boolean
@@ -20,46 +26,79 @@ export function FocusView({ boards, tasks, taskError, busy, onOpen, onOpenTask, 
 }) {
   const [query, setQuery] = useState('')
   const [refresh, setRefresh] = useState(0)
-  const candidates = useMemo(() => boards.map((board) => ({
-    board,
-    staleFocus: Boolean(board.focusCardId && !board.cards.some((card) => card.id === board.focusCardId)),
-    ...boardFocusCandidate(board.cards, board.focusCardId),
-  })), [boards])
-  const ranked = useMemo(
-    () => candidates.filter((item): item is typeof item & { card: Card } => Boolean(item.card)).slice().sort(compareFocusCandidates),
-    [candidates],
-  )
-  const overall = ranked[0]
-  return <section className="focus-page" aria-labelledby="focus-page-title">
-    <header className="focus-page-header">
-      <div><p className="eyebrow">Across active boards</p><h1 id="focus-page-title">Focus</h1><p>Selected focus cards come first. Suggestions leave your priorities unchanged.</p></div>
-      <button className="quiet" disabled={busy} onClick={() => { setRefresh(v => v + 1); onRefresh() }} type="button">{busy ? 'Refreshing…' : 'Refresh'}</button>
-    </header>
-    <FocusSearch query={query} onChange={setQuery} notesBase={NOTES_BASE} boards={boards} tasks={tasks} busy={busy} taskError={taskError} onOpen={onOpen} onOpenTask={onOpenTask} onCompleteTask={onCompleteTask} />
-    {!query.trim() && <>
-    <FocusNotes refresh={refresh}>
-      <FocusTasksSection tasks={tasks} busy={busy} error={taskError} onOpen={onOpenTask} onComplete={onCompleteTask} />
-    </FocusNotes>
-    {busy && boards.length === 0 ? <div className="center-screen"><div className="spinner" aria-label="Loading focus" /></div> : <>
-      {overall ? <article className="overall-focus" style={overall.board.color ? { '--board-color': overall.board.color } as CSSProperties : undefined}>
-        <div className="focus-card-kicker"><span aria-hidden="true">◎</span> Overall priority · {overall.explicit ? 'Selected focus' : 'Suggested next'}</div>
-        <div className="focus-card-content"><div><p className="focus-board-name">{overall.board.icon} {boardLabel(overall.board)}</p><h2>{overall.card.title}</h2><FocusMeta card={overall.card} /></div><button className="primary" disabled={busy} onClick={() => void onOpen(overall.board.name, overall.card)} type="button">Open card</button></div>
-      </article> : <div className="focus-empty"><h2>No executable focus candidates</h2><p>Select a focus card on a board, or add unblocked active work.</p></div>}
-      <div className="focus-board-grid">
-        {candidates.map((item) => <article className="board-focus-tile" key={item.board.name} style={item.board.color ? { '--board-color': item.board.color } as CSSProperties : undefined}>
-          <header><span className="board-directory-icon">{item.board.icon || '▦'}</span><div><h2>{boardLabel(item.board)}</h2><span>{item.explicit ? 'Selected focus' : item.staleFocus ? 'Selected focus missing · Suggested next' : item.card ? 'Suggested next' : 'No candidate'}</span></div></header>
-          {item.card ? <><h3>{item.card.title}</h3>{item.card.description && <p>{item.card.description}</p>}<FocusMeta card={item.card} /><button className="quiet" disabled={busy} onClick={() => void onOpen(item.board.name, item.card as Card)} type="button">Open on {boardLabel(item.board)}</button></> : <p className="muted">No explicit focus and no unblocked active card to suggest.</p>}
-        </article>)}
-      </div>
-    </>}
-    <FocusReviewSection boards={boards} busy={busy} onOpen={onOpen} />
-    <WorkProjects boards={boards} onOpen={onOpen} />
-    </>}
-  </section>
+  const [areas, setAreas] = useState(new Map<string, string>())
+  const [workOpen, setWorkOpen] = useState(false)
+  const { data: work } = useContext(WorkContext)
+  useEffect(() => {
+    const controller = new AbortController()
+    api<Home>(strandAPI + '/home', { signal: controller.signal, cache: 'no-store' }).then(home => {
+      if (!controller.signal.aborted) setAreas(new Map(home.areas.flatMap(a => a.board ? [[a.board, a.name] as const] : [])))
+    }).catch(() => { /* Board labels still work without personal area preferences. */ })
+    return () => controller.abort()
+  }, [refresh])
+  const labeled = useMemo(() => boards.map(board => areas.has(board.name)
+    ? { ...board, displayName: areas.get(board.name) ?? board.displayName } : board), [boards, areas])
+  const ranked = useMemo(() => labeled.flatMap(board => {
+    const { card, explicit } = boardFocusCandidate(board.cards, board.focusCardId)
+    return card ? [{ board, card, explicit }] : []
+  }).sort(compareFocusCandidates), [labeled])
+  const [overall, ...others] = ranked
+  const suggestions = others.filter(item => item.card.status !== 'verify')
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+  return <div className="focus-shell">
+    <CommandBar active="Focus" base={NOTES_BASE} access={access} logout={logout}
+      search={<FocusSearchField query={query} onChange={setQuery} />} />
+    <main className="focus-page" aria-labelledby="focus-page-title" data-dialog-restore tabIndex={-1}>
+      <header className="focus-page-header">
+        <h1 id="focus-page-title">Focus</h1><span>{today}</span>
+        <button className="quiet" disabled={busy} onClick={() => { setRefresh(v => v + 1); onRefresh() }} type="button">
+          {busy ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </header>
+      {query.trim() ? <FocusSearch query={query} notesBase={NOTES_BASE} boards={labeled} tasks={tasks} busy={busy}
+        taskError={taskError} onOpen={onOpen} onOpenTask={onOpenTask} onCompleteTask={onCompleteTask} /> : <>
+        {overall && <button type="button" className="focus-priority" disabled={busy}
+          onClick={() => onOpen(overall.board.name, overall.card)}>
+          <span className="priority-content">
+            <span><b>Overall priority</b> · {boardLabel(overall.board)} · {overall.explicit ? 'Selected' : 'Suggested'}</span>
+            <strong>{overall.card.title}</strong>
+          </span>
+          <FocusMeta card={overall.card} /><span className="focus-arrow" aria-hidden="true">›</span>
+        </button>}
+        <FocusNotes refresh={refresh}>
+          <FocusTasksSection tasks={tasks} busy={busy} error={taskError} onOpen={onOpenTask} onComplete={onCompleteTask} />
+        </FocusNotes>
+        <div className="focus-queues">
+          <FocusReviewSection boards={labeled} busy={busy} onOpen={onOpen} />
+          {!!suggestions.length && <section className="focus-section">
+            <div className="focus-section-heading"><h2>More by area</h2>
+              <span className="focus-section-count">{suggestions.length}</span></div>
+            {suggestions.map(({ board, card, explicit }) =>
+              <button key={board.name} type="button" disabled={busy} className="focus-review-card"
+                onClick={() => onOpen(board.name, card)}>
+                <span className="focus-board-name">{boardLabel(board)} · {explicit ? 'Selected' : 'Suggested'}</span>
+                <strong>{card.title}</strong>
+                <FocusMeta card={card} />
+              </button>)}
+          </section>}
+        </div>
+        {!!work?.projects?.length && <details className="focus-work" onToggle={e => setWorkOpen(e.currentTarget.open)}>
+          <summary>Workspace activity</summary>
+          {workOpen && <WorkProjects boards={boards} onOpen={onOpen} />}
+        </details>}
+      </>}
+    </main>
+  </div>
 }
 
 function FocusMeta({ card }: { card: Card }) {
-  return <div className="focus-card-meta"><span className={`priority-badge ${card.priority || 'p2'}`}>{(card.priority || 'p2').toUpperCase()}</span><span>{statusOptions.find((item) => item.value === card.status)?.label}</span><span>{card.assignee || 'Unassigned'}</span>{card.blocked && <span>Blocked</span>}{card.dueDate && <span>Due {card.dueDate}</span>}</div>
+  return <span className="focus-card-meta">
+    <span>{(card.priority || 'p2').toUpperCase()}</span>
+    <span>{statusOptions.find(item => item.value === card.status)?.label}</span>
+    {card.assignee && <span>{card.assignee}</span>}
+    {card.blocked && <span>Blocked</span>}
+    {card.dueDate && focusDue(card.dueDate)}
+  </span>
 }
 
 function compareFocusCandidates(left: { board: BoardData; card: Card; explicit: boolean }, right: { board: BoardData; card: Card; explicit: boolean }): number {
