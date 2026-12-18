@@ -57,6 +57,20 @@ func (s *Handler) BoardView(project, id string) (View, error) {
 			Card: &strandBoardCard{Board: id, ID: c.ID, DoneAt: c.DoneAt, Comments: c.Comments},
 		})
 	}
+	// All cards (including archived prerequisites) must be known before
+	// resolving links. The containing epic is never a card.
+	delete(seen, root)
+	cfg := s.cfg()
+	var bases []string
+	for _, base := range []string{cfg.AuthPublicURL, cfg.PreviousPublicURL()} {
+		if base != "" {
+			bases = append(bases, strings.TrimRight(base, "/")+"/kanban")
+		}
+	}
+	for i := range view.Nodes {
+		n := &view.Nodes[i]
+		n.Dependencies = strand.BoardRequirements(project, n.ID, n.Description, seen, bases...)
+	}
 	return view, nil
 }
 

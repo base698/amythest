@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/base698/amythest/internal/strand"
 )
 
 // The panel consumes a small display model. Filesystem paths, credentials,
@@ -20,26 +22,25 @@ type StrandOutput struct {
 	Goal bool   `json:"goal,omitempty"`
 }
 
+type strandCardRef struct {
+	Board string `json:"board"`
+	ID    string `json:"id"`
+}
+
 type StrandNode struct {
-	ID             string   `json:"id"`
-	Title          string   `json:"title"`
-	Parent         string   `json:"parent,omitempty"`
-	Column         string   `json:"column"`
-	Type           string   `json:"type"`
-	Provider       string   `json:"provider,omitempty"`
-	Role           string   `json:"role,omitempty"`
-	ControllerBead string   `json:"controller_bead,omitempty"`
-	Blocked        bool     `json:"blocked,omitempty"`
-	Inputs         []string `json:"inputs,omitempty"`
-	Dependencies   []struct {
-		ID   string `json:"depends_on_id"`
-		Type string `json:"type"`
-	} `json:"dependencies,omitempty"`
-	Card *struct {
-		Board string `json:"board"`
-		ID    string `json:"id"`
-	} `json:"card,omitempty"`
-	Related []struct {
+	ID             string              `json:"id"`
+	Title          string              `json:"title"`
+	Parent         string              `json:"parent,omitempty"`
+	Column         string              `json:"column"`
+	Type           string              `json:"type"`
+	Provider       string              `json:"provider,omitempty"`
+	Role           string              `json:"role,omitempty"`
+	ControllerBead string              `json:"controller_bead,omitempty"`
+	Blocked        bool                `json:"blocked,omitempty"`
+	Inputs         []string            `json:"inputs,omitempty"`
+	Dependencies   []strand.Dependency `json:"dependencies,omitempty"`
+	Card           *strandCardRef      `json:"card,omitempty"`
+	Related        []struct {
 		Outputs []StrandOutput `json:"outputs,omitempty"`
 		Project string         `json:"project"`
 		Bead    string         `json:"bead"`
@@ -167,21 +168,8 @@ func readStrand(ctx context.Context, cfg Config, project, bead string, areas boo
 				view.Areas = strandAreas(ctx, c, view.Projects)
 			}
 		}
-	} else if bead != "" {
-		return c.strandBead(ctx, view, project, bead)
 	} else {
-		var data struct {
-			Project string       `json:"project"`
-			Nodes   []StrandNode `json:"nodes"`
-		}
-		err = c.do(ctx, http.MethodGet, path+"?project="+url.QueryEscape(project), nil, &data)
-		if err == nil && (data.Project != project || data.Nodes == nil) {
-			return StrandView{}, errors.New("unexpected Strand project response")
-		}
-		if err == nil {
-			view.Project, view.Nodes = data.Project, data.Nodes
-			view.Keys = strandKeys(ctx, c, project)
-		}
+		return c.strandProject(ctx, view, project, bead)
 	}
 	if err != nil {
 		return StrandView{}, errors.New("Cannot read Strand. Check the endpoint, sign-in and project access.")
@@ -189,7 +177,7 @@ func readStrand(ctx context.Context, cfg Config, project, bead string, areas boo
 	return view, nil
 }
 
-func (c *Client) strandBead(ctx context.Context, view StrandView, project, bead string) (StrandView, error) {
+func (c *Client) strandProject(ctx context.Context, view StrandView, project, bead string) (StrandView, error) {
 	var data struct {
 		Project       string         `json:"project"`
 		Nodes         []StrandDetail `json:"nodes"`
@@ -197,25 +185,50 @@ func (c *Client) strandBead(ctx context.Context, view StrandView, project, bead 
 		Revision      string         `json:"revision"`
 	}
 	err := c.do(ctx, http.MethodGet, "/kanban/api/strand?project="+url.QueryEscape(project), nil, &data)
-	if err == nil {
-		if data.Project != project {
-			return StrandView{}, errors.New("unexpected Strand project response")
-		}
-		for i := range data.Nodes {
-			if data.Nodes[i].ID == bead {
-				if view.Bead != nil {
-					return StrandView{}, errors.New("ambiguous bead")
-				}
-				view.Project, view.Bead = data.Project, &data.Nodes[i]
-				view.canvasProject, view.canvasRevision = data.CanvasProject, data.Revision
-			}
-		}
-		if view.Bead == nil {
-			return StrandView{}, errors.New("bead not found in project")
-		}
-	}
 	if err != nil {
 		return StrandView{}, errors.New("Cannot read Strand. Check the endpoint, sign-in and project access.")
+	}
+	if data.Project != project || data.Nodes == nil {
+		return StrandView{}, errors.New("unexpected Strand project response")
+	}
+	view.Project = project
+	if bead == "" {
+		view.Nodes = make([]StrandNode, 0, len(data.Nodes))
+	}
+	// Older servers return board cards without their explicit prerequisites.
+	// Resolve those in the same read, keeping descriptions out of the panel.
+	boards := make(map[string]map[string]bool)
+	for i := range data.Nodes {
+		n := &data.Nodes[i]
+		if card := n.Card; card != nil && card.Board != "" && card.ID != "" {
+			if boards[card.Board] == nil {
+				boards[card.Board] = make(map[string]bool)
+			}
+			boards[card.Board][n.ID] = true
+		}
+	}
+	for i := range data.Nodes {
+		n := &data.Nodes[i]
+		if card := n.Card; card != nil {
+			if len(n.Dependencies) == 0 {
+				n.Dependencies = strand.BoardRequirements(project, n.ID, n.Description, boards[card.Board], view.Base)
+			}
+			n.StrandNode.Card = &strandCardRef{Board: card.Board, ID: card.ID}
+		}
+		if bead == "" {
+			view.Nodes = append(view.Nodes, n.StrandNode)
+		} else if n.ID == bead {
+			if view.Bead != nil {
+				return StrandView{}, errors.New("ambiguous bead")
+			}
+			view.Bead = n
+			view.canvasProject, view.canvasRevision = data.CanvasProject, data.Revision
+		}
+	}
+	if bead == "" {
+		view.Keys = strandKeys(ctx, c, project)
+	} else if view.Bead == nil {
+		return StrandView{}, errors.New("bead not found in project")
 	}
 	return view, nil
 }

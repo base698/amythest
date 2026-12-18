@@ -25,7 +25,7 @@ func LinkCanvasToBead(ctx context.Context, cfg Config, key, project, bead, id st
 		return changed
 	}
 	session := c.session
-	view, err := c.strandBead(ctx, StrandView{Viewer: "amythest", Base: cfg.KanbanBase()}, project, bead)
+	view, err := c.strandProject(ctx, StrandView{Viewer: "amythest", Base: cfg.KanbanBase()}, project, bead)
 	if err != nil || c.session != session || view.Bead == nil || view.Bead.ID != bead || view.Bead.Column == "done" {
 		return changed
 	}

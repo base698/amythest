@@ -85,6 +85,15 @@ func TestStrandBoardProjection(t *testing.T) {
 	if got := load().Nodes[1].Card.Comments; len(got) != 1 || got[0].Body != "Live" {
 		t.Fatal(got)
 	}
+	desc := "**Requires** [Previous](https://notes.example.com/kanban/_strand?project=Studio&view=graph&bead=" + v.Nodes[2].ID + ")"
+	if _, err := store.UpdateCard("studio", a.ID, board.CardPatch{Description: &desc}); err != nil {
+		t.Fatal(err)
+	}
+	linked := load().Nodes[1]
+	if len(linked.Dependencies) != 1 || linked.Dependencies[0].Target != v.Nodes[2].ID ||
+		linked.Dependencies[0].Type != "blocks" || linked.Blocked || linked.Card.ID != a.ID {
+		t.Fatal("a card link should only affect graph dependencies", linked)
+	}
 }
 
 func TestStrandBoardLinks(t *testing.T) {

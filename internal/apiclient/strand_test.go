@@ -37,6 +37,18 @@ func TestStrandViewerOptIn(t *testing.T) {
 			w.Write([]byte(`["Build & test"]`))
 		case "Build & test":
 			w.Write([]byte(`{"base":"https://unexpected.invalid","project":"Build & test","nodes":[{"id":"item","title":"Draft","description":"private","card":{"board":"demo","id":"card","comments":[{"author":"writer","body":"note"}]},"session":"secret","outputs":[{"path":"report.md","target":"file:///private"}]}]}`))
+		case "Board":
+			base := "http://" + r.Host + "/notes/kanban"
+			link := func(id string) string {
+				return "[Review](" + base + "/_strand?project=Board&view=graph&bead=" + id + ")"
+			}
+			required := "**Requires** " + link("a") + " · " + link("other")
+			w.Write([]byte(`{"project":"Board","nodes":[
+				{"id":"b","description":"` + required + `","card":{"board":"one","id":"two"}},
+				{"id":"other","card":{"board":"two","id":"four"}},
+				{"id":"a","card":{"board":"one","id":"one"}},
+				{"id":"c","description":"` + required + `","card":{"board":"one","id":"three"},"dependencies":[{"type":"blocks","depends_on_id":"b"}]},
+				{"id":"native","description":"` + required + `"}]}`))
 		case "redirect":
 			http.Redirect(w, r, "/should-never-be-requested", http.StatusTemporaryRedirect)
 		default:
@@ -99,6 +111,17 @@ func TestStrandViewerOptIn(t *testing.T) {
 		if _, err := StrandViewer(ctx, cfg, val); err == nil {
 			t.Fatal("accepted unexpected source")
 		}
+	}
+	board, err := StrandViewer(ctx, cfg, "Board")
+	if err != nil || len(board.Nodes) != 5 || len(board.Nodes[0].Dependencies) != 1 ||
+		board.Nodes[0].Dependencies[0].Target != "a" || board.Nodes[0].Card.ID != "two" ||
+		len(board.Nodes[3].Dependencies) != 1 || board.Nodes[3].Dependencies[0].Target != "b" ||
+		len(board.Nodes[4].Dependencies) != 0 {
+		t.Fatal("unexpected board dependencies", err, board.Nodes)
+	}
+	detail, err = ReadStrand(ctx, cfg, "Board", "b")
+	if err != nil || len(detail.Bead.Dependencies) != 1 || detail.Bead.Dependencies[0].Target != "a" {
+		t.Fatal("bead differs from graph", err, detail.Bead)
 	}
 	for _, base := range []string{"http://example.invalid", "https://user:pass@example.invalid", "https://example.invalid?key=value", "file:///tmp"} {
 		cfg.Endpoint = base

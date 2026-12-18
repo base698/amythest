@@ -84,6 +84,31 @@ reader resolves it when no native parent exists. A reader that follows
 only native parent edges sees separate roots. Do not add blocking
 dependencies to fix the display.
 
+## Connect a board card in the Strand view
+
+A board card and its graph bead are two views of one record. Find the
+bead IDs with `amy strand -project "$project"`. Use the returned
+`card.board` and `card.id` for board edits. In the waiting card's description,
+put the prerequisite links on the first line. For example, for a project
+named Studio and a prerequisite with bead ID `am-example`, use
+
+```md
+**Requires** [Review](https://example.org/notes/kanban/_strand?project=Studio&view=graph&bead=am-example)
+```
+
+Use the actual Kanban base and URL-encode each value. Separate multiple
+links with ` · `. Only exact bead IDs from the same project and board
+resolve. A title change keeps the arrow. Moving a card off the board
+removes it from the graph. Ordinary links and reverse references in
+`**Feeds**` have no effect.
+
+Read back the waiting bead's `dependencies` and check for `type: blocks`
+and the prerequisite's `depends_on_id`. Herdr draws the arrow from the
+prerequisite to the waiting task. The board projection only describes
+the relationship. Scheduling still uses the board's explicit hold.
+For a native Beads project, use the guarded [Strand link command](strand-cli.md)
+and verify readiness separately.
+
 ## Inspect local Herdr sessions
 
 ```sh
