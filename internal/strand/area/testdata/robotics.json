@@ -1,0 +1,12 @@
+{
+  "revision":"r0",
+  "nodes":[
+    {"id":"r","level":"area","title":"Robotics","issue_type":"epic","column":"working","status":"open","active":1,"blocked_count":1},
+    {"id":"p","level":"project","title":"TRAC-E","parent":"r","issue_type":"epic","column":"working","status":"open","active":1,"blocked_count":1},
+    {"id":"s","level":"strand","title":"Gait","parent":"p","issue_type":"epic","column":"working","status":"open","active":1},
+    {"id":"t","level":"task","title":"Calibrate IMU","parent":"p","issue_type":"task","column":"open","status":"open","claimable":true},
+    {"id":"x","level":"task","title":"Walk every direction","parent":"s","issue_type":"task","column":"working","status":"in_progress"},
+    {"id":"y","level":"task","title":"Outdoor navigation","parent":"p","issue_type":"task","column":"blocked","status":"open","dependencies":[{"type":"blocks","depends_on_id":"x"}]},
+    {"id":"z","level":"task","title":"Old task","parent":"p","issue_type":"task","column":"discarded","status":"discarded"}
+  ]
+}

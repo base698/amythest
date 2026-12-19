@@ -1,3 +1,4 @@
+import { childLevels } from "./levels.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { closeOverlay, props, pickFiles, pickFolder, focused } from "herdr";
@@ -149,7 +150,7 @@ function header(ui, c) {
         .tooltip("Rename or change membership")))
     .when(!!ui.plan || !!ui.organize, d => d.child(text(ui.graph.name).text_color(c.muted)))
     .when(!board, d => d.child(filler()))
-    .when(home && !!ui.serverEnabled, d => d.child(button(c, "server", "Amythest", cx => ui.readServer(cx)))
+    .when(home && !!ui.serverEnabled, d => d.child(button(c, "server", data?.viewer==="areas"?"Local areas":"Amythest", cx => ui.readServer(cx)))
       .child(button(c, "local", "Local Beads", () => {}, true)))
     .when(home, d => d.child(button(c, "reload-list", "", cx => ui.load(cx), false, "refresh").tooltip("Reload Strands")))
     .when(home && ui.before !== undefined && !!focused()?.terminal, d => d.child(button(c, "from-current", "From this session", cx => ui.edit(null, cx, true), false, "terminal")))
@@ -682,8 +683,30 @@ function handoffRail(ui, c) {
 // Test steps and queued sessions have no terminal, only a Local Beads page.
 const localOnly = m => m.provider === "Test" || !!m.queued;
 
+function moveTargets(ui,c,bead) {
+  const panel=v_flex().gap(5);
+  if (!bead || bead.level==="area") return panel;
+  const byID=new Map((ui.remote.destinations || []).map(n=>[n.id,n]));
+  const parents=[...byID.values()].filter(n=>n.id!==bead.parent && childLevels(n.level).includes(bead.level));
+  if (!parents.length) return panel;
+  panel.child(button(c,"area-parent-"+bead.id,ui.moveBead===bead.id?"Cancel move":"Move…",cx=>{
+    ui.moveBead=ui.moveBead===bead.id?null:bead.id;cx.notify();
+  }));
+  if (ui.moveBead===bead.id) for(const dest of parents) {
+    const path=[dest.title];
+    for (let p=byID.get(dest.parent);p && path.length<4;p=byID.get(p.parent)) path.unshift(p.title);
+    const label = byID.get(bead.parent)?.parent===dest.id && bead.level==="task" ? "Remove from strand" : path.join(" / ");
+    panel.child(button(c,"move-"+dest.id,label,cx=>{
+      ui.moveBead=null;
+      ui.areaWrite(cx,"move",["-bead",bead.id,"-parent",dest.id]);
+    }));
+  }
+  return panel;
+}
+
 function beadRail(ui, c) {
   const {node, matches, files, loading, error, opening, reader} = ui.beadPanel;
+  const bead = ui.remote?.area_revision && ui.remote.nodes.find(n => n.id === node.id);
   const {kind, state, status} = displayStatus(node, ui.activity?.sessions, c);
   return v_flex().min_h(0).border_l_1().border_color(c.border).bg(c.surface)
     .when(ui.width > 580, d => d.w(340).flex_none()).when(ui.width <= 580, d => d.flex_1())
@@ -694,6 +717,16 @@ function beadRail(ui, c) {
       .child(button(c, "bead-close", "", () => { ui.beadPanel = null; }, false, "x")))
     .child(v_flex().id("selected-" + node.id).flex_1().min_h(0).overflow_y_scrollbar().gap(10).p(14)
       .child(div().child(node.title).font_semibold().text_size(16))
+      .when(!!bead,d=>d
+        .children((bead.note_backlinks||[]).map(note=>text("Linked from · "+note).text_color(c.muted)))
+        .children(Object.entries(bead.repositories||{}).map(([r,m])=>text(r+" · "+m).text_color(c.muted)))
+        .children((bead.notes||[]).map(note=>text("Note · "+note).text_color(c.muted)))
+        .when(!!bead.claimable,d=>d.child(button(c,"area-claim",bead.restart?"Restart":"Claim",cx=>ui.areaWrite(cx,bead.restart?"restart":"claim",["-bead",node.id,"-session","herdr:"+ui.originSpace]))))
+        .when(bead.status==="in_progress",d=>d.child(button(c,"area-release","Release",cx=>ui.areaWrite(cx,"release",["-bead",node.id]))))
+        .when(bead.status==="review" || bead.status==="in_progress",d=>d.child(button(c,"area-review",bead.status==="review"?"Close as Done":"Send to Review",cx=>ui.areaWrite(cx,"status",["-bead",node.id,"-status",bead.status==="review"?"close":"done"]))))
+        .child(moveTargets(ui,c,bead))
+        .when(!!ui.remote.base,d=>d.child(button(c,"area-manage","Edit in Amythest ↗",cx=>ui.openServerURL(node.href,cx))))
+        .when(bead.status!=="in_progress",d=>d.child(button(c,"area-discard","Discard",cx=>ui.areaWrite(cx,"status",["-bead",node.id,"-status","discard"])))))
       .when(loading, d => d.child(text("Checking local sessions…").text_color(c.muted)))
       .when(!loading && !matches.length, d => d.child(div().child(error || "No local session linked to this bead.").text_color(c.muted)))
       .children(matches.map((m, i) => v_flex().p(10).rounded(8).gap(8).bg(c.raised)
@@ -710,7 +743,7 @@ function beadRail(ui, c) {
       .when(!!error && !!matches.length, d => d.child(div().child(error).text_color(c.orange)))
       .when(!!reader, d => d.child(div().child(reader).text_size(12)))
       .child(row().gap(8)
-        .child(button(c, "web-bead", "Open in Amythest ↗", cx => ui.openServerURL(node.href, cx)))
+        .when(!!ui.remote.base,d=>d.child(button(c, "web-bead", "Open in Amythest ↗", cx => ui.openServerURL(node.href, cx))))
         .child(button(c, "bead-canvas", "Canvas", cx => ui.pickDrawing(cx, node, "single"))))
       .when(!!files.length, d => d.child(text("Artifacts · " + files.length).font_semibold()))
       .children(files.map((f,i) => row().id("attached-" + i).cursor_pointer().h(36).gap(7)
@@ -774,6 +807,12 @@ function projectBrowser(ui, c, data) {
         ui.readServer(cx, last.name, last.saved.scope, last.saved.activity, last.saved), false, "graph")))
       .when(!!web, d => d.child(button(c, "strand-home", "Now ↗", cx => ui.openServerURL(web + "/strand/", cx)))
         .child(button(c, "strand-focus", "Focus ↗", cx => ui.openServerURL(web + "/strand/focus", cx)))));
+  if (data.area_revision) body.child(row().h(42).gap(8)
+    .child(Input.new(ui.areaInput).flex_1().h(32).text_color(c.foreground))
+    .child(button(c,"new-area","+ New area",cx=>{
+      const name=ui.areaInput.value().trim();
+      if(name)ui.areaWrite(cx,"new",["-level","area","-title",name]);
+    })));
   // Workspaces are real, open Herdr spaces. They are shortcuts, independent
   // of the account's areas, board names and the optional web pairing service.
   if (groups.length && ui.spaces.length) {
@@ -851,12 +890,12 @@ function serverPanel(ui, c) {
   const data = ui.remote, scene = ui.serverView;
   const top = row().h(58).px(18).gap(10).border_b_1().border_color(c.border)
     .child(icon("graph", c.blue, 22)).child(text("Strand").text_size(17).font_semibold())
-    .child(button(c, "server", "Amythest", cx => ui.readServer(cx), true))
+    .child(button(c, "server", data?.viewer==="areas"?"Local areas":"Amythest", cx => ui.readServer(cx), true))
     .when(!ui.remoteOnly, d => d.child(button(c, "local", "Local Beads", cx => ui.local(cx))))
     .when(!!data || !!ui.error, d => d.child(button(c, "workspace", "Workspace pairing", cx => ui.readWorkspace(cx), !!ui.workspacePanel)
       .tooltip("Read the Strand and bead selected for a workspace in the web picker")))
     .child(text(data?.base?.split("/")[2] || "").text_color(c.muted).flex_1())
-    .child(text("Read-only").text_color(c.graphInk).tooltip("In progress comes from Amythest. Working appears for projects linked to Herdr."))
+    .child(text(data?.area_revision ? ui.saving ? "Saving…" : "Live" : "Read-only").text_color(c.graphInk).tooltip("In progress comes from Amythest. Working appears for projects linked to Herdr."))
     .child(button(c, "server-reload", "", cx => ui.workspacePanel ? ui.readWorkspace(cx, ui.workspacePanel.space) :
       ui.readServer(cx, data?.project, ui.scope, ui.activityKind), false, "refresh").tooltip("Refresh from Amythest"))
     .child(button(c, "dismiss", "", () => closeOverlay(props().overlay), false, "x"));
@@ -865,6 +904,24 @@ function serverPanel(ui, c) {
   if (!data) return panel.child(text(ui.error || "Opening Strand…").m(22).text_color(ui.error ? c.orange : c.muted));
   if (!scene) return panel.child(projectBrowser(ui, c, data));
   const files = scene.results;
+  if (data.area_revision && scene.parent) {
+    const p=scene.parent;
+    if (p.level!=="area") panel.child(moveTargets(ui,c,p));
+    if (data.discarded?.length) {
+      panel.child(button(c,"area-discarded","Discarded · "+data.discarded.length,cx=>{ui.showDiscarded=!ui.showDiscarded;cx.notify()},!!ui.showDiscarded));
+      if (ui.showDiscarded) panel.child(v_flex().id("discarded-list").max_h(180).overflow_y_scrollbar()
+        .children(data.discarded.map(n=>button(c,"restore-"+n.id,"Restore "+n.title,cx=>ui.areaWrite(cx,"status",["-bead",n.id,"-status","restore"])))));
+    }
+    panel.child(row().h(42).px(14).gap(8)
+      .child(Input.new(ui.areaInput).flex_1().h(32).text_color(c.foreground))
+      .children(childLevels(p.level).map(level => button(c,"new-"+level,"+ "+level,cx => {
+        const name=ui.areaInput.value().trim();
+        if (name) ui.areaWrite(cx,"new",["-level",level,"-title",name,"-parent",p.id]);
+      })))
+      .when(p.level==="project",d=>d.child(button(c,"direct","No strand · "+data.nodes.filter(n=>n.parent===p.id && n.level==="task").length,cx=>{ui.directOnly=!ui.directOnly;ui.serverScope(ui.scope,cx)},!!ui.directOnly)))
+      .when(!!p.claimable,d=>d.child(button(c,"coordinate","Coordinate",cx=>ui.areaWrite(cx,"claim",["-bead",p.id,"-session","herdr:"+ui.originSpace]))))
+      .when(p.status==="in_progress",d=>d.child(button(c,"release-parent","Release",cx=>ui.areaWrite(cx,"release",["-bead",p.id])))));
+  }
   return panel.child(activityBar(ui, c)).child(row().h(48).px(16).gap(10).border_b_1().border_color(c.border)
     .child(button(c, "server-back", "← " + (ui.scope ? "Parent" : ui.hasAreas ? "Areas" : "Projects"), cx => ui.serverBack(cx)))
     .child(text(scene.title).font_semibold().flex_1().min_w(0).text_size(15))
@@ -887,7 +944,8 @@ function serverPanel(ui, c) {
       if (ui.routesPanel) ui.routesPanel = null;
       else ui.readHandoffs(cx);
     }, !!ui.routesPanel).tooltip("What each part of this Strand hands on, and when")))
-    .child(button(c, "server-web", "Open in Amythest ↗", cx => ui.openServerURL(scene.graphURL, cx))))
+    .child(button(c,"server-expand",ui.areaExpand?"One level":"Expand all",cx=>{ui.areaExpand=!ui.areaExpand;ui.directOnly=false;ui.serverScope(ui.scope,cx)},!!ui.areaExpand))
+    .when(!!data.base,d=>d.child(button(c, "server-web", "Open in Amythest ↗", cx => ui.openServerURL(scene.graphURL, cx)))))
     .child(h_flex().flex_1().min_h(0).items_stretch()
       .when((!ui.activityKind && !ui.canvasPanel && !ui.beadPanel && !ui.routesPanel) || ui.width > 580, d => d.child(scene.nodes.length ? canvas(ui, c) :
         text(scene.archived ? "All cards are done." : "No beads in this Strand.").m(20).flex_1()))

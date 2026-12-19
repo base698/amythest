@@ -172,7 +172,7 @@ func (r *Runner) Sweep(ctx context.Context) (Result, error) {
 	}
 	nodes := v.Nodes // v moves on as beads are claimed
 	for _, n := range nodes {
-		if container(n) {
+		if r.container(n) {
 			continue
 		}
 		ref := strand.BeadRef{Project: v.ProjectID, Bead: n.ID}
@@ -189,7 +189,15 @@ func (r *Runner) Sweep(ctx context.Context) (Result, error) {
 	return out, nil
 }
 
-func container(n *strand.Node) bool { return n.Type == "epic" || n.Type == "gate" }
+type areaStore interface {
+	AreaSnapshot(context.Context) (store.Snapshot, map[string]strand.Readiness, error)
+	LaunchArea(context.Context, string, strand.BeadRef, string, func() error) error
+}
+
+func (r *Runner) container(n *strand.Node) bool {
+	_, area := r.Store.(areaStore)
+	return n.Type == "gate" || n.Type == "epic" && !area
+}
 
 func (r *Runner) refresh(ctx context.Context, v *view) error {
 	next, err := r.view(ctx, true)
@@ -362,6 +370,9 @@ func (r *Runner) launch(ctx context.Context, v *view, rec *record, ready *Run) e
 	run := *ready
 	run.Revision = v.Revision
 	id := run.Bead.Bead
+	if s, ok := r.Store.(areaStore); ok {
+		return s.LaunchArea(ctx, v.Revision, run.Bead, rec.Claim, func() error { return r.start(ctx, v, rec, run) })
+	}
 	if v.tasks == nil {
 		// This edit changes nothing. It fails if the claim is gone, the bead is
 		// held, or the project enforces reviews that this handle can't check.

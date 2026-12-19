@@ -127,7 +127,13 @@ func (s *Server) privateGuard(next http.Handler) http.Handler {
 				next.ServeHTTP(w, collectorRequest(r, c.ClientID))
 				return
 			}
-			// Only the mounted sync handler may receive an agent token. It
+			// A dedicated stateless MCP surface is available only to the
+			// explicitly granted agent IDs, independent of reader credentials.
+			if h := s.areaAgents[c.ClientID]; h != nil && c.Kind == "agent" && r.URL.Path == "/mcp/strand" && len(r.Header.Values("Authorization")) == 1 && len(r.Header.Values("Cookie")) == 0 {
+				h.ServeHTTP(w, r)
+				return
+			}
+			// The mounted sync handler may also receive an agent token. It
 			// rechecks revocation and the project's grant before touching bd.
 			if c.Kind == "agent" && s.strandSyncEnabled && r.URL.Path == remote.SyncPath &&
 				(r.Method == http.MethodGet || r.Method == http.MethodPatch) &&
@@ -213,7 +219,7 @@ func (s *Server) privateGuard(next http.Handler) http.Handler {
 			}
 			return
 		case "/api/auth/session", "/kanban/api/session":
-			s.writeJSON(w, map[string]any{"user": session.User, "csrf": session.CSRF, "expires": session.Exp, "hasAccess": true})
+			s.writeJSON(w, map[string]any{"user": session.User, "csrf": session.CSRF, "expires": session.Exp, "hasAccess": true, "areas": s.areas != nil})
 			return
 		case "/settings/access", "/api/auth/credentials", "/api/auth/registrations/decision":
 			s.privateSettings(w, r, session)

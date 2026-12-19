@@ -32,6 +32,7 @@ type Link struct {
 
 // NewIssue defaults to an open task at priority 2.
 type NewIssue struct {
+	Area                    *strand.AreaFields
 	Title, Type, Status     string
 	Description, Acceptance string
 	Assignee, ExternalRef   string
@@ -44,6 +45,8 @@ type NewIssue struct {
 // Edit changes only supplied fields. A non-nil, zero Parent detaches.
 // Use Claim to start an open task.
 type Edit struct {
+	forwarded                                        string
+	Area                                             *strand.AreaFields
 	Title, Description, Acceptance, Assignee, Status *string
 	Priority                                         *int
 	Controller                                       *Controller
@@ -102,7 +105,7 @@ func (s *Store) Create(ctx context.Context, revision string, in NewIssue) (stran
 			in.Status = "open"
 		}
 		r := issue{Node: strand.Node{ID: ref.Bead, Type: in.Type, Priority: 2, ExternalRef: in.ExternalRef}}
-		edit := Edit{Title: &in.Title, Description: &in.Description, Acceptance: &in.Acceptance,
+		edit := Edit{Area: in.Area, Title: &in.Title, Description: &in.Description, Acceptance: &in.Acceptance,
 			Status: &in.Status, Assignee: &in.Assignee, Priority: in.Priority, Controller: in.Controller,
 			Parent: in.Parent, Add: in.Dependencies}
 		return t.apply(before, r, edit, false)
@@ -122,6 +125,15 @@ func (s *Store) Claim(ctx context.Context, revision string, ref strand.BeadRef, 
 	}
 	status := "in_progress"
 	return s.update(ctx, revision, ref, Edit{Assignee: &assignee, Status: &status}, true)
+}
+
+// ClaimArea records the session and the status in the same guarded update.
+func (s *Store) ClaimArea(ctx context.Context, revision string, ref strand.BeadRef, fields strand.AreaFields) error {
+	if strings.TrimSpace(fields.Session) == "" {
+		return ErrNotReady
+	}
+	status := "in_progress"
+	return s.update(ctx, revision, ref, Edit{Status: &status, Assignee: &fields.Session, Area: &fields}, true)
 }
 
 func (s *Store) update(ctx context.Context, revision string, ref strand.BeadRef, edit Edit, claim bool) error {
@@ -203,7 +215,51 @@ func fields(r issue, e Edit, create bool) (issue, []string, error) {
 		args = append(args, "--external-ref="+r.ExternalRef)
 	}
 	typ, raw := r.Type, r.Metadata
+	var owner struct {
+		Destination string `json:"amythest_imported_to"`
+	}
+	if len(raw) > 0 && json.Unmarshal(raw, &owner) == nil && owner.Destination != "" {
+		return r, nil, fmt.Errorf("%w: moved to Amythest bead %s", ErrConflict, owner.Destination)
+	}
+	if e.forwarded != "" {
+		var fields map[string]json.RawMessage
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				return r, nil, err
+			}
+		}
+		if fields == nil {
+			fields = map[string]json.RawMessage{}
+		}
+		fields["amythest_imported_to"], _ = json.Marshal(e.forwarded)
+		var err error
+		if r.Metadata, err = json.Marshal(fields); err != nil {
+			return r, nil, err
+		}
+	}
 	var err error
+	if e.Area != nil {
+		var meta map[string]json.RawMessage
+		if len(raw) > 0 {
+			if err = json.Unmarshal(raw, &meta); err != nil {
+				return r, nil, err
+			}
+		}
+		if meta == nil {
+			meta = make(map[string]json.RawMessage)
+		}
+		if !create && meta["amythest_area"] == nil {
+			return r, nil, ErrProject
+		}
+		meta["amythest_area"], err = json.Marshal(e.Area)
+		if err != nil {
+			return r, nil, err
+		}
+		r.Metadata, err = json.Marshal(meta)
+		if err != nil {
+			return r, nil, err
+		}
+	}
 	if c := e.Controller; c != nil {
 		if typ != "task" && typ != "epic" {
 			return r, nil, errors.New("only tasks and epics support controllers")

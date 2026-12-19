@@ -73,6 +73,7 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
 
   function go(browse: boolean, item = '') {
     const q = new URLSearchParams()
+    if (browse && !item && session.areas) { location.assign(base + '?tab=browse'); return }
     if (browse) q.set('tab', 'browse')
     if (item) q.set('item', item)
     const url = base + (q.size ? '?' + q : '')
@@ -217,7 +218,8 @@ export function StrandHome({ session, projects, bindings, logout }: Props) {
         </div>
         <h1>{current.title}</h1>
         {current.summary && <p className="home-lede">{current.summary}</p>}
-        {taskBoard && taskTarget && <>
+        {session.areas && taskBoard && <a className="home-task-add" href={boardPath(taskBoard.name)}>Open tasks ↗</a>}
+        {!session.areas && taskBoard && taskTarget && <>
           <button className="home-task-add" onClick={() => setTaskItem(current.key)}>+ Add task</button>
           {taskItem === current.key && <HomeTask board={taskBoard} item={taskTarget} csrf={session.csrf}
             close={reload => { setTaskItem(''); if (reload) setRefresh(n => n + 1) }} />}

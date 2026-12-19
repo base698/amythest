@@ -17,6 +17,7 @@ const (
 	ColumnInProgress Column = "in_progress"
 	ColumnVerify     Column = "verify"
 	ColumnDone       Column = "done"
+	ColumnDiscarded  Column = "discarded"
 )
 
 // Verdict is the controller's decision on the current revision of a
@@ -213,6 +214,10 @@ func place(status string) (Column, []Hold) {
 		return hold(ColumnInProgress, HoldStage, status)
 	case "closed":
 		return hold(ColumnDone, HoldStage, status)
+	case "review":
+		return hold(ColumnVerify, HoldStage, status)
+	case "discarded":
+		return hold(ColumnDiscarded, HoldStage, status)
 	case "triage", "backlog", "verify":
 		return hold(Column(status), HoldStage, status)
 	case "blocked", "deferred", "pinned":

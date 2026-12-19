@@ -129,6 +129,17 @@ type view struct {
 
 // view can finish an interrupted write first. Only the store knows how.
 func (r *Runner) view(ctx context.Context, repair bool) (*view, error) {
+	if s, ok := r.Store.(areaStore); ok {
+		snap, ready, err := s.AreaSnapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		v := &view{Snapshot: snap, nodes: map[string]*strand.Node{}, owner: map[string]string{}, ready: ready}
+		for _, n := range snap.Nodes {
+			v.nodes[n.ID] = n
+		}
+		return v, nil
+	}
 	rs, hasCombined := r.Store.(interface {
 		ReviewedSnapshot(context.Context) (store.Snapshot, store.Reviews, error)
 	})

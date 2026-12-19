@@ -1,3 +1,4 @@
+import { statusText } from '../../herdr/mods/strand/levels.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { artifactHref } from './StrandArtifacts'
 import { layoutGraph } from './strandLayout.ts'
@@ -213,9 +214,9 @@ export function StrandGraph({ project, zoom, fitRequest, onZoomChange, scope, be
         const count = n.childProgress
         const { waiting, working } = tree.activity.get(n.id) || { waiting: 0, working: 0 }
         const state = wait || waiting ? 'waiting' : working ? 'in_progress' : count && count.completed === count.total ? 'done' : n.column
-        const label = wait ? 'Waiting' : waiting ? waiting + ' waiting' : working ? working + ' in progress' : statuses[state as Bead['column']]
+        const label = n.areaState ? statusText(n.areaState.column, 0, 0) : wait ? 'Waiting' : waiting ? waiting + ' waiting' : working ? working + ' in progress' : statuses[state as Bead['column']]
         const upstream = (n.dependencies?.length || 0) + (n.inputs?.length || 0)
-        const hint = wait || (count ? count.completed + '/' + count.total + ' done' : upstream ? upstream + ' upstream' : n.assignee || '')
+        const hint = n.areaState && (n.areaState.active || n.areaState.blocked) ? [n.areaState.active+' working',n.areaState.blocked+' blocked'].join(' · ') : wait || (count ? count.completed + '/' + count.total + ' done' : upstream ? upstream + ' upstream' : n.assignee || '')
         return <div key={n.id} className="strand-point" style={{ left: x, top: y, width: graph.width, height: graph.height }}>
           <button type="button" className="strand-node" aria-pressed={drill ? undefined : n.id === selection}
             aria-label={drill ? ['Open ' + (n.title || n.id), label, hint].filter(Boolean).join(', ') : undefined}

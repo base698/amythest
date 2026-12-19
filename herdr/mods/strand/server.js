@@ -1,3 +1,4 @@
+import { atLevel, statusText } from "./levels.js";
 // A server view has no local terminal identities, file targets or operations.
 // Feed only display fields into the shared renderer. Build every browser link
 // from the configured base, never from a URL in the project or its outputs.
@@ -155,24 +156,24 @@ function linkedProject(data, cards = true) {
   return linked.size === 1 ? [...linked][0] : "";
 }
 
-export function serverScene(data, scope, size, showDone = false) {
+export function serverScene(data, scope, size, showDone = false, expanded = false, direct = false) {
   const {all, byID, roots, root, parent} = hierarchy(data, scope);
   const activity = serverActivity(data, scope);
   const controller = byID.get(parent?.controller_bead);
   const children = new Set(all.map(n => n.parent));
-  const level = parent ? all.filter(n => n.parent === parent.id) : roots;
+  const level = atLevel(all,parent?.id || "",expanded,direct);
   const archived = level.filter(n => n.column === "done" && n.card).length;
   const visible = level.filter(n => showDone || !archived || n.column !== "done" || !n.card);
   const ids = new Set(visible.map(n => n.id));
   const href = data.base + "/_strand?view=graph&project=" + enc(data.project);
-  const graphURL = href + (scope ? "&scope=" + enc(scope) : "");
+  const graphURL = data.area_root ? data.base + "/_strand?view=graph&area=" + enc(scope || data.area_root) : href + (scope ? "&scope=" + enc(scope) : "");
   const goal = parent?.outputs?.find(f => f.goal === true);
   const goalURL = goal ? outputURL(data, parent.id, goal) : "";
   const nodes = visible.map(n => ({
     id: n.id, title: n.title || n.id, provider: children.has(n.id) ? "Strand" : n.provider || (n.type === "task" ? "Task" : "Bead"),
     remoteKind: taskKind(n), remoteState: taskKind(n) === "review" ? "Needs review" :
       taskKind(n) === "waiting" ? "Waiting" : states[n.column] || "Open", nickname: n.role || "",
-    child: children.has(n.id), href: graphURL + "&bead=" + enc(n.id), beadStatus: n.column === "done" ? "closed" : n.column,
+    child: children.has(n.id) || (!!data.area_root && n.type==="epic"), href: graphURL + "&bead=" + enc(n.id), beadStatus: n.column === "done" ? "closed" : n.column,
     time: n.outputs?.length && !n.role ? 1 : 0,
   }));
   // Related outputs belong in the card inspector only. They must not
@@ -210,6 +211,13 @@ export function serverScene(data, scope, size, showDone = false) {
   for (const n of all) for (const d of n.dependencies || [])
     if (d.type === "discovered-from") connect(d.depends_on_id, branch(n.id), false);
   for (const n of nodes) {
+    const source = byID.get(n.id);
+    if (data.area_root && source) {
+      n.remoteState = source.restart ? "Waiting for restart" : statusText(source.blocked ? "blocked" : source.column,source.active,source.blocked_count);
+      n.nickname = source.area_session || source.level;
+      if (n.child) n.tasks = serverActivity(data,n.id).buckets.outstanding.map(item => item.id);
+      continue;
+    }
     if (!n.child) continue;
     const count = serverActivity(data, n.id), waiting = count.buckets.waiting.length;
     n.nickname = count.done + "/" + count.total + " done  ›";
@@ -230,7 +238,7 @@ export function serverScene(data, scope, size, showDone = false) {
     linked: linkedProject(data), board: linkedProject(data, false),
     controller: controller && {id:controller.id, title:controller.title, provider:controller.provider,
       scope:controller.parent === root?.id ? "" : controller.parent || ""},
-    title: parent?.title || data.project, previous: parent?.parent === root?.id ? "" : parent?.parent || "" };
+    parent, title: parent?.title || data.project, previous: parent?.parent === root?.id ? "" : parent?.parent || "" };
 }
 
 // No supplied command, file path or editor URL crosses the pane boundary.

@@ -225,6 +225,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
   }, [input.project])
+  const [expanded, setExpanded] = useState(false)
   const [showDone, setShowDone] = useState(false)
   const [waitingOnly, setWaitingOnly] = useState(false)
   const hierarchy = useMemo(() => projectBeads(snapshot?.nodes || [], drafts), [snapshot, drafts])
@@ -236,7 +237,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
     ? cardRef(host.pairing, project, selected.id, snapshot.project_id) : undefined
   // Counts, breadcrumbs and closing the inspector follow the level on screen,
   // including when a link to a nested bead did not name its scope.
-  const level = view === 'graph' ? levelOwner(hierarchy, input.scope, bead) : undefined
+  const level = view === 'graph' && !expanded ? levelOwner(hierarchy, input.scope, bead) : undefined
   const scope = !level || filter.trim() || waitingOnly ? input.scope : level === root ? '' : level.id
   const scoped = nodes.get(scope)
   const group = scoped || (!scope ? root : undefined)
@@ -256,7 +257,7 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
   const relatedBoard = !board && !paired && shell && snapshot && linkedBoard(snapshot, shell.bindings)
   const handoffsShown = !board && !!handoffs && (handoffs.front || !bead)
   const list = all.filter(n => (!hideDone || n.column !== 'done') && (!onlyWaiting || n.blocked && n.column !== 'done'))
-  const scene = view === 'graph' ? workgraphScene(hierarchy, scope, bead, list, !!filter.trim() || onlyWaiting) : { beads: list, scope }
+  const scene = view === 'graph' ? workgraphScene(hierarchy, scope, bead, list, expanded || !!filter.trim() || onlyWaiting) : { beads: list, scope }
   const outputs = view === 'graph' ? scene.beads.flatMap(n => (n.outputs || []).map(file => ({ owner: n, file }))) : []
   const withinScope = !scope || reaches(nodes, bead, scope, 'parent')
   const crumbs = ancestors(nodes, selected && withinScope ? bead : scope)
@@ -354,6 +355,8 @@ function Project({ shell, route: input, go, csrf, host, previews, updateProject,
       <span>{flat ? 'Independent cards · No dependencies' :
         root?.workgraph || level ? tasks.filter(n => n.column === 'done').length + '/' + tasks.length + ' done' : list.length + (list.length === 1 ? ' bead' : ' beads')}
         {' · '}{snapshot?.review_project_id ? 'Live' : snapshot?.canEdit ? 'Editable' : paired || root?.workgraph ? 'Snapshot' : 'Read-only'}</span>
+      {view === 'graph' && children.size > 1 && <button type="button" className="strand-count" aria-pressed={expanded}
+        onClick={() => setExpanded(!expanded)}>{expanded ? 'One level' : 'Expand all'}</button>}
       {waiting > 0 && <button type="button" className="strand-count" aria-pressed={onlyWaiting}
         onClick={() => setWaitingOnly(!onlyWaiting)}>{waiting} waiting</button>}
       {flat && done > 0 && !filter && !onlyWaiting && <button type="button" className="strand-count" aria-pressed={!hideDone}

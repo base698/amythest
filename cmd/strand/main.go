@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/base698/amythest/internal/apiclient"
 	"github.com/base698/amythest/internal/strand"
 	"github.com/base698/amythest/internal/strand/review"
 	"github.com/base698/amythest/internal/strand/runner"
@@ -29,6 +30,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "server" {
+		return apiclient.RunAreas(ctx, args[1:], out)
+	}
 	var c command
 	err := c.parse(args)
 	switch c.op {

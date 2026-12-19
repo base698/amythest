@@ -51,7 +51,7 @@ func component(s string) bool {
 
 func (v *View) ListAttachments(name, cardID string) ([]board.Attachment, error) {
 	link, err := v.ResolveCard(cardID)
-	if err != nil || link.Board != name || link.Card.Status == board.Done {
+	if err != nil || link.Board != name || (!v.includeDoneFiles && link.Card.Status == board.Done) {
 		return nil, os.ErrNotExist
 	}
 	return link.Card.Attachments, nil

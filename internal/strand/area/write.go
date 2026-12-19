@@ -1,0 +1,353 @@
+package area
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/base698/amythest/internal/strand"
+	"github.com/base698/amythest/internal/strand/store"
+)
+
+type Change struct {
+	Source      *SourceTask `json:"source,omitempty"`
+	Revision    string      `json:"revision"`
+	Action      string      `json:"action"`
+	Bead        string      `json:"bead,omitempty"`
+	Level       string      `json:"level,omitempty"`
+	Parent      string      `json:"parent,omitempty"`
+	Title       string      `json:"title,omitempty"`
+	Description *string     `json:"description,omitempty"`
+	Priority    *int        `json:"priority,omitempty"`
+	Status      string      `json:"status,omitempty"`
+	Session     string      `json:"session,omitempty"`
+	Text        string      `json:"text,omitempty"`
+	Target      string      `json:"target,omitempty"`
+	Kind        string      `json:"kind,omitempty"`
+}
+
+func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, error) {
+	var zero View
+	if actor == "" || in.Revision == "" {
+		return zero, invalid("actor and revision required")
+	}
+	lock, err := c.lock(ctx)
+	if err != nil {
+		return zero, err
+	}
+	defer lock.Close()
+	m, v, err := c.read()
+	if err != nil {
+		return zero, err
+	}
+	defer c.retire(m)
+	if v.Revision != in.Revision {
+		return zero, store.ErrStale
+	}
+	if strings.ContainsAny(in.Title, "\n\r\x00") || len(in.Title) > 500 || len(in.Text) > 32000 || in.Description != nil && len(*in.Description) > 64000 {
+		return zero, invalid("invalid title or text length")
+	}
+	if in.Priority != nil && (*in.Priority < 0 || *in.Priority > 3) {
+		return zero, invalid("priority must be 0 through 3")
+	}
+	b, p := v.Find(in.Bead), v.Find(in.Parent)
+	if in.Action == "select" {
+		return c.selectTask(ctx, m, v, b, in)
+	}
+	if in.Source != nil {
+		return zero, invalid("unexpected source")
+	}
+	var g *generation
+	var s *store.Store
+	id := in.Bead
+	if in.Action == "new" {
+		in.Title = strings.TrimSpace(in.Title)
+		if in.Title == "" || in.Bead != "" {
+			return zero, invalid("new requires a title and no existing bead")
+		}
+		issue := store.NewIssue{Title: in.Title, Type: "epic", Priority: in.Priority, Area: &strand.AreaFields{Level: in.Level}}
+		if in.Description != nil {
+			issue.Description = *in.Description
+		}
+		if in.Level == "task" {
+			issue.Type = "task"
+		}
+		switch in.Status {
+		case "", "ready":
+			issue.Status = "open"
+		case "triage", "backlog":
+			issue.Status = in.Status
+		default:
+			return zero, invalid("choose triage, backlog or ready")
+		}
+		if in.Level == "area" && in.Parent == "" {
+			for _, x := range v.Nodes {
+				if x.Level == "area" && strings.EqualFold(x.Title, in.Title) {
+					return zero, invalid("area already exists")
+				}
+			}
+			g, s, err = c.create(ctx, m)
+		} else {
+			if p == nil || !strand.CanNest(p.Level, in.Level) || !v.accepts(p) {
+				return zero, invalid("invalid parent for this level")
+			}
+			issue.Parent = &strand.BeadRef{Project: p.Area, Bead: p.ID}
+			g, s, err = c.stage(ctx, m, p.Area)
+		}
+		if err != nil {
+			return zero, err
+		}
+		ref, err := s.Create(ctx, g.Revision, issue)
+		if err != nil {
+			return zero, err
+		}
+		id = ref.Bead
+	} else {
+		if b == nil {
+			return zero, invalid("unknown bead")
+		}
+		id = b.ID
+		if !v.accepts(v.Find(b.Parent)) {
+			return zero, invalid("the parent is closed or discarded")
+		}
+		edit, errPlan := v.plan(b, p, actor, in)
+		if errPlan != nil {
+			return zero, errPlan
+		}
+		if in.Action == "link" && (in.Kind == "reference" || in.Kind == "import") {
+			if m.Sources == nil {
+				m.Sources = map[string]Repository{}
+			}
+			key := strings.TrimSpace(in.Target)
+			repo := m.Sources[key]
+			repo.Mode = in.Kind
+			m.Sources[key] = repo
+		}
+		if in.Action == "move" && b.Area != p.Area {
+			return c.transfer(ctx, m, v, b, p)
+		}
+		g, s, err = c.stage(ctx, m, b.Area)
+		if err != nil {
+			return zero, err
+		}
+		ref := strand.BeadRef{Project: b.Area, Bead: id}
+		if in.Action == "claim" || in.Action == "restart" {
+			err = s.ClaimArea(ctx, g.Revision, ref, *edit.Area)
+		} else {
+			err = s.Update(ctx, g.Revision, ref, edit)
+		}
+		if err != nil {
+			return zero, err
+		}
+	}
+	g.Snapshot, err = s.Read(ctx)
+	// bd protects assignees of in-progress issues. End the claim first,
+	// then clear the assignee inside the unpublished generation.
+	if err == nil && b != nil && b.Status == "in_progress" && (in.Action == "release" || in.Action == "status") {
+		err = s.Update(ctx, g.Revision, strand.BeadRef{Project: b.Area, Bead: id}, store.Edit{Assignee: new(string)})
+		if err == nil {
+			g.Snapshot, err = s.Read(ctx)
+		}
+	}
+	if err != nil {
+		return zero, err
+	}
+	return c.publish(m, id)
+}
+
+func (v View) accepts(b *Bead) bool {
+	for ; b != nil; b = v.Find(b.Parent) {
+		if b.Status == "closed" || b.Status == "discarded" || b.Status == "deferred" {
+			return false
+		}
+	}
+	return true
+}
+func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
+	f := b.AreaFields
+	e := store.Edit{Area: &f}
+	if b.Status == "discarded" && (in.Action != "status" || in.Status != "restore") {
+		return e, invalid("restore the bead first")
+	}
+	switch in.Action {
+	case "edit":
+		if in.Title != "" {
+			if b.Level == "area" {
+				for _, other := range v.Nodes {
+					if other != b && other.Level == "area" && strings.EqualFold(other.Title, strings.TrimSpace(in.Title)) {
+						return e, invalid("area already exists")
+					}
+				}
+			}
+			if strings.TrimSpace(in.Title) == "" {
+				return e, invalid("title cannot be blank")
+			}
+			e.Title = &in.Title
+		}
+		e.Description = in.Description
+		e.Priority = in.Priority
+		if e.Title == nil && e.Description == nil && e.Priority == nil {
+			return e, invalid("supply title, description or priority")
+		}
+	case "move":
+		if p == nil || !strand.CanNest(p.Level, b.Level) || !v.accepts(p) || b.Parent == p.ID {
+			return e, invalid("choose another valid parent")
+		}
+		e.Parent = &strand.BeadRef{Project: p.Area, Bead: p.ID}
+	case "claim", "restart":
+		if in.Action == "restart" && !b.Waiting {
+			return e, invalid("bead is not waiting")
+		}
+		f.Released = false
+		if !b.Claimable || strings.TrimSpace(in.Session) == "" || len(in.Session) > 256 {
+			return e, store.ErrNotReady
+		}
+		f.Session = in.Session
+	case "release":
+		if b.Status != "in_progress" {
+			return e, invalid("no current claim")
+		}
+		f.Session = ""
+		f.Released = true
+		open := "open"
+		e.Status = &open
+	case "comment":
+		if strings.TrimSpace(in.Text) == "" {
+			return e, invalid("empty comment")
+		}
+		f.Comments = append(f.Comments, strand.AreaComment{Text: in.Text, Author: actor, At: time.Now().UTC().Format(time.RFC3339Nano)})
+	case "status":
+		status := in.Status
+		switch status {
+		case "ready", "triage", "backlog", "blocked":
+			if b.Status == "in_progress" {
+				return e, invalid("release the claim first")
+			}
+			if status == "ready" {
+				status = "open"
+			}
+		case "discard":
+			if b.Status == "discarded" {
+				return e, invalid("already discarded")
+			}
+			f.Previous = b.Status
+			status = "discarded"
+		case "restore":
+			if b.Status != "discarded" || f.Previous == "" {
+				return e, invalid("nothing to restore")
+			}
+			status = f.Previous
+			f.Previous = ""
+			if status == "in_progress" {
+				status = "open"
+			}
+		case "done", "review", "close":
+			if b.Column == "blocked" || b.Status == "closed" || b.Status == "backlog" || b.Status == "triage" {
+				return e, store.ErrNotReady
+			}
+			if status == "close" {
+				if b.Status != "review" {
+					return e, invalid("send work to Review before closing")
+				}
+				status = "closed"
+			} else {
+				status = "review"
+			}
+			for _, child := range v.Nodes {
+				if child.Parent == b.ID && child.Column != "done" && child.Column != "discarded" {
+					return e, invalid("finish the children first")
+				}
+			}
+		default:
+			return e, invalid("unknown status")
+		}
+		if b.Status == "in_progress" {
+			f.Session = ""
+		}
+		e.Status = &status
+	case "link", "unlink":
+		target := strings.TrimSpace(in.Target)
+		if target == "" || len(target) > 1024 || strings.ContainsAny(target, "\x00\n\r") {
+			return e, invalid("invalid target")
+		}
+		remove := in.Action == "unlink"
+		switch in.Kind {
+		case "reference", "import", "repository":
+			if b.Level != "project" {
+				return e, invalid("repositories link to projects")
+			}
+			if remove {
+				delete(f.Repositories, target)
+				break
+			}
+			if in.Kind == "repository" {
+				return e, invalid("choose reference or import")
+			}
+			if mode := v.modes[target]; mode != "" && mode != in.Kind {
+				return e, invalid("repository already has a different mode")
+			}
+			if f.Repositories == nil {
+				f.Repositories = map[string]string{}
+			}
+			f.Repositories[target] = in.Kind
+		case "note":
+			if remove {
+				f.Notes = slices.DeleteFunc(f.Notes, func(n string) bool { return n == target })
+			} else if !slices.Contains(f.Notes, target) {
+				f.Notes = append(f.Notes, target)
+			}
+		case "blocks", "related":
+			t := v.Find(target)
+			if t == nil || t.ID == b.ID {
+				return e, invalid("invalid target bead")
+			}
+			if !remove && in.Kind == "blocks" && v.reaches(t, b.ID) {
+				return e, invalid("prerequisite cycle")
+			}
+			link := store.Link{Type: in.Kind, Target: strand.BeadRef{Project: t.Area, Bead: t.ID}}
+			refs := &f.External
+			if in.Kind == "related" {
+				refs = &f.Related
+			}
+			external := slices.IndexFunc(*refs, func(r strand.BeadRef) bool { return v.Find(r.Bead) == t })
+			if t.Area != b.Area || external >= 0 {
+				if remove && external >= 0 {
+					*refs = slices.Delete(*refs, external, external+1)
+				} else if !remove && external < 0 {
+					*refs = append(*refs, link.Target)
+				}
+			} else if remove {
+				e.Remove = []store.Link{link}
+			} else {
+				e.Add = []store.Link{link}
+			}
+		default:
+			return e, invalid("unknown link kind")
+		}
+	default:
+		return e, invalid("unknown action")
+	}
+	return e, nil
+}
+func (v View) reaches(b *Bead, id string) bool {
+	todo := []*Bead{b}
+	seen := map[string]bool{}
+	for len(todo) > 0 {
+		x := todo[0]
+		todo = todo[1:]
+		if x == nil || seen[x.ID] {
+			continue
+		}
+		if x.ID == id {
+			return true
+		}
+		seen[x.ID] = true
+		for _, d := range x.Dependencies {
+			if d.Type == "blocks" || d.Type == "parent-child" {
+				todo = append(todo, v.Find(d.Target))
+			}
+		}
+	}
+	return false
+}

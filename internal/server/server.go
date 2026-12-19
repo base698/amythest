@@ -34,6 +34,7 @@ import (
 	"github.com/base698/amythest/internal/server/taskapi"
 	"github.com/base698/amythest/internal/share"
 	"github.com/base698/amythest/internal/strand/access"
+	"github.com/base698/amythest/internal/strand/area"
 	"github.com/base698/amythest/internal/tasks"
 	"github.com/base698/amythest/internal/vault"
 	"github.com/base698/amythest/internal/work"
@@ -41,12 +42,14 @@ import (
 )
 
 type Server struct {
-	work   *work.Store
-	cfg    config.Config
-	tmpl   *template.Template
-	mux    *http.ServeMux
-	engine *markdown.Engine
-	db     *index.DB
+	areas      *area.Catalog
+	areaAgents map[string]http.Handler
+	work       *work.Store
+	cfg        config.Config
+	tmpl       *template.Template
+	mux        *http.ServeMux
+	engine     *markdown.Engine
+	db         *index.DB
 
 	vault atomic.Pointer[vault.Vault]
 	tree  atomic.Pointer[treeNode]

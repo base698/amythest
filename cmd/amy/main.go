@@ -49,6 +49,16 @@ func main() {
 		case "milestone", "milestones":
 			runMilestone(args[1:])
 			return
+		case "areas":
+			cfg, err := apiclient.LoadConfig(args[1:])
+			if err == nil {
+				_, err = tea.NewProgram(tui.NewAreas(cfg), tea.WithAltScreen()).Run()
+			}
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		case "strand":
 			if err := runStrand(args[1:], os.Stdout); err != nil {
 				fmt.Fprintln(os.Stderr, err)

@@ -59,6 +59,9 @@ func (s *Server) mountKanban() error {
 			return err
 		}
 	}
+	if os.Getenv("AMYTHEST_STRAND_AREAS") != "" && (username == "" || password == "" || secret == "") {
+		return errors.New("areas require private authentication")
+	}
 	if username == "" || password == "" || secret == "" {
 		slog.Info("kanban disabled: set KANBAN_USERNAME, KANBAN_PASSWORD, KANBAN_SESSION_SECRET to enable")
 		return nil
@@ -112,6 +115,14 @@ func (s *Server) mountKanban() error {
 	assets, err := fs.Sub(web.FS, "dist/kanban-ui")
 	if err != nil {
 		return err
+	}
+	s.kanbanAuth = manager
+	if dir := os.Getenv("AMYTHEST_STRAND_AREAS"); dir != "" {
+		if err = s.mountAreas(dir, root); err != nil {
+			manager.Close()
+			return err
+		}
+		store = s.kanban
 	}
 	handler := httpapi.New(httpapi.Config{
 		Store:        store,

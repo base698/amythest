@@ -4,26 +4,27 @@ const width = 242, height = 112, gapX = 72, gapY = 28, margin = 24
 type Point = { x: number; y: number }
 type Edge = { from: string; to: string; kind: 'blocks' | 'related' | 'handoff'; type: string }
 
-// The bead whose children a workgraph draws, or undefined for a flat graph.
+// The current parent, or undefined for the implicit root of a forest.
 // A selection deeper than the scope shows the level that contains it.
 export function levelOwner({ nodes, root }: Hierarchy, scope: string, selected: string) {
   const focus = scope ? nodes.get(scope) : root
-  if (!focus || !ancestors(nodes, focus.id).some(n => n.workgraph)) return undefined
+  if (!focus) return scope ? undefined : ancestors(nodes, selected).at(-2)
   const path = ancestors(nodes, selected)
   const at = path.indexOf(focus)
   return at === -1 || at === path.length - 1 ? focus : path.at(-2)!
 }
 
-// A Herdr workgraph draws one level at a time. Project cross-branch inputs
+// Draw one level at a time. Project cross-branch inputs
 // onto those branches, leaving the underlying task links intact for drill-in.
 export function workgraphScene(tree: Hierarchy, scope: string, selected: string, list: Bead[], searching: boolean) {
   const owner = levelOwner(tree, scope, selected)
-  if (!owner || searching) return { beads: list, scope }
-  const branches = tree.children.get(owner.id) || []
+  if (searching || (!owner && scope)) return { beads: list, scope }
+  const visible = new Set(list.map(n => n.id))
+  const branches = (tree.children.get(owner?.id || '') || []).filter(n => visible.has(n.id))
   const branch = new Map<string, string>()
   const cards = new Map(branches.map(n => [n.id, { ...n, dependencies: [] as NonNullable<Bead['dependencies']>, inputs: [] as string[] }]))
   for (const n of list) {
-    const id = n.parent === owner.id ? n.id : branch.get(n.parent || '')
+    const id = cards.has(n.id) ? n.id : branch.get(n.parent || '')
     if (id) branch.set(n.id, id)
   }
   for (const n of list) {
@@ -38,7 +39,7 @@ export function workgraphScene(tree: Hierarchy, scope: string, selected: string,
       if (from && from !== target.id) target.inputs.push(from)
     }
   }
-  return { beads: [...cards.values()], scope: owner.id }
+  return { beads: [...cards.values()], scope: owner?.id || '' }
 }
 
 // Containment belongs in breadcrumbs. Only prerequisites, handoffs and

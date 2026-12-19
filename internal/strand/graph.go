@@ -153,7 +153,7 @@ func Project(nodes []*Node) (Graph, error) {
 			n.Depth = depth
 			out.Nodes = append(out.Nodes, n)
 			// Archived branches remain navigable but contribute no work.
-			skip := archived || n.Status == "archived" || (n.Workgraph != nil && n.Workgraph.Archived)
+			skip := archived || n.Status == "discarded" || n.Status == "archived" || (n.Workgraph != nil && n.Workgraph.Archived)
 			below := walk(n.ID, depth+1, skip)
 			if skip {
 				continue

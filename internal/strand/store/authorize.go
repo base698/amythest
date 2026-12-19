@@ -14,7 +14,7 @@ import (
 
 func forward(status string) bool {
 	switch status {
-	case "in_progress", "hooked", "verify", "closed":
+	case "in_progress", "hooked", "verify", "review", "closed":
 		return true
 	}
 	return false
@@ -26,6 +26,10 @@ func localCheck(v view, next strand.Graph, after issue, edit Edit, claim bool) e
 	if edit.Status != nil {
 		switch after.Status {
 		case "open", "blocked", "deferred", "triage", "backlog", "in_progress", "hooked", "verify", "closed":
+		case "review", "discarded":
+			if edit.Area == nil {
+				return access.ErrForbidden
+			}
 		default:
 			return access.ErrForbidden
 		}
@@ -37,7 +41,11 @@ func localCheck(v view, next strand.Graph, after issue, edit Edit, claim bool) e
 	}
 	if progress {
 		r := strand.Evaluate(v.Graph, nil)[after.ID]
-		if claim && !r.Claimable {
+		// Only explicit area coordinators can claim an epic. Native readiness,
+		// prerequisite and handoff holds still apply.
+		coordinator := edit.Area != nil && after.Type == "epic" && edit.Area.Coordinator() &&
+			len(r.Holds) == 1 && r.Holds[0].Kind == strand.HoldContainer
+		if claim && !r.Claimable && !coordinator {
 			return ErrNotReady
 		}
 		for _, h := range r.Holds {
@@ -103,6 +111,9 @@ func (t *transaction) authorize(v view, next strand.Graph, after issue, edit Edi
 	}
 	if state == nil {
 		return nil, localCheck(v, next, after, edit, claim)
+	}
+	if edit.Area != nil {
+		return nil, gates.ErrAuthority
 	}
 	planned := v
 	planned.Graph = next

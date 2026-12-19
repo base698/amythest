@@ -1,0 +1,38 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/base698/amythest/internal/strand/area"
+	"github.com/base698/amythest/internal/strand/store"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// AreaHandler exposes only area operations, never the owner or note tools.
+// A grant is checked on each request by the private middleware.
+func AreaHandler(c *area.Catalog, actor string) http.Handler {
+	s := sdk.NewServer(&sdk.Implementation{Name: "amythest-strand", Version: "1"}, nil)
+	result := func(v area.View, err error) (*sdk.CallToolResult, any, error) {
+		if err != nil {
+			if errors.Is(err, area.ErrInvalid) || errors.Is(err, store.ErrStale) || errors.Is(err, store.ErrNotReady) {
+				return nil, nil, err
+			}
+			return nil, nil, errors.New("Strand operation failed. Refresh before retrying")
+		}
+		data, err := json.Marshal(v)
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(data)}}}, nil, err
+	}
+	sdk.AddTool(s, &sdk.Tool{Name: "strand_list", Description: "List area beads, their IDs, dependencies and current revision."}, func(ctx context.Context, _ *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return result(c.Read())
+	})
+	sdk.AddTool(s, &sdk.Tool{Name: "strand_write", Description: "Use revision from strand_list. Actions new, edit, status, move, comment, link, unlink, claim, release, restart. Claim and restart require a session. Supply bead except for new. A project accepts a strand or task. Status done submits for Review, close finishes. Link kinds blocks, related, note, reference or import. Never retry stale writes automatically."}, func(ctx context.Context, _ *sdk.CallToolRequest, in area.Change) (*sdk.CallToolResult, any, error) {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		return result(c.Apply(ctx, actor, in))
+	})
+	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s }, &sdk.StreamableHTTPOptions{Stateless: true})
+}

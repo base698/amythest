@@ -43,6 +43,8 @@ export default class Strand extends View {
     this.folded = new Set();
     this.loadId = this.queryId = 0;
     this.prompt = InputState.new({ placeholder: "Optional first message, sent when the session starts" });
+    this.areaInput = InputState.new({placeholder:"New bead title"});
+    this.areaInput.on("change",(_,cx) => cx.notify());
     this.taskTitle = InputState.new({ placeholder: "Session name (optional)" });
     this.taskTitle.on("change", (_, cx) => cx.notify());
     this.prompt.on("change", (_, cx) => cx.notify());
@@ -207,7 +209,7 @@ export default class Strand extends View {
     if (this.serverView) this.remember();
     this.pendingView = null;
     this.returnToServer = this.beadPanel = null;
-    if (project !== this.remote?.project) this.showDone = false;
+    if (project !== this.remote?.project) this.showDone = this.areaExpand = this.directOnly = false;
     const id = ++this.loadId;
     this.revision++;
     this.graph = this.remote = this.serverView = this.activity = null;
@@ -220,7 +222,7 @@ export default class Strand extends View {
       try {
         const data = await this.call({ op: "viewer", project, areas: !project });
         if (id !== this.loadId) return;
-        this.serverEnabled = data.viewer === "amythest";
+        this.serverEnabled = data.viewer === "amythest" || data.viewer === "areas";
         if (!project || data.remoteOnly === true) this.remoteOnly = saveRemoteOnly(localStorage, data);
         if (data.viewer === "local" && !this.remoteOnly) {
           this.localPosition = resume?.local && !resume.key ? resume : null;
@@ -411,11 +413,29 @@ export default class Strand extends View {
     cx.notify();
   }
 
+  areaWrite(cx, action, args) {
+    const data = this.remote, scope = this.scope;
+    if (!data?.area_revision || this.saving) return;
+    this.saving = true; this.error = ""; cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const result = await exec(home()+"/bin/amy",["strand",action,...(data.viewer==="areas"?["-local"]:[]),"-compact","-revision",data.area_revision,...args],{timeout:125000});
+        if (result.code || !JSON.parse(result.stdout).changed) throw new Error();
+        if (this.remote === data) {
+          this.areaInput.set_value("");
+          this.readServer(cx,data.project,scope);
+        }
+      } catch { this.error = "Could not confirm the change. Refresh before retrying."; }
+      finally { this.saving = false; cx.notify(); }
+    });
+  }
+
   serverScope(scope, cx) {
     this.pendingView = null;
     this.beadPanel = this.canvasPanel = this.routesPanel = this.activityKind = null;
+    if (scope !== this.scope) this.directOnly = this.areaExpand = false;
     this.scope = scope;
-    this.serverView = serverScene(this.remote, scope, this.size, this.showDone);
+    this.serverView = serverScene(this.remote, scope, this.size, this.showDone, this.areaExpand, this.directOnly);
     this.serverView.activity.key = this.remote.keys?.[this.remote.project];
     this.activity = this.serverView.activity;
     this.scene = this.serverView.scene;

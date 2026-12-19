@@ -1,3 +1,4 @@
+import { AreaWorkspace, areaRoute } from './AreaWorkspace'
 import { Activity, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { BoardWorkspace } from './BoardWorkspace'
 import { BoardView, type Attachment, type Card, type Status } from './BoardView'
@@ -99,7 +100,8 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
   const [boardSettingsOpen, setBoardSettingsOpen] = useState(false)
   const [boardDirectoryOpen, setBoardDirectoryOpen] = useState(false)
   const [cardQuery, setCardQuery] = useState('')
-  const strand = useStrandNavigation(!!session, focusEditor?.card.id || (editor && editor !== 'new' ? editor.id : ''))
+  const showAreas = !!session?.areas && areaRoute(window.location)
+  const strand = useStrandNavigation(!!session && !showAreas, focusEditor?.card.id || (editor && editor !== 'new' ? editor.id : ''))
 
   useEffect(() => {
     api<Session>(`${API_BASE}/session`).then((value) => {
@@ -474,6 +476,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     try { await mutate(`${API_BASE}/logout`, 'POST') } finally { setSession(null); setBoard(null); setBoards([]) }
   }
 
+  if (showAreas && session) return <AreaWorkspace session={session} logout={logout} />
   if (session === undefined || (session && opening && !strand.route)) return <div className="center-screen"><div className="spinner" aria-label="Loading" /></div>
   if (session === null) return <Login onLogin={async (value) => {
     const next = safeNextPath(window.location.search)

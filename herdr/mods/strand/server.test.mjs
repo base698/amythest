@@ -167,3 +167,19 @@ test("group goals and linked media retain the authorized origin and owner", () =
   assert.equal(media.kind, "media");
   assert.equal(media.href, data.base + "/api/strand/artifact?view=preview&project=Source&bead=source-a&path=video%2Fa%20%26%20b.mp4");
 });
+
+test("Area projects, direct tasks, moves and discarded work share the web fixture", async () => {
+  const {readFileSync} = await import("node:fs");
+  const fixture = JSON.parse(readFileSync(new URL("../../../internal/strand/area/testdata/robotics.json",import.meta.url)));
+  const data = {base:"https://fixture.invalid/kanban",project:"Area · Robotics",area_root:"r",
+    nodes:fixture.nodes.filter(n => n.status!=="discarded").map(n=>({...n,type:n.issue_type,blocked:n.column==="blocked"}))};
+  const ids=(id,expand=false,direct=false)=>serverScene(data,id,size,false,expand,direct).nodes.map(n=>n.id);
+  assert.equal(serverScene(data,"",size).nodes[0].remoteState,"Working · 1 working · 1 blocked");
+  assert.deepEqual(ids("p"),["s","t","y"]);
+  assert.deepEqual(ids("p",false,true),["t","y"]);
+  const task=data.nodes.find(n=>n.id==="t");
+  task.parent="s";
+  assert.deepEqual(ids("s"),["t","x"]);
+  task.parent="p";
+  assert.deepEqual(ids("p",true),["s","t","x","y"]);
+});

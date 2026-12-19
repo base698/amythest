@@ -48,6 +48,7 @@ type pageProperty struct {
 
 type pageData struct {
 	StrandVersion string
+	HasAreas      bool
 	CanLinkBead   bool
 
 	SiteName    string
@@ -157,6 +158,7 @@ func (s *Server) handleNote(w http.ResponseWriter, r *http.Request) {
 		Backlinks:   backlinks,
 
 		StrandVersion: s.strand().NoteVersion(n.Hash),
+		HasAreas:      s.areas != nil,
 		CanLinkBead:   canLink,
 	})
 }

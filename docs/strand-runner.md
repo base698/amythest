@@ -4,8 +4,9 @@
 a bead once, hands over only the selected files and records who asked. An agent can
 queue work for the other provider in the same way, to any depth up to a limit.
 
-**Status.** It is off until you opt a project in, and it works only on
-[isolated projects](#what-keeps-it-off). The automated tests use fake agents and a fake host. Both providers also passed a manual check with a real host and disposable tasks. Launches
+**Status.** It is off until you opt a project in, and accepts either an
+[isolated project](#what-keeps-it-off) or an explicitly configured
+[local area catalog](strand-areas.md#agents-and-runner). The automated tests use fake agents and a fake host. Both providers also passed a manual check with a real host and disposable tasks. Launches
 require a [local check of the Herdr launcher](#trying-the-launcher).
 
 ## Opting a project in

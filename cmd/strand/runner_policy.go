@@ -25,15 +25,16 @@ import (
 // from elsewhere can opt a project in. Agents run as the same user and could
 // edit it. It prevents accidents and isn't a security boundary.
 type runnerPolicy struct {
-	Version   int           `json:"version"`
-	Repo      string        `json:"repo"`
-	Project   string        `json:"project_id"`
-	Launch    bool          `json:"launch"`    // false pauses every launch
-	Launcher  string        `json:"launcher"`  // fingerprint of the one its owner has tried here
-	Providers []string      `json:"providers"` // codex, claude
-	Folders   []string      `json:"folders"`   // agents start and files come from inside these
-	Pairing   string        `json:"pairing"`   // private folder of the workspace picker
-	Space     routing.Space `json:"space"`     // the only workspace this runner launches in
+	AreaCatalog bool          `json:"area_catalog,omitempty"`
+	Version     int           `json:"version"`
+	Repo        string        `json:"repo"`
+	Project     string        `json:"project_id"`
+	Launch      bool          `json:"launch"`    // false pauses every launch
+	Launcher    string        `json:"launcher"`  // fingerprint of the one its owner has tried here
+	Providers   []string      `json:"providers"` // codex, claude
+	Folders     []string      `json:"folders"`   // agents start and files come from inside these
+	Pairing     string        `json:"pairing"`   // private folder of the workspace picker
+	Space       routing.Space `json:"space"`     // the only workspace this runner launches in
 
 	dir string
 }
@@ -166,6 +167,11 @@ func (p runnerPolicy) blocked(launcher runner.Launcher) error {
 	if p.Launcher != found {
 		return fmt.Errorf("%w: launcher %s hasn't been tried on this machine, see docs/strand-runner.md", errPolicy, found)
 	}
+	if p.AreaCatalog {
+		// The runner pins the catalog identity and verifies the live claim
+		// under write.lock. There is no local replica to synchronize.
+		return nil
+	}
 	meta, err := readProject(p.Repo)
 	if err != nil {
 		return err
@@ -205,6 +211,12 @@ func (p runnerPolicy) blocked(launcher runner.Launcher) error {
 func (p runnerPolicy) allow(v store.Snapshot, ref strand.BeadRef, o runner.Order) error {
 	if ref.Project != p.Project {
 		return store.ErrProject
+	}
+	if p.AreaCatalog && o.Parent.Bead.Bead != "" {
+		child := slices.IndexFunc(v.Nodes, func(n *strand.Node) bool { return n.ID == ref.Bead })
+		if child < 0 || v.Nodes[child].Parent != o.Parent.Bead.Bead {
+			return fmt.Errorf("%w: coordinators can only delegate their direct children", errPolicy)
+		}
 	}
 	if !slices.Contains(p.Providers, o.Provider) {
 		return fmt.Errorf("%w: provider %q", errPolicy, o.Provider)

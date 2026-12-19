@@ -162,6 +162,26 @@ export function setupStrandNotes() {
   const article = document.querySelector<HTMLElement>("main article.note")
   const content = article?.querySelector<HTMLElement>(".note-content")
   const slug = document.getElementById("graph-canvas")?.dataset.slug
+  if (article?.dataset.areaLinks && slug && content) {
+    const root = mount(document.body.dataset.base || "/")
+    void fetch(root+"kanban/api/strand/areas?"+new URLSearchParams({note:slug}), {credentials:"same-origin",redirect:"error"})
+      .then(r => r.ok ? r.json() : []).then((items:{id:string;title:string;parent:string}[]) => {
+        if (!article.isConnected || !items.length || article.querySelector("[data-area-backlinks]")) return
+        const nav=document.createElement("nav")
+        nav.className="backlinks"
+        nav.dataset.areaBacklinks="true"
+        const h=document.createElement("h3")
+        h.textContent="Linked beads"
+        nav.append(h)
+        for(const item of items){
+          const a=document.createElement("a")
+          a.href=root+"?"+new URLSearchParams({tab:"browse",area:item.parent,bead:item.id})
+          a.textContent=item.title
+          nav.append(a,document.createElement("br"))
+        }
+        content.after(nav)
+      }).catch(()=>{})
+  }
   const version = article?.dataset.strandVersion
   if (!article || !content || slug === undefined || !version) return
   const base = document.body.dataset.base || "/"

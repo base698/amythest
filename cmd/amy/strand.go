@@ -11,9 +11,11 @@ import (
 	"github.com/base698/amythest/internal/apiclient"
 )
 
-// amy strand is the read-only bridge used by Herdr. Keep agent credentials
-// and writes separate from the interactive user's private session.
+// Named actions target the area API. Flag-only calls retain the Herdr snapshot protocol.
 func runStrand(args []string, out io.Writer) error {
+	if len(args) > 0 && len(args[0]) > 0 && args[0][0] != '-' {
+		return apiclient.RunAreas(context.Background(), args, out)
+	}
 	fs := flag.NewFlagSet("amy strand", flag.ContinueOnError)
 	path := fs.String("config", "", "private cli.yaml")
 	bead := fs.String("bead", "", "exact bead ID, including description, acceptance and board comments")

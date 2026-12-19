@@ -5,6 +5,7 @@ export interface Session {
   user: string
   csrf: string
   hasAccess?: boolean
+  areas?: boolean
 }
 
 export interface BoardSummary {

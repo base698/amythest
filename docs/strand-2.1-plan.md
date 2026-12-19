@@ -1,6 +1,13 @@
 # Amythest 2.1 plan: one hierarchy, boards as views
 
-Status: planned 2026-12-18, not started.
+Status as of 2026-12-19. Private areas are running on Netexplore. The
+release remains untagged. See [Strand areas](strand-areas.md) for the
+commands, migration procedure, repository transfer limits and runner setup.
+
+The server-backed clients and explicitly configured local area catalogs
+share a hierarchy. Independent Herdr workgraphs stay available in Local Beads. Automatic launches
+require an explicitly configured local runner. A move can retain older
+aliases without rewriting links in notes or historical session records.
 
 ## Why
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/base698/amythest/internal/strand"
+	"github.com/base698/amythest/internal/strand/area"
 	"github.com/base698/amythest/internal/strand/runner"
 	"github.com/base698/amythest/internal/strand/storage"
 	"github.com/base698/amythest/internal/strand/store"
@@ -187,9 +188,18 @@ func (c runnerCommand) execute(ctx context.Context, out io.Writer, launcher runn
 			return blocked
 		}
 	}
-	s, err := store.Open(ctx, p.Repo)
-	if err != nil {
-		return err
+	var s runner.Store
+	if p.AreaCatalog {
+		c, err := area.Open(p.Repo)
+		if err != nil {
+			return err
+		}
+		s = area.RunnerStore{Catalog: c, Project: p.Project}
+	} else {
+		s, err = store.Open(ctx, p.Repo)
+		if err != nil {
+			return err
+		}
 	}
 	objects, err := storage.NewLocal(filepath.Join(p.dir, "objects"))
 	if err != nil {

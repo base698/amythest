@@ -1,3 +1,4 @@
+import { childLevels } from '../../herdr/mods/strand/levels.js'
 import {attach, beadURL, entries, type LinkTarget} from './noteBeads.ts'
 import {pickBead} from './pickBead.ts'
 
@@ -76,7 +77,7 @@ export async function linkNote(base: string, slug: string, section?: string): Pr
     const preview = element('p')
     preview.className = 'note-bead-preview'
     const existing = element('button','Choose existing bead')
-    const create = element('button','New backlog bead')
+    const create = element('button',session.areas ? 'New bead' : 'New backlog bead')
     const actions = element('div')
     actions.append(existing,create)
     const editor = element('div')
@@ -134,6 +135,56 @@ export async function linkNote(base: string, slug: string, section?: string): Pr
           result.append(' ',link)
         }
       } finally { saving = false; close.disabled = false }
+    }
+    if (session.areas) {
+      type Item = {id:string; parent?:string; level:string; status:string; title:string}
+      const choose = async (making:boolean) => {
+        reset()
+        try {
+          const {revision,nodes} = await call(strand+'/areas?compact=1') as {revision:string; nodes:Item[]}
+          const items = new Map(nodes.map(n => [n.id,n]))
+          const where = element('select'), level = element('select'), title = element('input')
+          const confirm = element('button',making?'Create and link':'Save link')
+          where.setAttribute('aria-label',making?'Parent':'Bead')
+          level.setAttribute('aria-label','Level')
+          title.placeholder='Title'
+          title.value=(row()?.title || '').slice(0,150)
+          where.add(new Option(making?'New area':'Choose bead…',''))
+          const path = (n:Item) => {
+            const names=[n.title]
+            while(n.parent && items.get(n.parent) && names.length<5){n=items.get(n.parent)!; names.unshift(n.title)}
+            return names
+          }
+          for(const n of nodes) if(n.status!=='discarded' && (!making || n.level!=='task' && n.status!=='closed')) where.add(new Option(path(n).join(' / '),n.id))
+          where.onchange=()=>{
+            level.replaceChildren()
+            for(const l of childLevels(items.get(where.value)?.level || 'root')) level.add(new Option(l,l))
+          }
+          where.dispatchEvent(new Event('change'))
+          editor.append(where)
+          if(making) editor.append(level,title)
+          editor.append(confirm)
+          confirm.onclick=async()=>{
+            let chosen=items.get(where.value)
+            if(making){
+              if(!title.value.trim() || !level.value || confirm.disabled) return
+              confirm.disabled=true
+              try {
+                if((await readNote()).version!==note.version) throw new Error()
+                const next=await call(strand+'/areas',{action:'new',revision,level:level.value,parent:where.value,title:title.value.trim(),status:level.value==='task'?'backlog':'ready'})
+                chosen=next.nodes.find((b:Item)=>b.id===next.changed)
+              } catch {result.textContent='Check the note and area before retrying.';return}
+            }
+            if(chosen) await commit({project:'Area · '+path(chosen)[0],bead:chosen.id,title:chosen.title})
+          }
+        } catch {result.textContent='Could not read areas.'}
+      }
+      existing.onclick=()=>void choose(false)
+      create.onclick=()=>void choose(true)
+      const legacy=element('button','Other projects')
+      legacy.onclick=async()=>{const selected=await pickBead({base,signal:controller.signal}); if(selected) await commit(selected)}
+      actions.append(legacy)
+      return closed
     }
     existing.onclick = async () => {
       reset()

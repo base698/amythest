@@ -178,10 +178,14 @@ test('a workgraph shows one level for any parent and follows a deeper selection'
   assert.equal(owner('missing'), undefined)
   const list = visibleBeads(tree, 'epic', '')
   assert.deepEqual(workgraphScene(tree, 'epic', '', list, false).beads.map(n => n.id), ['step'])
-  // Projects without a workgraph keep the whole branch on one graph.
+  // The same projection works without Herdr metadata.
   const flat = projectBeads(fixture, new Map())
-  assert.equal(levelOwner(flat, 'inner', 'child'), undefined)
-  assert.deepEqual(workgraphScene(flat, 'inner', '', visibleBeads(flat, 'inner', ''), false).beads.map(n => n.id), ['inner', 'one', 'child'])
+  assert.equal(levelOwner(flat, 'inner', 'child')?.id, 'one')
+  assert.deepEqual(workgraphScene(flat, 'inner', '', visibleBeads(flat, 'inner', ''), false).beads.map(n => n.id), ['one'])
+  const top = workgraphScene(flat, '', '', visibleBeads(flat, '', ''), false)
+  assert.deepEqual(top.beads.map(n => n.id), ['root', 'other', 'orphan'])
+  assert.equal(top.beads[0].dependencies?.[0].depends_on_id, 'other')
+  assert.deepEqual(workgraphScene(flat, 'inner', '', visibleBeads(flat, 'inner', ''), true).beads.map(n => n.id), ['inner', 'one', 'child'])
 })
 
 test('session lineage fans out without blocking or counting documents as tasks', () => {

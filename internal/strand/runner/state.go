@@ -394,7 +394,7 @@ func (r *Runner) Enqueue(ctx context.Context, ref strand.BeadRef, order Order) e
 	}
 	// A sweep would pass over these without a word.
 	i := slices.IndexFunc(snap.Nodes, func(n *strand.Node) bool { return n.ID == ref.Bead })
-	if n := snap.Nodes[i]; container(n) || n.Status == "closed" {
+	if n := snap.Nodes[i]; r.container(n) || n.Status == "closed" || n.Status == "discarded" {
 		return fmt.Errorf("%w: %s is %s %s, not open work", history.ErrInvalid, n.ID, n.Status, n.Type)
 	}
 	if r.Allow != nil {

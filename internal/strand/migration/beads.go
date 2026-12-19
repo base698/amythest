@@ -37,6 +37,16 @@ const customStatuses = "triage:frozen,backlog:frozen,verify:wip"
 
 // CreateProject makes a disposable project in a directory that doesn't exist.
 func CreateProject(ctx context.Context, dir, prefix string) (*Project, error) {
+	return initProject(ctx, dir, prefix, customStatuses)
+}
+
+// CreateArea initializes a new private store. Existing board projects keep
+// their original status configuration until a migration is requested.
+func CreateArea(ctx context.Context, dir, prefix string) (*Project, error) {
+	return initProject(ctx, dir, prefix, customStatuses+",review:wip,discarded:frozen")
+}
+
+func initProject(ctx context.Context, dir, prefix, statuses string) (*Project, error) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -47,7 +57,7 @@ func CreateProject(ctx context.Context, dir, prefix string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = p.bd(ctx, nil, nil, "config", "set", "status.custom", customStatuses)
+	_, err = p.bd(ctx, nil, nil, "config", "set", "status.custom", statuses)
 	return p, err
 }
 
@@ -157,6 +167,7 @@ type bead struct {
 	ID           string                     `json:"id"`
 	Title        string                     `json:"title"`
 	Description  string                     `json:"description,omitempty"`
+	Acceptance   string                     `json:"acceptance_criteria,omitempty"`
 	Type         string                     `json:"issue_type"`
 	Status       string                     `json:"status"`
 	Priority     int                        `json:"priority"` // bd reads a missing one as 0, the most urgent

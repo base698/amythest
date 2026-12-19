@@ -26,6 +26,7 @@ export function strandPath({ project, view, scope, bead, source }: StrandRoute):
 
 export type Dependency = { type: string; depends_on_id: string }
 export type Bead = {
+  areaState?: { column: string; active: number; blocked: number }
   id: string; title: string; type: string; status: string; column: Status; priority: number
   description?: string; acceptance?: string; assignee?: string; labels?: string[]
   parent?: string; blocked?: boolean; archived?: boolean; dependencies?: Dependency[]

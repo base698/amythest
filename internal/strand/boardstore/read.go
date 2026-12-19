@@ -35,10 +35,11 @@ func Open(ctx context.Context, repo string, files *Attachments) (*Store, error) 
 }
 
 type View struct {
-	source   *Store
-	revision string
-	boards   map[string]board.Board
-	cards    map[string]location
+	includeDoneFiles bool
+	source           *Store
+	revision         string
+	boards           map[string]board.Board
+	cards            map[string]location
 }
 
 type location struct {
@@ -258,4 +259,17 @@ func archiveMatch(c board.Card, query string) bool {
 		}
 	}
 	return true
+}
+
+// ProjectBoards adapts area beads to the read-only legacy board API. All
+// mutations on View return ErrUnsupported. Attachments still require a
+// verified inventory entry and a matching digest.
+func ProjectBoards(boards map[string]board.Board, files *Attachments) *View {
+	v := &View{includeDoneFiles: true, source: &Store{files: files}, boards: boards, cards: map[string]location{}}
+	for name, b := range boards {
+		for i, c := range b.Cards {
+			v.cards[c.ID] = location{board: name, index: i, node: &strand.Node{ID: c.ID}}
+		}
+	}
+	return v
 }

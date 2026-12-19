@@ -72,7 +72,7 @@
         {{range $i, $c := .Breadcrumbs}}{{if $i}}<span class="crumb-sep">❯</span>{{end}}<a href="{{$c.URL}}">{{$c.Name}}</a>{{end}}
       </nav>
       {{end}}
-      <article class="note"{{if .StrandVersion}} data-strand-version="{{.StrandVersion}}"{{end}}>
+      <article class="note"{{if .HasAreas}} data-area-links="true"{{end}}{{if .StrandVersion}} data-strand-version="{{.StrandVersion}}"{{end}}>
         <h1 class="article-title">{{.Title}}</h1>
         {{if .CanLinkBead}}<button type="button" class="note-bead-link" data-link-note="{{.Slug}}">Link bead</button>{{end}}
         {{if .Properties}}

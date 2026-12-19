@@ -28,6 +28,16 @@ type strandCardRef struct {
 }
 
 type StrandNode struct {
+	Restart        bool                `json:"restart,omitempty"`
+	NoteBacklinks  []string            `json:"note_backlinks,omitempty"`
+	Repositories   map[string]string   `json:"repositories,omitempty"`
+	Level          string              `json:"level,omitempty"`
+	Status         string              `json:"status,omitempty"`
+	Session        string              `json:"area_session,omitempty"`
+	Notes          []string            `json:"notes,omitempty"`
+	Claimable      bool                `json:"claimable,omitempty"`
+	Active         int                 `json:"active,omitempty"`
+	BlockedCount   int                 `json:"blocked_count,omitempty"`
 	ID             string              `json:"id"`
 	Title          string              `json:"title"`
 	Parent         string              `json:"parent,omitempty"`
@@ -83,7 +93,17 @@ type StrandAreaItem struct {
 	Pinned    bool   `json:"pinned,omitempty"`
 }
 
+type StrandDestination struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Level  string `json:"level"`
+	Parent string `json:"parent,omitempty"`
+}
 type StrandView struct {
+	Discarded                     []StrandDestination `json:"discarded,omitempty"`
+	Destinations                  []StrandDestination `json:"destinations,omitempty"`
+	AreaRoot                      string              `json:"area_root,omitempty"`
+	AreaRevision                  string              `json:"area_revision,omitempty"`
 	canvasProject, canvasRevision string
 	Areas                         []StrandArea  `json:"areas,omitempty"`
 	RemoteOnly                    bool          `json:"remoteOnly,omitempty"`
@@ -102,15 +122,23 @@ type StrandView struct {
 // project. The server names the account: a cached session can outlive a change
 // to the configured username. Failure only disables caching.
 func strandKeys(ctx context.Context, c *Client, projects ...string) map[string]string {
+	return strandAccountKeys(ctx, c, nil, projects...)
+}
+
+func strandAccountKeys(ctx context.Context, c *Client, hasAreas *bool, projects ...string) map[string]string {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	sess := c.session
 	var account struct {
-		User string `json:"user"`
+		User  string `json:"user"`
+		Areas bool   `json:"areas"`
 	}
 	// A new sign-in here may belong to another account than the data just read.
 	if err := c.do(ctx, http.MethodGet, "/kanban/api/session", nil, &account); err != nil || account.User == "" || c.session != sess {
 		return nil
+	}
+	if hasAreas != nil {
+		*hasAreas = account.Areas
 	}
 	keys := make(map[string]string, len(projects))
 	for _, project := range projects {
@@ -147,6 +175,13 @@ func readStrand(ctx context.Context, cfg Config, project, bead string, areas boo
 	}
 	switch cfg.Strand.Viewer {
 	case "", "local":
+		if cfg.Strand.LocalAreas != "" {
+			data, err := LocalAreas(ctx, cfg, nil)
+			if err != nil {
+				return StrandView{}, err
+			}
+			return projectAreas(StrandView{Viewer: "areas"}, data, project, bead)
+		}
 		if project != "" {
 			return StrandView{}, errors.New("Strand is local. Choose amythest in strand.viewer for a server project.")
 		}
@@ -161,10 +196,18 @@ func readStrand(ctx context.Context, cfg Config, project, bead string, areas boo
 	}
 	const path = "/kanban/api/strand"
 	view := StrandView{Viewer: "amythest", Base: cfg.KanbanBase(), RemoteOnly: cfg.Strand.RemoteOnly}
+	if strings.HasPrefix(project, areaPrefix) {
+		return c.areaPanel(ctx, view, project, bead)
+	}
 	if project == "" {
-		if err = c.do(ctx, http.MethodGet, path, nil, &view.Projects); err == nil {
-			view.Keys = strandKeys(ctx, c, view.Projects...)
-			if areas && view.Keys != nil {
+		err = c.do(ctx, http.MethodGet, path, nil, &view.Projects)
+		if err == nil || areas {
+			var enabled bool
+			view.Keys = strandAccountKeys(ctx, c, &enabled, view.Projects...)
+			if enabled && areas {
+				return c.areaPanel(ctx, view, "", "")
+			}
+			if err == nil && areas && view.Keys != nil {
 				view.Areas = strandAreas(ctx, c, view.Projects)
 			}
 		}
