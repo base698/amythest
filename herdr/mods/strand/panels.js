@@ -19,6 +19,17 @@ const button = (c, id, label, click, active = false, symbol) => {
     .on_click((e, cx) => { cx.stop_propagation(); click(cx); cx.notify(); })
     .when(!!symbol, d => d.child(icon(symbol, ink, 14))).when(!!label, d => d.child(label));
 };
+const copyLink = (c, id, href) => button(c, "copy-" + id, "Copy link", cx => cx.write_to_clipboard(href))
+  .px(5).h(25).tooltip("Copy web link · " + href);
+function outputRow(ui, c, file, id) {
+  const html = /\.html?$/i.test(file.target);
+  const label = file.goal ? "Open report" : html ? "Preview HTML" : "Open";
+  return row().id(id).h(38).gap(7).cursor_pointer().tooltip(label + " · " + file.target)
+    .on_click((_, cx) => ui.openFile(file, cx))
+    .child(icon(file.kind, c.blue, 16)).child(text(file.title).flex_1())
+    .when(html, d => d.child(copyLink(c, id, file.href)))
+    .child(text(html ? (file.goal ? "Open ↗" : "Preview ↗") : "↗"));
+}
 const clear = (ui, cx) => {
   ui.input.set_value("");
   ui.kind = "all";
@@ -415,9 +426,10 @@ function rail(ui, c) {
       .when(a.target === ui.highlight, d => d.bg(c.selected)).hover(d => d.bg(c.hover)).cursor_pointer()
       .on_click((_, cx) => ui.openFile(a, cx)).tooltip(a.target + "\n" + owners.join(" · "))
       .child(icon(a.kind, ink, 17))
-      .child(v_flex().flex_1().min_w(0).gap(4).child(text(link ? "Preview · " + link.name : a.title).font_semibold())
+      .child(v_flex().flex_1().min_w(0).gap(4).child(text(link ? (link.goal ? "Open report · " : "Preview · ") + link.name : a.title).font_semibold())
         .child(text(a.snippet || path).text_color(a.snippet ? c.blue : c.muted).text_size(11.5))
-        .child(text(source).text_color(c.muted).text_size(11)))
+        .child(row().gap(4).child(text(source).flex_1().text_color(c.muted).text_size(11))
+          .when(!!link && /\.html?$/i.test(link.name), d => d.child(copyLink(c, "item-" + i, link.preview)))))
       .when(!!link, d => d.child(button(c, "raw-" + i, "Raw", cx => cx.open_url(link.raw)).px(5).h(25).tooltip(link.raw)))
       .when(!!ui.graph.parentId, d => d.child(button(c, "publish-" + i, published ? "Shared" : "Share",
         cx => ui.share(a, cx), !!published).px(5).h(25).tooltip(published ? "Remove from local handoffs" : "Publish locally for Strand handoffs")))
@@ -742,13 +754,13 @@ function beadRail(ui, c) {
             cx => ui.local(cx, m.graph, m))))))))
       .when(!!error && !!matches.length, d => d.child(div().child(error).text_color(c.orange)))
       .when(!!reader, d => d.child(div().child(reader).text_size(12)))
+      .when(!!node.approvalPending, d => d.child(div().text_color(c.muted)
+        .child("Open this bead in Amythest to check for a decision. Opening it leaves the request pending.")))
       .child(row().gap(8)
-        .when(!!ui.remote.base,d=>d.child(button(c, "web-bead", "Open in Amythest ↗", cx => ui.openServerURL(node.href, cx))))
+        .when(!!ui.remote.base,d=>d.child(button(c, "web-bead", node.approvalPending ? "Check review ↗" : "Open in Amythest ↗", cx => ui.openServerURL(node.href, cx))))
         .child(button(c, "bead-canvas", "Canvas", cx => ui.pickDrawing(cx, node, "single"))))
       .when(!!files.length, d => d.child(text("Artifacts · " + files.length).font_semibold()))
-      .children(files.map((f,i) => row().id("attached-" + i).cursor_pointer().h(36).gap(7)
-        .tooltip(f.target).on_click((_, cx) => ui.openFile(f, cx))
-        .child(icon(f.kind, c.blue, 16)).child(text(f.title).flex_1()).child(text("↗")))));
+      .children(files.map((f,i) => outputRow(ui, c, f, "attached-" + i))));
 }
 
 function workspacePage(ui, c) {
@@ -955,8 +967,7 @@ function serverPanel(ui, c) {
       .when(!!ui.beadPanel, d => d.child(beadRail(ui, c)))
       .when(!ui.beadPanel && !ui.canvasPanel && !ui.routesPanel && !ui.activityKind && !!files.length && ui.width > 850, d => d.child(v_flex().id("server-files").w(280).min_h(0).overflow_y_scrollbar().gap(10).p(14)
         .child(text("Outputs · " + files.length).font_semibold().text_size(15))
-        .children(files.map((file, i) => row().id("file-" + i).h(38).gap(8).cursor_pointer().tooltip(file.target)
-          .on_click((_, cx) => ui.openFile(file, cx)).child(icon(file.kind, c.blue, 17)).child(text(file.title).flex_1()).child(text("↗")))))))
+        .children(files.map((file, i) => outputRow(ui, c, file, "file-" + i))))))
     .child(row().h(44).px(16).gap(8).border_t_1().border_color(c.border)
       .child(button(c, "out", "", () => ui.zoom(0.82), false, "minus"))
       .child(button(c, "fit", "Fit", () => ui.fit(true)))

@@ -10,22 +10,33 @@ export const basename = path => path?.split("/").pop() || "";
 // request is made here. The browser authenticates when the user opens it.
 export function strandArtifactLink(target) {
   if (typeof target !== "string" || target.length > 8192 || !target.startsWith("https://")) return null;
-  const match = /^https:\/\/([a-z0-9.-]+)((?:\/[a-z0-9_~-][a-z0-9._~-]*)*\/kanban\/api\/strand\/artifact)\?([^\s#]+)$/i.exec(target);
+  const match = /^https:\/\/([a-z0-9.-]+)((?:\/[a-z0-9_~-][a-z0-9._~-]*)*\/kanban\/api\/strand\/artifact)\?([^\s#]+)(#[a-z0-9_.:-]+)?$/i.exec(target);
   if (!match || !match[1].split(".").every(part => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(part))) return null;
   const fields = new Map();
   for (const param of match[3].split("&")) {
     const pair = /^([a-z]+)=([^=]+)$/.exec(param);
-    if (!pair || fields.has(pair[1]) || !["project", "bead", "path", "view"].includes(pair[1])) return null;
+    if (!pair || fields.has(pair[1]) || !["project", "bead", "path", "view", "publication"].includes(pair[1])) return null;
     let value;
     try { value = decodeURIComponent(pair[2].replace(/\+/g, " ")); } catch { return null; }
     if (!value.trim() || /[\\:%?#\p{Cc}]/u.test(value) ||
         value.split("/").some(part => !part || part === "." || part === "..")) return null;
     fields.set(pair[1], value);
   }
-  if (fields.size !== 4 || !["raw", "preview"].includes(fields.get("view"))) return null;
-  const query = ["project", "bead", "path"].map(k => k + "=" + encodeURIComponent(fields.get(k))).join("&");
+  const keys = ["project", "bead", "path"];
+  const view = fields.get("view");
+  if (!keys.every(k => fields.has(k)) || !["raw", "preview", "goal"].includes(view)) return null;
+  // Only a server-designated goal opens interactively. Keep the reviewed
+  // publication pinned on both links, including when reattaching a saved URL.
+  if (view === "goal" && !/\.html$/i.test(fields.get("path"))) return null;
+  if (fields.has("publication")) {
+    if (!/^[0-9a-f]{64}$/.test(fields.get("publication"))) return null;
+    keys.push("publication");
+  }
+  const query = keys.map(k => k + "=" + encodeURIComponent(fields.get(k))).join("&");
   const base = "https://" + match[1] + match[2] + "?" + query + "&view=";
-  return { preview: base + "preview", raw: base + "raw", name: basename(fields.get("path")),
+  const fragment = match[4] || "";
+  return { preview: base + (view === "goal" ? "goal" : "preview") + fragment,
+    raw: base + "raw" + fragment, goal: view === "goal", name: basename(fields.get("path")),
     source: match[1] + " · " + fields.get("project") + " / " + fields.get("bead") };
 }
 // Manual test beads have instructions and dependencies, never a terminal.

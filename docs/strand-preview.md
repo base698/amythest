@@ -93,7 +93,8 @@ The private guard retains its frame denial.
 Prefix these paths with the configured Amythest base path, such as `/notes`.
 Use `GET` or `HEAD` and encode query fields once with `URLSearchParams`.
 The plural route returns an array of `{path, size}` objects. The singular
-route serves a file. Only `asset` is optional on a file request.
+route serves a file. A file request can also include `asset` for a declared
+asset or `publication` to pin the version used in a review.
 
 ```http
 GET /kanban/api/strand/artifacts?project=lab&bead=wg-test
@@ -102,10 +103,15 @@ GET /kanban/api/strand/artifact?project=lab&bead=wg-test&path=guide%2Fresults.md
 GET /kanban/api/strand/artifact?project=lab&bead=wg-test&path=guide%2Fresults.md&asset=fig%2Fone+chart.png&view=preview
 ```
 
-In **Herdr**, select a session in the Strand. Copy the HTTPS link from
-**Raw** or **Preview** in Amythest and click **Paste link** in the session
-sidebar. The attachment shows its host, project and bead. Select the row to
-preview the file in your signed-in browser or **Raw** to open the source.
+In **Herdr**, select a session in the Strand. Copy the direct HTTPS link from
+**Raw**, **Preview** or a group goal in Amythest and click **Paste link** in
+the session sidebar. The attachment shows its host, project and bead.
+Select the row to open the file in your signed-in browser. A group goal
+opens the interactive report. An ordinary HTML preview shows the static
+version. **Raw** opens the source. **Copy link** on an HTML output lets
+you paste the web address into a browser if another app intercepts clicks.
+Links from a review keep the publication identifier, so a changed report
+cannot silently replace the one you were asked to review.
 The attachment stores a link. Herdr never receives the browser session.
 If no session exists, sign in at Amythest in that browser and reopen the
 link. The API returns 401 on expiry. Keep cookies, tokens, NAS addresses,

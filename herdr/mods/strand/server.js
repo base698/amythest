@@ -138,7 +138,7 @@ export function beadFiles(data, node, related = true) {
     for (const f of ref.outputs || []) files.push({...f, project:ref.project, bead:ref.bead});
   }
   return files.map(f => ({
-    target: f.path, title: basename(f.path), owners: [node.id],
+    target: f.path, title: basename(f.path), owners: [node.id], goal: f.goal === true,
     kind: /\.(png|gif|jpe?g|mov|mp4|webm)$/i.test(f.path) ? "media" : "doc",
     href: outputURL({base:data.base, project:f.project}, f.bead, f),
   }));
@@ -174,6 +174,7 @@ export function serverScene(data, scope, size, showDone = false, expanded = fals
     remoteKind: taskKind(n), remoteState: taskKind(n) === "review" ? "Needs review" :
       taskKind(n) === "waiting" ? "Waiting" : states[n.column] || "Open", nickname: n.role || "",
     child: children.has(n.id) || (!!data.area_root && n.type==="epic"), href: graphURL + "&bead=" + enc(n.id), beadStatus: n.column === "done" ? "closed" : n.column,
+    approvalPending: n.waiting?.some(w => w.kind === "approval" || w.kind === "review"),
     time: n.outputs?.length && !n.role ? 1 : 0,
   }));
   // Related outputs belong in the card inspector only. They must not

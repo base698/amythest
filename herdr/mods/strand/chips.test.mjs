@@ -325,6 +325,51 @@ const tap = async (ui, cx, id) => {
   el.on_click_({}, cx);
   await settle();
 };
+test("the report and review links open independently and never submit a decision", async () => {
+  const {ui,cx,screen} = await loaded();
+  const data = project("Alpha", null, 0);
+  Object.assign(data.nodes[0], {blocked:true, waiting:[{kind:"approval"}], outputs:[
+    {path:"docs/A & B.html", goal:true, href:"https://elsewhere.invalid/"},
+    {path:"plain.html"},
+  ]});
+  const copied = [];
+  cx.write_to_clipboard = value => copied.push(value);
+  ui.readServer(cx,"Alpha");
+  await reply(find("Alpha"), data);
+  const report = base + "/api/strand/artifact?view=goal&project=Alpha&bead=w&path=docs%2FA%20%26%20B.html";
+  await tap(ui, cx, "copy-file-0");
+  assert.deepEqual(copied, [report]);
+  assert.deepEqual(server.opened, []);
+  await tap(ui, cx, "file-0");
+  ui.inspectServer(ui.serverView.nodes[0], cx);
+  assert.match(screen(), /Check review ↗/);
+  await tap(ui, cx, "copy-attached-0");
+  await tap(ui, cx, "attached-0");
+  await tap(ui, cx, "attached-1");
+  await tap(ui, cx, "web-bead");
+  assert.deepEqual(copied, [report, report]);
+  assert.deepEqual(server.opened, [report, report,
+    base + "/api/strand/artifact?view=preview&project=Alpha&bead=w&path=plain.html",
+    base + "/_strand?view=graph&project=Alpha&bead=w"]);
+  assert.equal(ui.beadPanel.node.id, "w");
+  assert.deepEqual([server.calls,server.actions], [[],[]]);
+});
+
+test("a pasted HTML goal opens the exact reviewed version through the system URL handler", async () => {
+  const {ui,cx} = await loaded();
+  const url = base + "/api/strand/artifact?project=Alpha&bead=w&path=demo.html&publication=" + "ab".repeat(32) + "&view=goal#totals";
+  ui.page = "board";
+  ui.graph = {files:[]};
+  ui.save = graph => { ui.graph = graph; };
+  cx.read_from_clipboard = () => url;
+  cx.open_url = link => server.opened.push(link);
+  ui.pasteLink({id:"local"}, cx);
+  assert.deepEqual(server.opened, []);
+  assert.equal(ui.graph.files[0].target, url);
+  ui.openFile(ui.graph.files[0], cx);
+  assert.deepEqual(server.opened, [url]);
+});
+
 async function atPairing(value = paired("x")) {
   const v = await loaded();
   await tap(v.ui, v.cx, "workspace");

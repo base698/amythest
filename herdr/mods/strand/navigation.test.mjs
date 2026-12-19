@@ -1,12 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openAction, locateSession } from "./graph.js";
+import { openAction, locateSession, strandArtifactLink } from "./graph.js";
 import { teamModel } from "./teams.js";
 import { readPosition, restoredProject, writePosition } from "./position.js";
 
 const local = new Map();
 const memory = {getItem:key => local.get(key), setItem:(key, value) => local.set(key,value), removeItem:key => local.delete(key)};
 const key = "7".repeat(32);
+
+const report = "https://example.invalid/notes/kanban/api/strand/artifact?project=Demo+lab&bead=a&path=docs%2Freport.html";
+test("pasted reports retain the requested HTML view, publication and section", () => {
+  const pin = "a1".repeat(32);
+  const link = strandArtifactLink(report + "&publication=" + pin + "&view=goal#results");
+  const canonical = report.replace("+", "%20") + "&publication=" + pin;
+  assert.equal(link.preview, canonical + "&view=goal#results");
+  assert.equal(link.raw, canonical + "&view=raw#results");
+  assert.equal(link.name, "report.html");
+  assert.deepEqual(strandArtifactLink(link.preview), link);
+  for (const view of ["preview", "raw"]) {
+    const ordinary = strandArtifactLink(report + "&view=" + view);
+    assert.equal(ordinary.preview, report.replace("+", "%20") + "&view=preview");
+    assert.equal(ordinary.raw, report.replace("+", "%20") + "&view=raw");
+  }
+});
+
+test("only direct, unambiguous Strand report links are attachable", () => {
+  const goal = report + "&view=goal";
+  for (const url of [goal.replace(".html", ".md"), goal.replace("docs", ".."), goal.replace("example", "me@example"),
+    goal + "&view=raw", goal + "&token=secret", goal + "&publication=wrong", goal + "&publication=" + "0".repeat(64) + "&publication=x",
+    goal + "#access_token=x", report + "&publication=" + "1".repeat(64), report + "&view=invalid"]) {
+    assert.equal(strandArtifactLink(url), null, url);
+  }
+});
 
 test("positions restore only within a workspace and a verified project list", () => {
   const saved = {key, scope:"group", bead:"task", activity:"", showDone:true, view:{x:1,y:2,z:0.8}};
