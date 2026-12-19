@@ -11,8 +11,7 @@ ancestor carries Herdr workgraph session metadata. Every other project is
 drawn flat ("Containment belongs in breadcrumbs"). Faking workgraph metadata
 would make Strand treat a project as a live agent session, so that is not a fix.
 
-Three other gaps come from the same split between boards, Browse areas and
-Beads:
+The split between boards, Browse areas and Beads also affects these workflows.
 
 - Browse areas are a saved list of links in `strand-home/`, not beads.
 - Boards have their own store that maps cards to beads.
@@ -27,22 +26,37 @@ Beads:
 
 | Level | Example | Is |
 | --- | --- | --- |
-| Area | Robotics | A Beads store. Highest-level grouping |
-| Project | Get TRAC-E operational | A top-level epic in the area's store |
+| Area | Robotics | The claimable root bead of its own Beads store |
+| Project | Get TRAC-E operational | An epic under the area root |
 | Strand (= epic) | Brain, Gait | An epic inside the project |
-| Beads and tasks | Calibrate IMU | Children of a strand, wired as a DAG by prerequisites and handoffs |
+| Task | Calibrate IMU | A direct child of a project or a strand |
 
-Every level is a bead. A board is not a separate thing. It is a view of one
-scope's children, and a card is a bead.
+Every level is a bead. A board shows one scope's children. Each card is a
+bead. Prerequisites and handoffs form a DAG across the hierarchy.
 
 ## Plan
 
 ### 1. One hierarchy
 
-- One Beads store per area. Projects are top-level epics in it, and strands
-  and tasks nest natively (`parent-child`).
-- Each bead records its level (area, project, strand, task) so views and
-  creation know what comes next.
+- Use one Beads store per area, with native `parent-child` links from the
+  area root down. Store the level explicitly. A task stays a task whether
+  its parent is a project or a strand.
+- Projects and repositories have a many-to-many relationship. A project
+  can use several repositories, and a repository can serve several projects.
+  Show linked repositories from each project and linked projects from each
+  repository. Linking a repository creates no duplicate tasks.
+
+Choose how to handle existing beads **once per repository**. All projects
+linked to that repository use the same choice.
+
+| Mode | Where edits go | What other projects see |
+| --- | --- | --- |
+| Reference | The repository's Beads store | Links to the original beads |
+| Import | The chosen area's Beads store for the selected beads | Links to the imported beads, with old IDs preserved as aliases |
+
+Each bead has one writable home. A second project linking the same repository
+reuses the existing references or import mapping. Unlinking a project removes
+only the association. Beads left out of an import stay in the repository.
 
 ### 2. Moving between areas
 
@@ -77,33 +91,48 @@ Prerequisites on beads left behind still block the moved bead (decided
   children as cards with a combined status, and dependencies between
   branches are carried up to the children that contain them
   (`workgraphScene` already does this).
-- An area shows its projects. A project shows its strands. A strand shows
-  its tasks.
+- An area shows its projects. A project shows both strands and direct tasks.
+  A strand shows its tasks.
+- On the project board and graph, show a **No strand** filter with a count
+  so direct tasks are easy to find. **Assign to strand** moves a task under
+  a strand. **Remove from strand** returns it to the project. Both change
+  the parent and preserve the task ID, assignee, history and dependencies.
 - **Expand all** opens the whole subtree under the current scope. Search keeps
   working across the subtree.
 
 ### 4. Statuses and the board
 
 - Board columns follow status: Open, Working, Blocked, Review, Done.
-- Review is a real status. Only a human or an agent's explicit "done" puts a
-  bead there. Dependents unblock when it closes.
+- Within Open, keep Triage, Backlog and Ready as visible, filterable
+  scheduling states. Agents can claim only Ready work that also passes
+  prerequisite and handoff checks. A clear dependency list alone never
+  promotes a Triage or Backlog task to Ready.
+- A human or agent explicitly marks work `done` to send it to Review.
+  Closing it as Done is a separate action. A human, another agent or the
+  submitting agent can close it. Any explicit human approval gate still
+  applies. Dependents wait until the bead closes.
 - New **Discarded** status (a bd custom status). It takes a bead off the
   board and out of counts and roll-up. A Discarded filter shows it, and it
   can be restored.
 - Archive goes away. Done means finished and Discarded means dropped.
-- Status rolls up: a parent is working if anything below it is claimed,
-  blocked if its own prerequisites are open, and done when everything under
-  it is done or discarded.
+- A parent shows Working when any descendant is claimed. Its own unmet
+  prerequisites take precedence and put it in Blocked. Show both active
+  and blocked counts, counting each direct child once, including direct
+  tasks. A parent rolls up to Done when all its children are Done or Discarded.
+  For example, if Brain is working and Gait is blocked, TRAC-E appears
+  in Working with a **1 blocked** badge.
 - The board store stops taking writes. Labels, comments, attachments, due
   dates and archive history move onto beads. Old card IDs and `/kanban`
   URLs keep resolving as aliases.
 
 ### 5. Claiming and handoff
 
-- An agent can claim any bead. Claiming sets it to working and records the
-  session.
-- A project or strand claim is a coordinator ("mayor") session. It hands out
-  children through the existing runner queue.
+- An agent can claim eligible work at any level. Claiming sets it to Working
+  and records the session.
+- Claiming an area, project or strand starts a coordinator ("mayor") session.
+  The area coordinator delegates projects. Project coordinators can delegate
+  strands and direct tasks. Strand coordinators delegate tasks. All use the
+  existing runner queue.
 - When an agent finishes, the next agent launches only if a launch is
   defined, by a coordinator or by that bead's queued request. Otherwise the
   work stops in a visible waiting state until a person or another agent
@@ -117,8 +146,9 @@ Prerequisites on beads left behind still block the moved bead (decided
 ### 7. Creating things
 
 - "Create board" goes away.
-- Every scope has **+ New** for the next level down (area → project →
-  strand → task). **New area** sits at the top.
+- **New area** sits at the top. In an area, **+ New** creates a project.
+  In a project, it offers **Strand** and **Task**. In a strand, it creates
+  a task.
 - The same actions are in `st`, the MCP tools and the note **Link bead** menu.
 
 ### 8. Server writes from the installed tools
@@ -126,8 +156,10 @@ Prerequisites on beads left behind still block the moved bead (decided
 - `amy` and `st` sign in to the configured server with `cli.yaml`, as reads
   do now.
 - Commands at any level: `new`, `edit`, `status` (including discard and
-  restore), `move` (within or across areas), `comment`, `link` (note or
-  bead), `claim`, `release`.
+  restore), `move` (within or across areas), `comment`, `link`, `claim`,
+  `release`. Use `move` to assign a task to a strand or return it to its
+  project. Support note and bead links, and linking and unlinking repositories
+  on projects.
 - Every write carries the revision it was based on. A newer change returns a
   clear conflict, never a silent overwrite.
 - The MCP tools get the same actions, and the `strand` agent skill uses them.
@@ -142,8 +174,8 @@ Both Herdr front ends follow everything above: the Herdr App Strand panel
 `draw.js`) and bd writer (`store.py`), and both still check for workgraph
 metadata, so this is real work, not a free side effect.
 
-- **Browse:** Browse by area lists area stores, then projects, strands and
-  tasks, with the same levels as the web.
+- **Browse** shows the same hierarchy and repository links as the web.
+  Projects show strands and direct tasks with the **No strand** filter.
 - **Drawing:** one level at a time for every scope, with Expand all. No
   workgraph gating. Herdr session graphs stay the same as any other strand.
 - **Status:** the same statuses and roll-up. Discarded is hidden by default,
@@ -151,16 +183,17 @@ metadata, so this is real work, not a free side effect.
   **Restart** action.
 - **Claims:** claim, release and coordinator display at any level. The panel
   launches the next agent only when a launch is defined.
-- **Creating and moving:** + New for the next level down, and move within or
-  across areas.
+- **Creating and moving** use the same **+ New** choices, strand
+  assignment and removal, and moves within or across areas.
 - **Backlinks:** the inspector shows note backlinks.
 - **One write path:** server writes go through the same `amy`/`st` commands.
   Local mode keeps its local store but applies the same rules.
 - **Terminal plugin:** its "tasks and kanban boards" view moves to the
   area/project hierarchy. Board-only actions are removed.
-- **No drift:** the level, roll-up and status rules live in one shared module
-  that the web and Herdr both use. One fixture hierarchy runs through both
-  front ends in the tests.
+- **Shared tests** run one fixture through the web and both Herdr clients.
+  They use the same module for level, roll-up and status rules. Cover a
+  direct task moving into and out of Gait, a project with active and blocked
+  children, and an agent submitting and closing its own work.
 
 ### 10. Migration and release
 
@@ -168,13 +201,19 @@ metadata, so this is real work, not a free side effect.
 - Boards (Personal, Operations, School, Robotics/TRAC-E, …) become areas and
   projects. The mapping is proposed and approved before it runs. TRAC-E goes
   first.
+- Keep Triage, Backlog and Ready distinct under Open. Map In progress to
+  Working and Verify to Review. Check that no deferred work became claimable.
+- List each repository once with its linked projects and chosen mode.
+  For imports, record the destination and old-to-new ID mapping. Check
+  that opening a bead from either project reaches the same history.
 - Archived cards become Done or Discarded, also proposed for approval.
 - Update the docs, release 2.1, deploy to the personal server, then the work
   machine.
 
 ## Order
 
-1. Data model: area stores, levels, Discarded status, roll-up.
+1. Data model: area roots, direct tasks, repository links, statuses,
+   scheduling and roll-up.
 2. Server writes from `amy`, `st` and MCP.
 3. Level-by-level drawing with Expand all.
 4. Board as a view, card as a bead.
