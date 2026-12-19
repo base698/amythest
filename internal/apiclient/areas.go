@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"time"
 
@@ -17,8 +18,15 @@ import (
 )
 
 func Areas(ctx context.Context, cfg Config, change *area.Change) (area.View, error) {
+	return fetchAreas(ctx, cfg, change, "")
+}
+
+func fetchAreas(ctx context.Context, cfg Config, change *area.Change, watch string) (area.View, error) {
 	var out area.View
-	const path = "/kanban/api/strand/areas"
+	path := "/kanban/api/strand/areas"
+	if watch != "" && change == nil {
+		path += "?watch=" + url.QueryEscape(watch)
+	}
 	cfg.Timeout = max(cfg.Timeout, 2*time.Minute)
 	c, err := strandClient(cfg)
 	if err != nil {
@@ -82,8 +90,12 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	priority := flags.Int("priority", 2, "priority 0-3")
 	flags.StringVar(&in.Status, "status", "", "triage, backlog, ready, blocked, done, close, discard or restore")
 	flags.StringVar(&in.Session, "session", "", "claiming session")
-	flags.StringVar(&in.Text, "text", "", "comment")
-	flags.StringVar(&in.Kind, "kind", "", "blocks, related, note, reference, import or repository")
+	flags.StringVar(&in.Text, "text", "", "comment, question or response note")
+	flags.StringVar(&in.Request, "request", "", "exact request ID")
+	flags.StringVar(&in.Report, "report", "", "immutable HTML report ID")
+	flags.IntVar(&in.Choice, "choice", 0, "listed option number, starting at one")
+	flags.Func("option", "choice for ask (repeatable)", func(s string) error { in.Options = append(in.Options, s); return nil })
+	flags.StringVar(&in.Kind, "kind", "", "blocks, related, note, reference, import, repository, approve or changes")
 	flags.StringVar(&in.Target, "target", "", "target bead, note or repository")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
@@ -105,8 +117,8 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	}
 	var change *area.Change
 	switch in.Action {
-	case "list", "areas":
-	case "select", "new", "edit", "status", "claim", "restart", "release", "move", "comment", "link", "unlink":
+	case "list", "areas", "wait":
+	case "ask", "ack", "decide", "withdraw", "receive", "select", "new", "edit", "status", "claim", "restart", "release", "move", "comment", "link", "unlink":
 		change = &in
 	default:
 		return fmt.Errorf("unknown area command %q", in.Action)
@@ -114,6 +126,14 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	call := Areas
 	if *local {
 		call = LocalAreas
+	}
+	if in.Action == "wait" {
+		if !*local {
+			call = func(ctx context.Context, cfg Config, incoming *area.Change) (area.View, error) {
+				return fetchAreas(ctx, cfg, incoming, in.Bead)
+			}
+		}
+		return waitForDecision(ctx, cfg, call, in, out)
 	}
 	var v area.View
 	if in.Action == "select" {
@@ -162,7 +182,15 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 		return errors.New("unknown bead")
 	}
 	if change != nil && *compact {
-		return json.NewEncoder(out).Encode(map[string]string{"revision": v.Revision, "changed": v.Changed})
+		reply := map[string]string{"revision": v.Revision, "changed": v.Changed}
+		if in.Action == "ask" {
+			for _, b := range v.Nodes {
+				if b.ID == v.Changed && b.LatestRequest() != nil {
+					reply["request"] = b.LatestRequest().ID
+				}
+			}
+		}
+		return json.NewEncoder(out).Encode(reply)
 	}
 	return json.NewEncoder(out).Encode(v)
 }
@@ -246,7 +274,7 @@ func projectAreas(view StrandView, data area.View, project, bead string) (Strand
 				col = "ready"
 			}
 		}
-		x := StrandNode{ID: n.ID, Title: n.Title, Parent: n.Parent, Level: n.Level, Status: n.Status, Type: n.Type,
+		x := StrandNode{Request: n.LatestRequest(), ID: n.ID, Title: n.Title, Parent: n.Parent, Level: n.Level, Status: n.Status, Type: n.Type,
 			Column: col, Blocked: n.Column == "blocked", Dependencies: n.Dependencies, Session: n.Session, Notes: n.Notes,
 			Restart: n.Waiting, Repositories: n.Repositories, NoteBacklinks: n.NoteBacklinks, Claimable: n.Claimable, Active: n.Active, BlockedCount: n.Blocked}
 		if bead == "" {
@@ -259,4 +287,64 @@ func projectAreas(view StrandView, data area.View, project, bead string) (Strand
 		return StrandView{}, errors.New("bead not found in area")
 	}
 	return view, nil
+}
+
+// Wait only on one version. Competing consumers cannot both commit its
+// receipt. The original response is still readable if the client disconnects.
+func waitForDecision(ctx context.Context, cfg Config, call func(context.Context, Config, *area.Change) (area.View, error), in area.Change, out io.Writer) error {
+	if in.Request == "" || in.Bead == "" || in.Session == "" {
+		return errors.New("wait requires -bead, -request and -session")
+	}
+	for {
+		v, err := call(ctx, cfg, nil)
+		if err != nil {
+			return err
+		}
+		id := in.Bead
+		if other := v.Aliases[id]; other != "" {
+			id = other
+		}
+		var q *strand.AreaRequest
+		for _, b := range v.Nodes {
+			if b.ID == id {
+				for i := range b.Requests {
+					if b.Requests[i].ID == in.Request {
+						q = &b.Requests[i]
+					}
+				}
+				break
+			}
+		}
+		if q == nil || q.Session != in.Session {
+			return errors.New("request not found for this bead and session")
+		}
+		switch q.State {
+		case "pending":
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(5 * time.Second):
+			}
+		case "changes", "approved":
+			if q.ReceivedAt != "" {
+				return errors.New("response already delivered, use list to inspect it")
+			}
+			got, err := call(ctx, cfg, &area.Change{Action: "receive", Bead: id, Revision: v.Revision, Request: q.ID, Session: q.Session})
+			if err != nil {
+				return err
+			}
+			for _, b := range got.Nodes {
+				if b.ID == id {
+					for _, answer := range b.Requests {
+						if answer.ID == q.ID && answer.ReceivedAt != "" {
+							return json.NewEncoder(out).Encode(map[string]any{"bead": id, "response": answer, "revision": got.Revision})
+						}
+					}
+				}
+			}
+			return errors.New("could not confirm receipt, refresh the bead")
+		default:
+			return errors.New("request withdrawn")
+		}
+	}
 }

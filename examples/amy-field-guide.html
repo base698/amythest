@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Amythest 2.1 · Field guide</title>
+<style>
+:root{--ink:#1b1834;--paper:#f6f3ec;--muted:#615c70;--accent:#592dba;--rule:#cfcad2;--lime:#cff777}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+main{margin:auto;width:min(1250px,90%)}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header,footer{border-bottom:1px solid var(--ink);padding:24px 0;font-size:15px}
+header strong{font-size:19px;letter-spacing:-.7px;display:flex;align-items:center;gap:12px}
+i{width:20px;height:22px;display:inline-block;background:linear-gradient(62deg,#462097 48%,#a384ee 49%);clip-path:polygon(50% 0,100% 32%,75% 100%,25% 100%,0 32%)}
+h1,h2,h3,p{margin:0}
+h1,h2{font-family:Georgia,serif;line-height:1.03;font-weight:400;letter-spacing:-.052em}
+h1{font-size:clamp(48px,7.9vw,116px);max-width:11em}
+h2{font-size:clamp(37px,4.2vw,60px)}
+p{color:var(--muted);max-width:55ch}
+.lead{padding:clamp(44px,6vw,86px) 0;display:grid;grid-template-columns:1.6fr 1fr;gap:6%;align-items:end}
+.lead p{font-size:clamp(17px,1.5vw,22px);padding-bottom:6px}
+.demo{display:grid;grid-template-columns:1.1fr 1fr;background:var(--ink);color:white}
+.input,.log{padding:clamp(23px,4vw,58px)}
+.input{border-right:1px solid #494366}
+.demo p{color:#cec8de}
+.demo h3{font-size:clamp(24px,2.6vw,34px);line-height:1.16;letter-spacing:-.035em;margin:25px 0;font-weight:580}
+button,label{color:inherit;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+button{background:none;border:1px solid #8e89a7;padding:9px 15px;border-radius:6px;font-size:14px;font-weight:600}
+button:focus-visible,label:focus-within{outline:3px solid #bfaaff;outline-offset:3px}
+button:hover:enabled{border-color:white}
+button:disabled,label:has(:disabled){cursor:default}
+#go{background:var(--lime);border-color:transparent;color:var(--ink)}
+#go:disabled,#seen:disabled{opacity:.48}
+#reset{padding:4px;border:0;text-decoration:underline;text-underline-offset:4px}
+label{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid #554f70;margin:9px 0;border-radius:6px}
+input{accent-color:var(--lime);width:17px;height:17px;flex:none}
+label:has(:checked){background:#342c57;border-color:#b59eff}
+.actions{margin:23px 0 16px;display:flex;gap:12px;flex-wrap:wrap}
+small,code,kbd,.mono{font:14px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace}
+.demo small,.demo .mono{color:#c4b2fa}
+.log{position:relative;display:flex;flex-direction:column;justify-content:center;gap:28px}
+.log svg{width:100%;display:block}
+.log p{font-size:17px;min-height:4.6em;max-width:39ch}
+.demo #stage{font:400 clamp(30px,3.6vw,52px)/1.1 Georgia,serif;margin:12px 0;color:var(--lime)}
+#motion{transition:transform .3s ease}
+@media(prefers-reduced-motion:reduce){#motion{transition:none}}
+.guide{display:grid;grid-template-columns:1fr 1.45fr;gap:8%;padding:70px 0 54px}
+.guide p{margin-top:16px}
+dl{margin:0}
+dl>div{display:grid;grid-template-columns:126px 1fr;border-top:1px solid var(--rule);padding:19px 0;gap:16px}
+dt{font-weight:650}
+dd{margin:0;color:var(--muted)}
+kbd,code{color:var(--accent)}
+kbd{border:1px solid var(--rule);border-radius:4px;display:inline-block;min-width:22px;text-align:center;padding:1px 5px}
+.end{border-top:1px solid var(--ink);padding:44px 0 64px;display:grid;grid-template-columns:1fr 1.45fr;gap:8%}
+.end p+p{margin-top:15px}
+footer{border:0;border-top:1px solid var(--rule);color:var(--muted);flex-wrap:wrap}
+@media(max-width:780px){.lead,.demo,.guide,.end{grid-template-columns:1fr;gap:24px}.demo{gap:0}.input{border-right:0;border-bottom:1px solid #494366}.guide{padding:48px 0}.log{gap:14px}.log svg{max-width:400px}dl>div{grid-template-columns:1fr;gap:8px}.log p{min-height:0}header{font-size:13px}.mono{font-size:12px}.end{padding:36px 0}header strong{font-size:17px}}
+</style>
+</head>
+<body>
+<main>
+<header><strong><i></i>Amythest 2.1</strong><span>Client field guide</span></header>
+<section class="lead">
+<h1>When an agent<br>needs a decision</h1>
+<p>Find the question in Focus, review the evidence in your browser, and send one clear answer back to the waiting session.</p>
+</section>
+<section class="demo" aria-label="Sample review">
+<div class="input">
+<div class="row"><span class="mono">Practice request</span><button id="reset">Reset</button></div>
+<h3>Which ClickHouse signal should the lab collect first?</h3>
+<label><input type="radio" name="pick" value="Service errors">Service errors and latency</label>
+<label><input type="radio" name="pick" value="Resource usage">CPU, memory and disk usage</label>
+<label><input type="radio" name="pick" value="Traffic patterns">Request rates by route</label>
+<div class="actions"><button id="seen">Acknowledge</button><button disabled id="go">Approve choice</button></div>
+<small>This example runs entirely on this page. It never updates a bead or starts an agent.</small>
+</div>
+<div class="log">
+<svg viewBox="0 0 420 142" aria-label="A question branches into three choices and comes back as one answer" role="img">
+<g fill="none" stroke="#746592" stroke-width="2">
+<path d="M20 70 H90 C130 70 123 16 170 16 H244 C291 16 284 70 324 70 H400 M90 70 H324 M90 70 C130 70 123 124 170 124 H244 C291 124 284 70 324 70"/>
+<g stroke="#cff777" stroke-width="4" id="paths">
+<path opacity="0" d="M20 70 H90 C130 70 123 16 170 16 H244 C291 16 284 70 324 70"/>
+<path opacity="0" d="M20 70 H324"/>
+<path opacity="0" d="M20 70 H90 C130 70 123 124 170 124 H244 C291 124 284 70 324 70"/>
+<path id="finish" opacity="0" d="M324 70 H400"/>
+</g></g>
+<g fill="#1b1834" stroke="#c4b2fa" stroke-width="2"><circle cx="20" cy="70" r="10"/><circle cx="400" cy="70" r="10"/><circle cx="207" cy="16" r="7"/><circle cx="207" cy="70" r="7"/><circle cx="207" cy="124" r="7"/></g>
+<circle id="motion" cx="20" cy="70" r="6" fill="#cff777"/>
+</svg>
+<div aria-live="polite"><small>Session activity</small><h3 id="stage">Waiting for you</h3><p id="explain">Acknowledge to let the agent know you saw the question. You can also choose an option right away.</p></div>
+</div>
+</section>
+<section class="guide">
+<div><h2>One place to start</h2><p>Run <code>amy</code> to open Focus. Herdr’s terminal pane starts in Browse. Both use the same tasks and decisions.</p></div>
+<dl>
+<div><dt><kbd>1</kbd> Focus</dt><dd>Questions come first. Cycle through active work, reviews, ready tasks, waiting tasks and note tasks with <kbd>Tab</kbd>.</dd></div>
+<div><dt><kbd>3</kbd> Browse</dt><dd>Follow an area into a project and its strands. Use <kbd>f</kbd> to see direct tasks and <kbd>Enter</kbd> to inspect one.</dd></div>
+<div><dt><kbd>/</kbd> Find</dt><dd>Search for a title or paste an old bead ID. Open a result with <kbd>Enter</kbd> or use <kbd>w</kbd> for the web page.</dd></div>
+<div><dt><kbd>+</kbd> Capture</dt><dd>Choose <kbd>n</kbd> to add a checkbox to a note, or <kbd>b</kbd> to create a bead in the current project or strand.</dd></div>
+<div><dt>Decisions</dt><dd>On a pending request, press <kbd>y</kbd> to acknowledge. To approve, press <kbd>p</kbd>, choose a number and confirm with <kbd>Enter</kbd>. Press <kbd>g</kbd> to request changes or <kbd>u</kbd> to open an attached report.</dd></div>
+</dl>
+</section>
+<section class="end">
+<h2>After you decide</h2>
+<div><p>The response stays with the exact question. In Herdr or Amythest, refresh to see when the requesting session collects it. The task stays open until its work is reviewed and closed.</p>
+<p>For a report of your own, run <code>amy report -open lab.html</code>. Keep everything in one HTML file, including its styles and graphics. You can keep the preview in chat and open the signed-in version at full size.</p></div>
+</section>
+<footer><span>Amythest · Strand</span><span>Private workspace guide</span></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id), inputs=[...document.querySelectorAll('input')];
+let seen=false,approved=false;
+function draw(){
+ const i=inputs.findIndex(x=>x.checked);
+ const selected=i>=0;
+ el('seen').disabled=seen||approved;
+ el('seen').textContent=seen?'Acknowledged':'Acknowledge';
+ el('go').disabled=!selected||approved;
+ inputs.forEach((x,n)=>{x.disabled=approved;el('paths').children[n].setAttribute('opacity',n===i?'1':'0')});
+ el('finish').setAttribute('opacity',approved?'1':'0');
+ el('motion').style.transform='translateX('+(approved?380:selected?304:seen?70:0)+'px)';
+ el('stage').textContent=approved?'Choice approved':selected?'Ready to confirm':seen?'Acknowledged':'Waiting for you';
+ el('explain').textContent=approved?inputs[i].value+' is the recorded choice in this example. A live request would now await collection by the requesting session.':selected?inputs[i].value+' is selected. You can still switch options. Only approval sends your choice.':seen?'The question stays open. The agent is still waiting for your decision.':'Acknowledge to let the agent know you saw the question. You can also choose an option right away.';
+}
+inputs.forEach(x=>x.onchange=draw);
+el('seen').onclick=()=>{seen=true;draw()};
+el('go').onclick=()=>{approved=true;draw()};
+el('reset').onclick=()=>{seen=approved=false;inputs.forEach(x=>x.checked=false);draw()};
+</script>
+</body>
+</html>

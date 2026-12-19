@@ -168,6 +168,10 @@ func project(m *manifest, revision string) (View, error) {
 		if b.Coordinator() {
 			b.Holds = slices.DeleteFunc(slices.Clone(r.Holds), func(h strand.Hold) bool { return h.Kind == strand.HoldContainer })
 		}
+		if req := b.LatestRequest(); req != nil && req.State == "pending" {
+			b.Holds = append(b.Holds, strand.Hold{Kind: "decision", Detail: req.Question})
+			r.Blocked = true
+		}
 		b.Claimable = len(b.Holds) == 0
 		switch b.Status {
 		case "open":

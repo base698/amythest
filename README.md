@@ -222,17 +222,18 @@ for the persistent gateway, herdr action, agent grants, and private configuratio
 
 ### amy — terminal client
 
-`amy` is an interactive TUI for a running server: a today view of what's
-due, vault tasks, kanban boards, and notes with wikilink navigation —
-toggle tasks and card checklist items (with Obsidian-style `✅`
-done-dates), quick-add tasks and cards, move or complete cards, and hand
-notes or cards to a running herdr agent as context.
-
-
+On a [Strand 2.1 workspace](docs/strand-areas.md), `amy` opens Focus.
+Questions awaiting your decision come first. Tab filters the list.
+Browse and Find open the same inspector, with comments, dependencies,
+linked notes and the next actions. The [interactive guide](examples/amy-field-guide.html)
+includes a practice decision.
 
 ```sh
 make install-amy          # builds and installs to ~/bin/amy
-amy                       # Today/Focus; 2 Tasks, 3 Boards, 4 Notes, ? help
+amy                       # 1 Focus, 2 Tasks, 3 Browse, 4 Notes, / Find, ? help
+amy areas                 # same Browse view as amy boards and the Herdr pane
+amy legacy                # original Today and Boards client for earlier servers
+amy report -open lab.html # publish to the private server and open in a browser
 amy tasks                 # open the general vault task list directly
 amy add "Water seedlings" # append a task to today's daily note
 amy workspace -workspace Garden # workspace dashboard with the wall beside it

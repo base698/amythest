@@ -134,6 +134,10 @@ func (s *Server) mountKanban() error {
 	})
 	s.kanban = store
 	s.kanbanAuth = manager
+	if s.cfg.AuthMode == "private" {
+		s.mux.HandleFunc("/kanban/api/reports", s.handleReport)
+		s.mux.HandleFunc("/kanban/_report/{file}", s.handleReport)
+	}
 	s.owner = username
 	s.mux.HandleFunc("/kanban/api/strand/home", s.strandHomeHandler())
 	s.strand().MountViews(os.Getenv("AMYTHEST_STRAND_VIEWS"))

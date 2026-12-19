@@ -145,7 +145,7 @@ func (a *Areas) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return a, nil
 				}
 				in := a.pending
-				if in.Action == "comment" {
+				if in.Action == "comment" || in.Action == "decide" {
 					in.Text = a.input
 				} else {
 					in.Title = a.input

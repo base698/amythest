@@ -17,7 +17,7 @@ export function hierarchy(data, scope) {
 
 function taskKind(n) {
   if (n.column === "done") return "done";
-  if (n.column === "verify" || n.waiting?.some(w => w.kind === "review")) return "review";
+  if (n.request?.state==="pending" || n.column === "verify" || n.waiting?.some(w => w.kind === "review")) return "review";
   if (n.blocked) return "waiting";
   return n.column === "in_progress" ? "progress" : "open";
 }
@@ -214,7 +214,7 @@ export function serverScene(data, scope, size, showDone = false, expanded = fals
   for (const n of nodes) {
     const source = byID.get(n.id);
     if (data.area_root && source) {
-      n.remoteState = source.restart ? "Waiting for restart" : statusText(source.blocked ? "blocked" : source.column,source.active,source.blocked_count);
+      n.remoteState = source.request?.state==="pending" ? "Needs a decision" : source.restart ? "Waiting for restart" : statusText(source.blocked ? "blocked" : source.column,source.active,source.blocked_count);
       n.nickname = source.area_session || source.level;
       if (n.child) n.tasks = serverActivity(data,n.id).buckets.outstanding.map(item => item.id);
       continue;

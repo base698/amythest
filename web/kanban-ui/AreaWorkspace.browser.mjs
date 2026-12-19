@@ -28,7 +28,10 @@ try {
           assert.equal(r.headers()['x-csrf-token'],'fixture')
           assert.equal(change.revision, 'r'+writes.length)
           writes.push(change)
-          nodes.find(n => n.id===change.bead).parent = change.parent
+          const task = nodes.find(n => n.id===change.bead)
+          if (change.action === 'move') task.parent = change.parent
+          if (change.action === 'ack') task.requests[0].seen_by = 'owner'
+          if (change.action === 'decide') Object.assign(task.requests[0],{state:'approved',by:'owner',choice:change.choice})
         }
         return route.fulfill({json:{nodes,aliases:{k_test:'t'},repositories:{},revision:'r'+writes.length,changed:writes.at(-1)?.bead}})
       }
@@ -57,6 +60,21 @@ try {
     assert.deepEqual(writes.map(w=>w.parent),['s','p'])
     await page.goto(base+'kanban/robotics#card-k_test')
     await page.locator('.area-inspector h2').getByText('Calibrate IMU').waitFor()
+    const t = nodes.find(n=>n.id==='t')
+    t.requests = [{id:'req',session:'demo',question:'Where should we begin?',state:'pending',options:['Lab','Staging'],report:'a'.repeat(64)}]
+    await button('Reload').click()
+    const approve = button('Approve choice')
+    await approve.waitFor()
+    assert.ok(await approve.isDisabled())
+    assert.equal(await page.getByText('Open full report ↗').getAttribute('href'),'/kanban/_report/'+'a'.repeat(64)+'.html')
+    await button('Acknowledge').click()
+    await page.getByText('Acknowledged by owner',{exact:false}).waitFor()
+    await page.getByLabel('Staging').check()
+    assert.equal(writes.length,3)
+    await approve.click()
+    await page.getByText('Approved · Staging').waitFor()
+    await page.getByText('Awaiting delivery').waitFor()
+    assert.deepEqual(writes.slice(2).map(w=>[w.action,w.request,w.choice]),[['ack','req',undefined],['decide','req',2]])
     assert.deepEqual(errors,[])
     await page.close()
   }

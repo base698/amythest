@@ -11,6 +11,10 @@ import (
 )
 
 type Change struct {
+	Request     string      `json:"request,omitempty"`
+	Options     []string    `json:"options,omitempty"`
+	Choice      int         `json:"choice,omitempty"`
+	Report      string      `json:"report,omitempty"`
 	Source      *SourceTask `json:"source,omitempty"`
 	Revision    string      `json:"revision"`
 	Action      string      `json:"action"`
@@ -170,7 +174,16 @@ func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
 	if b.Status == "discarded" && (in.Action != "status" || in.Status != "restore") {
 		return e, invalid("restore the bead first")
 	}
+	if req := f.LatestRequest(); req != nil && req.State == "pending" {
+		switch in.Action {
+		case "comment", "ack", "decide", "withdraw", "receive":
+		default:
+			return e, invalid("resolve or withdraw the pending request first")
+		}
+	}
 	switch in.Action {
+	case "ask", "ack", "decide", "receive", "withdraw":
+		return e, updateRequest(&f, b, actor, in)
 	case "edit":
 		if in.Title != "" {
 			if b.Level == "area" {

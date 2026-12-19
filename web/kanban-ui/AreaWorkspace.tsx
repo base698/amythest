@@ -2,7 +2,7 @@ import { atLevel, childLevels } from '../../herdr/mods/strand/levels.js'
 import { useEffect, useState, type FormEvent } from 'react'
 import { CommandBar } from '../src/CommandBar'
 import { api, API_BASE, boardNameFromPath, type Session } from './kanbanApi'
-import { BOARD_MOUNT, cardIdFromHash, NOTES_BASE } from './mount'
+import { BOARD_MOUNT, cardIdFromHash, NOTES_BASE, KANBAN_MOUNT } from './mount'
 import { Markdown } from './MarkdownView'
 import { StrandGraph } from './StrandGraph'
 import { ancestors, projectBeads, type Bead } from './strandViews'
@@ -10,7 +10,13 @@ import { workgraphScene } from './strandLayout'
 import './AreaWorkspace.css'
 
 type Level = 'area' | 'project' | 'strand' | 'task'
+type RequestRecord = {
+  id: string; session: string; question: string; options: string[]; report?: string
+  state: 'pending'|'approved'|'changes'|'withdrawn'; choice?: number; note?: string
+  seen_by?: string; seen_at?: string; by?: string; at?: string; received_at?: string
+}
 type Node = {
+  requests?: RequestRecord[]
   id: string; title: string; level: Level; area: string; parent?: string; issue_type: string
   status: string; column: string; schedule?: string; active: number; blocked_count: number
   priority: number; description?: string; labels?: string[]; assignee?: string; claimable: boolean; waiting?: boolean
@@ -44,6 +50,7 @@ function asGraph(n: Node): Bead {
 
 export function AreaWorkspace({session, logout}: { session: Session; logout: () => void }) {
   const [data, setData] = useState<View>()
+  const [saved, setSaved] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState(false)
@@ -81,6 +88,11 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
     navigate(location.href)
     if (parent !== scopeID) { setExpanded(false); setDirect(false); setQuery(''); setSchedule(''); setCreating(false) }
   }
+  async function refresh() {
+    if (busy) return
+    setBusy(true)
+    try { setData(await api<View>(url)); setError('') } catch (e) { setError(String(e)) } finally { setBusy(false) }
+  }
   async function write(change: Change) {
     if (!data || busy) return
     setBusy(true); setError('')
@@ -90,6 +102,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
       if (!r.ok) throw new Error(await r.text() || 'Could not save the change.')
       const next = await r.json() as View
       setData(next)
+      if (change.action === 'edit' || change.action === 'comment') setSaved(x=>x+1)
       setCreating(false)
       if (change.action === 'new' || change.action === 'move') go(String(change.parent || ''), next.changed)
       if (change.status === 'discard' || change.status === 'restore') go(scopeID)
@@ -164,9 +177,10 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
         <option value="">All work</option>{['triage','backlog','ready','discarded'].map(k => <option key={k} value={k}>{title(k)}</option>)}
       </select>
       {graph && <button className="quiet" onClick={() => {setZoom(0);setFit(fit+1)}}>Fit</button>}
+      {!selected && <button className="quiet" onClick={refresh} disabled={busy}>Reload</button>}
       <span role="status">{busy ? 'Saving…' : !data ? 'Loading…' : list.length + ' shown'}</span>
     </div>
-    {error && <div role="alert" className="error-banner">{error}<button onClick={() => location.reload()}>Refresh</button></div>}
+    {error && <div role="alert" className="error-banner">{error}<button onClick={refresh}>Refresh</button></div>}
     <div className="strand-content">
       <div className="strand-viewport" key={scopeID}>
         {graph ? <StrandGraph project={scopeID} zoom={zoom} onZoomChange={setZoom} fitRequest={fit} beads={scene.beads} scope={scopeID}
@@ -181,6 +195,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
                 <button className="card-open" onClick={() => n.level === 'task' ? inspect(n.id) : go(n.id)}>
                   <span className="area-kind">{n.level} {n.level === 'task' && n.schedule && ' · ' + n.schedule}{n.waiting && ' · Waiting for restart'}</span>
                   <strong className="card-title">{n.title}</strong>
+                  {n.requests?.at(-1)?.state === 'pending' && <span className="decision-tag">Needs a decision</span>}
                   {(deep || n.assignee) && <small>{[deep && find(n.parent)?.title,n.assignee].filter(Boolean).join(' · ')}</small>}
                   {!!n.labels?.length && <span className="labels">{n.labels.map(l => <span key={l} className="label">{l}</span>)}</span>}
                   {n.card?.dueDate && <time>{n.card.dueDate}</time>}
@@ -191,14 +206,16 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
             </section>
           })}</div>}
       </div>
-      {selected && data && <AreaInspector key={selected.id+data.revision} n={selected} data={data} path={id => path(id).map(n => n.title).join(' / ')}
-        close={() => go(scopeID)} open={id => go(find(id)?.parent,id)} busy={busy} write={write} user={session.user}/>}
+      {selected && data && <AreaInspector key={selected.id+saved} n={selected} data={data} path={id => path(id).map(n => n.title).join(' / ')}
+        close={() => go(scopeID)} open={id => go(find(id)?.parent,id)} busy={busy} refresh={refresh} write={write} user={session.user}/>}
     </div>
   </div>
 }
 
-type InspectorProps = {n: Node; data: View; busy: boolean; user: string; write: (change: Change) => Promise<void>; open: (id:string)=>void; close: ()=>void; path:(id:string)=>string}
-function AreaInspector({n,data,busy,user,write,close,open,path}:InspectorProps) {
+type InspectorProps = {refresh:()=>void; n: Node; data: View; busy: boolean; user: string; write: (change: Change) => Promise<void>; open: (id:string)=>void; close: ()=>void; path:(id:string)=>string}
+function AreaInspector({n,data,busy,user,write,close,open,path,refresh}:InspectorProps) {
+  const requests = n.requests || []
+  const pending = requests.at(-1)?.state === 'pending'
   const [editing,setEditing] = useState(false)
   const [kind,setKind] = useState('blocks')
   const send = (action: string, fields: Record<string, string> = {}) => void write({action,bead:n.id,...fields})
@@ -208,10 +225,16 @@ function AreaInspector({n,data,busy,user,write,close,open,path}:InspectorProps) 
   const links = n.dependencies?.filter(d => d.type !== 'parent-child')
   const available = data.nodes.filter(p => childLevels(p.level).includes(n.level) && p.status !== 'discarded' && p.status !== 'closed')
   return <aside className="area-inspector">
-    <header><span className="area-kind">{n.level} · {n.column}</span><button className="icon-button" aria-label="Close details" onClick={close}>×</button></header>
+    <header><span className="area-kind">{n.level} · {n.column}</span><button className="area-link" disabled={busy} onClick={refresh}>Reload</button><button className="icon-button" aria-label="Close details" onClick={close}>×</button></header>
     <h2>{n.title}</h2><code>{n.id}</code>
     {n.session && <p>{n.level === 'task' ? 'Claimed by ' : 'Coordinator · '}{n.session}</p>}
-    <fieldset disabled={busy}>
+    {requests.length > 0 && <fieldset disabled={busy}>
+      <Decision key={requests.at(-1)!.id} request={requests.at(-1)!} bead={n.id} write={write}/>
+      {requests.length > 1 && <details><summary>Previous decisions · {requests.length - 1}</summary>
+        {requests.slice(0,-1).reverse().map(item => <Decision key={item.id} request={item} bead={n.id} write={write}/>)}</details>}
+    </fieldset>}
+    {pending && n.description && <Markdown text={n.description}/>}
+    <fieldset disabled={busy || pending} hidden={pending}>
       {n.status === 'discarded' ? <button className="quiet" onClick={() => status('restore')}>Restore</button> : <>
         <div className="area-actions">
           {n.claimable && <button className="primary" onClick={() => send(n.waiting?'restart':'claim',{session:user})}>{n.waiting ? 'Restart' : n.level === 'task' ? 'Claim' : 'Coordinate'}</button>}
@@ -269,4 +292,40 @@ function AreaInspector({n,data,busy,user,write,close,open,path}:InspectorProps) 
       </>}
     </fieldset>
   </aside>
+}
+
+function Decision({request:q,bead,write}: {request: RequestRecord; bead:string; write: InspectorProps['write']}) {
+  const [choice, select] = useState(0)
+  const [note, setNote] = useState('')
+  const pending = q.state === 'pending'
+  const time = (value?:string) => value && new Date(value).toLocaleString()
+  const reply = (kind:'approve'|'changes') => void write({action:'decide',request:q.id,bead,kind,
+    choice:kind==='approve'?choice:0,text:note.trim()})
+  return <section className="area-decision" aria-label="Decision">
+    <small>{pending?'Waiting for you':'Requested by'} · {q.session}</small>
+    <h3>{q.question}</h3>
+    {q.report && /^[a-f0-9]{64}$/.test(q.report) && <a href={KANBAN_MOUNT+'/_report/'+q.report+'.html'}
+      target="_blank" rel="noopener noreferrer">Open full report ↗</a>}
+    {q.seen_by && <p>Acknowledged by {q.seen_by} · {time(q.seen_at)}</p>}
+    {pending ? <>
+      {!q.seen_by && <div className="area-actions">
+        <button className="quiet" onClick={()=>void write({action:'ack',bead,request:q.id})}>Acknowledge</button>
+        <small>Keeps the agent waiting</small></div>}
+      {q.options.map((option,i)=><label key={i}>
+        <input type="radio" name={'option-'+q.id} checked={choice===i+1} onChange={()=>select(i+1)}/>
+        <span>{option}</span></label>)}
+      <textarea value={note} maxLength={2000} rows={2} aria-label="Decision note"
+        placeholder="Add a note or describe the changes needed" onChange={e=>setNote(e.target.value)}/>
+      <div className="area-actions">
+        <button className="primary" disabled={!choice} onClick={()=>reply('approve')}>Approve choice</button>
+        <button className="quiet" disabled={!note.trim()} onClick={()=>reply('changes')}>Request changes</button>
+      </div>
+      <small>Only your submitted response goes to this session. The task stays open.</small>
+    </> : <div role="status">
+      <strong>{q.state==='approved'?'Approved · '+q.options[q.choice!-1]:q.state==='changes'?'Changes requested':'Withdrawn'}</strong>
+      {q.note && <p>{q.note}</p>}
+      <p>{q.by} · {time(q.at)}</p>
+      {q.state!=='withdrawn' && <p>{q.received_at?'Received · '+time(q.received_at):'Awaiting delivery'}</p>}
+    </div>}
+  </section>
 }

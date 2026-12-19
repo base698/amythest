@@ -3,6 +3,7 @@ package strand
 // AreaFields is the managed part of a native bead's metadata. The parent,
 // assignee, status and description remain ordinary Beads fields.
 type AreaFields struct {
+	Requests     []AreaRequest     `json:"requests,omitempty"`
 	Origin       string            `json:"origin,omitempty"`
 	OriginalID   string            `json:"original_id,omitempty"`
 	Related      []BeadRef         `json:"related,omitempty"`
@@ -39,4 +40,32 @@ func CanNest(parent, child string) bool {
 		return child == "task"
 	}
 	return false
+}
+
+// AreaRequest records a version of a question, separately from task status
+// and from authority to run tools. Its question, options and report never
+// change in place. A new question always gets a new ID.
+type AreaRequest struct {
+	ID         string   `json:"id"`
+	Question   string   `json:"question"`
+	Options    []string `json:"options"`
+	Report     string   `json:"report,omitempty"`
+	Session    string   `json:"session"`
+	Author     string   `json:"author"`
+	AskedAt    string   `json:"asked_at"`
+	State      string   `json:"state"`
+	SeenBy     string   `json:"seen_by,omitempty"`
+	SeenAt     string   `json:"seen_at,omitempty"`
+	Choice     int      `json:"choice,omitempty"` // One-based, zero means no choice.
+	By         string   `json:"by,omitempty"`
+	At         string   `json:"at,omitempty"`
+	Note       string   `json:"note,omitempty"`
+	ReceivedAt string   `json:"received_at,omitempty"`
+}
+
+func (f AreaFields) LatestRequest() *AreaRequest {
+	if len(f.Requests) == 0 {
+		return nil
+	}
+	return &f.Requests[len(f.Requests)-1]
 }

@@ -34,6 +34,26 @@ generated area stores directly.
   fields. For an area link use the signed-in Notes base and
   `?tab=browse&area=PARENT&bead=ID`, encoding both values.
 
+### Requests for a reviewer
+
+When a task needs an explicit selection, send one question with its choices
+through the claimed session. Use the latest reviewed revision. Add
+`-report "$report_id"` for a self-contained report already uploaded via
+`amy report -json FILE.html` to the same private server.
+
+```sh
+amy strand ask -compact -revision "$rev" -bead "$id" -session "$session" \
+  -text "$question" -option "$first" -option "$second"
+amy strand wait -bead "$id" -session "$session" -request "$request"
+```
+
+Use the exact request ID returned by ask. Keep it for reconnection. The
+reviewer can acknowledge without deciding. Wait returns the recorded answer
+and marks delivery once. Inspect the response state and one-based choice.
+A change request needs revision, and a pending response never authorizes
+continuation. Check the bead before retrying an interrupted wait. A choice
+does not replace a separate permission or passkey gate.
+
 ## Earlier boards and independent snapshots
 
 ## Find the Strand first

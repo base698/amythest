@@ -15,13 +15,14 @@ import (
 // boardsView lists the amythest kanban boards plus any Azure Boards virtual
 // boards from cli.yaml (marked [azure]); both open with enter, transparently.
 type boardsView struct {
-	client *apiclient.Client
-	az     *azboards.Source // nil when no azboards source is configured
-	boards []board.BoardSummary
-	cursor int
-	busy   bool
-	loaded bool
-	find   finder
+	externalOnly bool
+	client       *apiclient.Client
+	az           *azboards.Source // nil when no azboards source is configured
+	boards       []board.BoardSummary
+	cursor       int
+	busy         bool
+	loaded       bool
+	find         finder
 }
 
 func newBoardsView(client *apiclient.Client, az *azboards.Source) *boardsView {
@@ -54,6 +55,10 @@ func (v *boardsView) searchTexts() []string {
 }
 
 func (v *boardsView) Init() tea.Cmd {
+	if v.externalOnly {
+		v.loaded = true
+		return nil
+	}
 	v.busy = true
 	client := v.client
 	return func() tea.Msg {

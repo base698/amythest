@@ -28,6 +28,7 @@ type strandCardRef struct {
 }
 
 type StrandNode struct {
+	Request        *strand.AreaRequest `json:"request,omitempty"`
 	Restart        bool                `json:"restart,omitempty"`
 	NoteBacklinks  []string            `json:"note_backlinks,omitempty"`
 	Repositories   map[string]string   `json:"repositories,omitempty"`

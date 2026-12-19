@@ -80,6 +80,7 @@ func flash(text string) tea.Cmd {
 }
 
 type App struct {
+	desk   *workDesk
 	client *apiclient.Client
 	reg    *source.Registry
 	stack  []view
@@ -120,8 +121,19 @@ func fxTick() tea.Cmd {
 	return tea.Tick(40*time.Millisecond, func(time.Time) tea.Msg { return shimmerMsg{} })
 }
 
-// Navigate switches primary views even when the previous view has an input.
+// UseAreas keeps the same workspace and selection across primary views.
+func (a *App) UseAreas(cfg apiclient.Config) {
+	a.desk = &workDesk{a: NewAreas(cfg), client: a.client, mode: "Focus"}
+	a.stack = []view{a.desk}
+}
+
 func (a *App) Navigate(section string) tea.Cmd {
+	if a.desk != nil && (section == "1" || section == "3") {
+		a.stack = []view{a.desk}
+		a.desk.changeMode(map[string]string{"1": "Focus", "3": "Browse"}[section])
+		a.help, a.status, a.alert = false, "", nil
+		return a.desk.Init()
+	}
 	switch section {
 	case "1":
 		a.stack = []view{newTodayView(a.client, a.reg)}
@@ -248,6 +260,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case tea.KeyMsg:
+		if a.desk != nil && a.desk.a.busy && msg.String() != "ctrl+c" && msg.String() != "q" {
+			return a, nil
+		}
 		if a.status != "" {
 			a.status = "" // any key dismisses the last error/notice
 		}
@@ -291,19 +306,32 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.help = !a.help
 			return a, nil
 		case "esc", "backspace":
+			if w, ok := a.top().(*workDesk); ok {
+				_, c := w.Update(msg)
+				return a, c
+			}
 			if len(a.stack) > 1 {
 				a.stack = a.stack[:len(a.stack)-1]
 				return a, a.restartShimmer()
 			}
 			return a, nil
-		case "1":
-			a.stack = []view{newTodayView(a.client, a.reg)}
-			return a, tea.Batch(a.top().Init(), shimmerTick())
+		case "1", "3":
+			return a, a.Navigate(msg.String())
+		case "ctrl+f":
+			if a.desk != nil && !a.desk.a.busy {
+				a.stack = []view{a.desk}
+				a.desk.startFind()
+				return a, a.desk.Init()
+			}
+		case "7":
+			if a.desk != nil && a.azSource() != nil {
+				boards := newBoardsView(a.client, a.azSource())
+				boards.externalOnly = true
+				a.stack = []view{boards}
+				return a, boards.Init()
+			}
 		case "2":
 			a.stack = []view{newTasksView(a.client)}
-			return a, a.top().Init()
-		case "3":
-			a.stack = []view{newBoardsView(a.client, a.azSource())}
 			return a, a.top().Init()
 		case "4":
 			a.stack = []view{newNotesView(a.client)}
@@ -327,6 +355,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, v.Init()
 			}
 		case "+":
+			if w, ok := a.top().(*workDesk); ok {
+				_, c := w.Update(msg)
+				return a, c
+			}
 			// On a board, + creates a card there; everywhere else it's
 			// the quick-add task flow.
 			if _, onBoard := a.top().(*boardView); !onBoard {
@@ -412,6 +444,9 @@ func (a *App) view(embedded bool) string {
 	body := a.top().View(a.width, a.height-2)
 	if a.help {
 		body = helpText
+		if _, ok := a.top().(*workDesk); ok {
+			body = deskHelp
+		}
 	} else if a.alert != nil {
 		content := dangerStyle.Render(" "+a.alert.title+" ") + "\n" + a.alert.guidance
 		panel := alertPanelStyle.MaxWidth(max(1, a.width-2)).Render(content)

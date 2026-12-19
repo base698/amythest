@@ -716,6 +716,42 @@ function moveTargets(ui,c,bead) {
   return panel;
 }
 
+function decisionPanel(ui, c, bead) {
+  const q = bead.request, panel = ui.beadPanel;
+  const args = ["-bead", bead.id, "-request", q.id];
+  const card = v_flex().gap(8).p(10).rounded(8).bg(c.raised)
+    .child(div().text_size(12).text_color(c.muted).child("Requested by " + q.session))
+    .child(div().font_semibold().child(q.question));
+  if (q.report && /^[a-f0-9]{64}$/.test(q.report) && ui.remote.base)
+    card.child(button(c, "request-report", "Open full report ↗",
+      cx => ui.openServerURL(ui.remote.base + "/_report/" + q.report + ".html", cx)));
+  if (q.seen_by) card.child(div().text_color(c.muted).child("Acknowledged by " + q.seen_by));
+  if (q.state !== "pending") {
+    card.child(div().font_semibold().child(q.state === "approved" ? "Approved · " + q.options[q.choice-1] :
+      q.state === "changes" ? "Changes requested" : "Withdrawn"));
+    if (q.note) card.child(div().child(q.note));
+    card.child(div().text_size(12).child(q.by + " · " + q.at));
+    if (q.state !== "withdrawn") card.child(div().text_color(c.muted)
+      .child(q.received_at ? "Received · " + q.received_at : "Awaiting delivery"));
+    return card;
+  }
+  if (!q.seen_by) card.child(button(c,"request-ack","Acknowledge",cx=>ui.areaWrite(cx,"ack",args))
+    .tooltip("Mark as seen and leave the request open"));
+  q.options.forEach((option, i) => {
+    const chosen = panel.choice === i+1;
+    card.child(div().id("request-option-"+i).p(8).rounded(6).cursor_pointer()
+      .bg(chosen ? c.selected : c.surface).child((chosen ? "● " : "○ ") + option)
+      .on_click((_,cx)=>{ panel.choice = i+1; cx.notify(); }));
+  });
+  const note = panel.response.value().trim();
+  card.child(Input.new(panel.response).h(32).text_color(c.foreground));
+  if (panel.choice) card.child(button(c,"request-approve","Approve choice",
+    cx=>ui.areaWrite(cx,"decide",[...args,"-kind","approve","-choice",String(panel.choice),"-text",note]),true));
+  if (note) card.child(button(c,"request-changes","Request changes",
+    cx=>ui.areaWrite(cx,"decide",[...args,"-kind","changes","-text",note])));
+  return card;
+}
+
 function beadRail(ui, c) {
   const {node, matches, files, loading, error, opening, reader} = ui.beadPanel;
   const bead = ui.remote?.area_revision && ui.remote.nodes.find(n => n.id === node.id);
@@ -729,7 +765,8 @@ function beadRail(ui, c) {
       .child(button(c, "bead-close", "", () => { ui.beadPanel = null; }, false, "x")))
     .child(v_flex().id("selected-" + node.id).flex_1().min_h(0).overflow_y_scrollbar().gap(10).p(14)
       .child(div().child(node.title).font_semibold().text_size(16))
-      .when(!!bead,d=>d
+      .when(!!bead?.request, d=>d.child(decisionPanel(ui,c,bead)))
+      .when(!!bead && bead.request?.state!=="pending",d=>d
         .children((bead.note_backlinks||[]).map(note=>text("Linked from · "+note).text_color(c.muted)))
         .children(Object.entries(bead.repositories||{}).map(([r,m])=>text(r+" · "+m).text_color(c.muted)))
         .children((bead.notes||[]).map(note=>text("Note · "+note).text_color(c.muted)))
@@ -909,7 +946,8 @@ function serverPanel(ui, c) {
     .child(text(data?.base?.split("/")[2] || "").text_color(c.muted).flex_1())
     .child(text(data?.area_revision ? ui.saving ? "Saving…" : "Live" : "Read-only").text_color(c.graphInk).tooltip("In progress comes from Amythest. Working appears for projects linked to Herdr."))
     .child(button(c, "server-reload", "", cx => ui.workspacePanel ? ui.readWorkspace(cx, ui.workspacePanel.space) :
-      ui.readServer(cx, data?.project, ui.scope, ui.activityKind), false, "refresh").tooltip("Refresh from Amythest"))
+      ui.readServer(cx, data?.project, ui.scope, ui.activityKind, ui.beadPanel?.node && data?.area_revision ?
+        {key:data.keys?.[data.project], scope:ui.scope, bead:ui.beadPanel.node.id, showDone:ui.showDone} : null), false, "refresh").tooltip("Refresh from Amythest"))
     .child(button(c, "dismiss", "", () => closeOverlay(props().overlay), false, "x"));
   const panel = v_flex().flex_1().min_h(0).child(top);
   if (ui.workspacePanel) return panel.child(workspacePage(ui, c));

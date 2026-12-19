@@ -1,6 +1,5 @@
-// Command amy is an interactive terminal client for a running amythest
-// server: browse open vault tasks and kanban boards, toggle tasks and card
-// checklist items, and move or complete cards.
+// Command amy brings Focus, Browse and Find to the terminal.
+// Use amy legacy for servers that still use board-only storage.
 //
 // Configure the endpoint with -endpoint, AMYTHEST_ENDPOINT, or
 // ~/.config/amythest/cli.yaml; credentials come from KANBAN_USERNAME /
@@ -26,8 +25,15 @@ import (
 func main() {
 	args := os.Args[1:]
 	initial := ""
+	legacy := false
 	if len(args) > 0 {
 		switch args[0] {
+		case "report":
+			if err := runReport(args[1:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		case "messages":
 			runMessages(args[1:])
 			return
@@ -49,16 +55,12 @@ func main() {
 		case "milestone", "milestones":
 			runMilestone(args[1:])
 			return
-		case "areas":
-			cfg, err := apiclient.LoadConfig(args[1:])
-			if err == nil {
-				_, err = tea.NewProgram(tui.NewAreas(cfg), tea.WithAltScreen()).Run()
-			}
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			return
+		case "legacy":
+			legacy = true
+			args = args[1:]
+		case "areas", "browse":
+			initial = "3"
+			args = args[1:]
 		case "strand":
 			if err := runStrand(args[1:], os.Stdout); err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -111,6 +113,9 @@ func main() {
 	}
 
 	app := tui.NewApp(client, registry)
+	if !legacy {
+		app.UseAreas(cfg)
+	}
 	if initial != "" {
 		app.Navigate(initial)
 	}

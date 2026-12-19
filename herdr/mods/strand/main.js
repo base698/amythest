@@ -423,7 +423,8 @@ export default class Strand extends View {
         if (result.code || !JSON.parse(result.stdout).changed) throw new Error();
         if (this.remote === data) {
           this.areaInput.set_value("");
-          this.readServer(cx,data.project,scope);
+          const keep = ["ack","decide"].includes(action) && this.beadPanel?.node.id;
+          this.readServer(cx,data.project,scope,null,keep ? {key:data.keys?.[data.project], scope, bead:keep, showDone:this.showDone} : null);
         }
       } catch { this.error = "Could not confirm the change. Refresh before retrying."; }
       finally { this.saving = false; cx.notify(); }
@@ -544,6 +545,10 @@ export default class Strand extends View {
       ...(source.related || []).map(({project, bead}) => ({project, bead}))];
     const panel = this.beadPanel = { node, loading: !!key, matches: [],
       files: beadFiles(remote, source) };
+    if (source.request?.state === "pending") {
+      panel.response = InputState.new({placeholder:"Note or changes needed"});
+      panel.response.on("change", (_,cx) => cx.notify());
+    }
     cx.notify();
     if (!key) return;
     cx.spawn(async cx => {

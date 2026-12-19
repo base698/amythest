@@ -39,3 +39,11 @@
  .area-workspace .strand-viewport .area-columns { grid-auto-columns:min(85vw,330px) }
  .area-workspace .strand-toolbar select { max-width:135px }
 }
+.area-decision { margin:16px 0; padding:0 0 4px 14px; border-left:3px solid var(--accent); font-size:14px; line-height:1.5 }
+.area-decision h3 { font-size:17px; margin:4px 0 10px }
+.area-decision label { display:flex; align-items:baseline; gap:9px; padding:9px 10px; margin:6px 0; cursor:pointer; border:1px solid var(--border); border-radius:7px }
+.area-decision label:has(:checked) { background:color-mix(in srgb,var(--accent) 10%,transparent); border-color:var(--accent) }
+.area-decision label input { width:auto; flex:none; accent-color:var(--accent) }
+.area-decision textarea { width:100%; margin-top:6px; box-sizing:border-box; resize:vertical }
+.area-decision p,.area-decision small { color:var(--muted); margin:5px 0; font-size:12px }
+.area-decision a,.decision-tag { color:var(--accent-2); font-weight:600 }

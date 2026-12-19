@@ -842,3 +842,35 @@ test("the open sidebar and graph agree as a ready task starts and stops working"
     check("Ready");
   } finally { for (const k of ["spaces","panes","terminals","agents","links"]) delete server[k]; }
 });
+
+test("area decisions separate acknowledgment, choice, approval and delivery", async () => {
+  const {ui,cx,screen} = await loaded();
+  const request = {id:"request", question:"Where to start?", options:["Lab","Staging"], session:"research",
+    report:"a".repeat(64),state:"pending"};
+  const data = {...project("Alpha",null,0),area_revision:"version",area_root:"a",nodes:[
+    {id:"a",type:"epic",level:"area",title:"Alpha"},
+    {id:"w",parent:"a",type:"task",level:"task",status:"in_progress",blocked:true,column:"ready",title:"Compare",request},
+  ]};
+  ui.readServer(cx,"Alpha");
+  await reply(find("Alpha"),data);
+  ui.inspectServer(ui.serverView.nodes[0],cx);
+  const writes=[];
+  ui.areaWrite = (_,action,args)=>writes.push([action,...args]);
+  assert.match(screen(),/Where to start/);
+  assert.doesNotMatch(screen(),/Approve choice|Send to Review|Discard/);
+  await tap(ui,cx,"request-report");
+  assert.deepEqual(server.opened,[base+"/_report/"+request.report+".html"]);
+  await tap(ui,cx,"request-ack");
+  await tap(ui,cx,"request-option-1");
+  const target = ["-bead","w","-request","request"];
+  assert.deepEqual(writes,[["ack",...target]]);
+  await tap(ui,cx,"request-approve");
+  assert.deepEqual(writes[1],["decide",...target,"-kind","approve","-choice","2","-text",""]);
+  ui.beadPanel.response.set_value("Try again");
+  await tap(ui,cx,"request-changes");
+  assert.deepEqual(writes[2],["decide",...target,"-kind","changes","-text","Try again"]);
+  Object.assign(ui.remote.nodes[1].request,{state:"approved",choice:2,by:"owner",at:"today"});
+  assert.match(screen(),/Approved · Staging .*Awaiting delivery/);
+  ui.remote.nodes[1].request.received_at="now";
+  assert.match(screen(),/Received · now/);
+});

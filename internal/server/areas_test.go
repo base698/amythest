@@ -36,6 +36,7 @@ func TestAreaSessionsAndRevisions(t *testing.T) {
 		}
 	}
 	check("GET", "", 200, nil)
+	check("GET", "", 404, func(r *http.Request) { r.URL.RawQuery = "watch=missing" })
 	check("GET", "", 403, func(r *http.Request) { r.Header.Set("Authorization", "Bearer fake") })
 	check("POST", "{}", 403, func(r *http.Request) { r.Header.Del("X-CSRF-Token") })
 	check("POST", "{}", 403, func(r *http.Request) { r.Header.Set("Origin", "https://other.invalid") })

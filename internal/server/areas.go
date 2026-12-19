@@ -92,6 +92,21 @@ func (s *Server) handleAreas(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case err == nil:
+		// A waiting CLI only needs its own bead. Avoid transferring the
+		// entire catalog or walking the vault backlink index on every poll.
+		if id := r.URL.Query().Get("watch"); id != "" && r.Method == http.MethodGet {
+			b := v.Find(id)
+			if b == nil {
+				http.Error(w, "unknown bead", 404)
+				return
+			}
+			result := area.View{Revision: v.Revision, Nodes: []*area.Bead{b}}
+			if b.ID != id {
+				result.Aliases = map[string]string{id: b.ID}
+			}
+			s.writeJSON(w, result)
+			return
+		}
 		if slug := r.URL.Query().Get("note"); slug != "" && r.Method == http.MethodGet {
 			items := []map[string]string{}
 			for _, b := range v.Nodes {
