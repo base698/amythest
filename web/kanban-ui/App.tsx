@@ -14,7 +14,9 @@ import { APP_MOUNT, NOTES_BASE, PROJECT_PATH, cardIdFromHash } from './mount.ts'
 import { canFavoriteBoard, boardLabel, organizeBoards, selectedFocusCard } from './boardOrganization.ts'
 import { applyFavoriteMutation, boardSummaryFromData, shouldLeaveAfterSettingsSave } from './boardUpdates.ts'
 import {
-  completeFocusTask,
+  toggleFocusTask,
+  flattenOpenTasks,
+  type TaskLocation,
   TaskCompletionError,
   FocusTaskDialog,
   focusEditorIdentity,
@@ -25,7 +27,7 @@ import {
   type VaultTask,
 } from './focusExperience.ts'
 import { boardProject } from './strandArtifactSources.ts'
-import { replaceCard, saveCardPatch, type CardPatch } from './cardEdits.ts'
+import { replaceCard, saveBeadCard, saveCardPatch, type CardPatch } from './cardEdits.ts'
 import { StrandViews, type BoardSlot } from './StrandWorkspace'
 import { strandPath, strandRoute, type StrandRoute } from './strandViews.ts'
 import { useStrandNavigation } from './useStrandNavigation'
@@ -33,7 +35,7 @@ import { HomeSearch } from './HomeSearch'
 import { CommandBar } from '../src/CommandBar'
 import { StrandHome } from './StrandHome'
 import { isHome } from './homeModel.ts'
-import { fetchFocusData } from './focusData.ts'
+import { fetchFocusData, fetchFocusTasks } from './focusData.ts'
 import { FocusView } from './FocusView'
 import { CardSearch, LabelFilter } from './BoardFilters'
 import { ArchivePanel, BoardDirectory, BoardSettingsDialog, Login, NewBoardDialog } from './BoardDialogs'
@@ -72,6 +74,7 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
   const focusModeRef = useRef(focusMode)
   const [focusBoards, setFocusBoards] = useState<BoardData[]>([])
   const [focusTasks, setFocusTasks] = useState<VaultTask[]>([])
+  const [noteRefresh, setNoteRefresh] = useState<Record<string, number>>({})
   const [focusTaskError, setFocusTaskError] = useState('')
   const [taskCompleting, setTaskCompleting] = useState(false)
   const taskCompletingRef = useRef(false)
@@ -254,26 +257,37 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     }
   }
 
-  async function completeTask(task: VaultTask) {
+  async function completeTask(task: TaskLocation, done = true) {
     if (!session || focusBusy || busy || taskCompletingRef.current || !focusModeRef.current) return
     const navigation = navigationRequest.current
+    const request = focusDataRequest.current
+    const current = () => navigation === navigationRequest.current && request === focusDataRequest.current && focusModeRef.current
     taskCompletingRef.current = true
     setTaskCompleting(true)
     setTaskCompletionError('')
     try {
-      await completeFocusTask(NOTES_BASE, task, session.csrf)
-      if (navigation !== navigationRequest.current || !focusModeRef.current) return
-      // Completing a recurring task can insert a line. Reload every version
-      // before allowing another completion, including tasks from this note.
-      setFocusTasks([])
-      await refreshFocusData()
-    } catch (caught) {
-      if (navigation !== navigationRequest.current || !focusModeRef.current) return
-      if (caught instanceof TaskCompletionError && caught.stale) {
-        setFocusTasks([])
-        await refreshFocusData()
+      try {
+        await toggleFocusTask(NOTES_BASE, task, done, session.csrf)
+      } catch (caught) {
+        if (!current()) return
+        setTaskCompletionError(message(caught))
+        if (!(caught instanceof TaskCompletionError && caught.stale)) return
       }
-      if (navigation === navigationRequest.current && focusModeRef.current) setTaskCompletionError(message(caught))
+      if (!current()) return
+      // Recurrence or another editor can shift every line of this note.
+      // Reload its preview and task coordinates without refetching boards.
+      setFocusTask(null)
+      setNoteRefresh(v => ({ ...v, [task.slug]: (v[task.slug] ?? 0) + 1 }))
+      const tasks = flattenOpenTasks(await fetchFocusTasks())
+      if (current()) {
+        setFocusTasks(tasks)
+        setFocusTaskError('')
+      }
+    } catch {
+      if (current()) {
+        setFocusTasks([])
+        setFocusTaskError('Could not reload open tasks. Refresh Focus to check the latest state.')
+      }
     } finally {
       taskCompletingRef.current = false
       setTaskCompleting(false)
@@ -408,10 +422,12 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     if (!card || card === 'new') return false
     const url = `${API_BASE}/boards/${focusEditor?.board ?? activeBoard}`
     const path = `${url}/cards/${card.id}`
-    const request = async () => 'comment' in input
-      ? { card: await mutate<Card>(path + '/comments', 'POST', { body: input.comment }), conflict: false }
-      : saveCardPatch(input.patch, patch => mutate<Card>(path, 'PUT', patch),
+    const request = async () => {
+      if (session?.areas) return saveBeadCard(`${API_BASE}/strand/areas`, card, input, session.csrf)
+      if ('comment' in input) return { card: await mutate<Card>(path + '/comments', 'POST', { body: input.comment }), conflict: false }
+      return saveCardPatch(input.patch, patch => mutate<Card>(path, 'PUT', patch),
         async () => (await api<BoardData>(url, { cache: 'no-store' })).cards.find(item => item.id === card.id))
+    }
     const apply = (result: Awaited<ReturnType<typeof request>>) => {
       applyCard(result.card)
       if (result.conflict) setError('The description changed elsewhere. Review the latest version before trying again.')
@@ -523,7 +539,8 @@ export function App({ navigate = (path) => window.location.assign(path) }: { nav
     taskError={[focusTaskError, taskCompletionError].filter(Boolean).join(' ')}
     onOpen={(name, card) => { if (!focusBusy && !busy) setFocusEditor({ board: name, card }) }}
     onOpenTask={(task) => { if (!focusBusy && !busy && !taskCompletingRef.current) { setTaskCompletionError(''); setFocusTask(task) } }}
-    onCompleteTask={(task) => void completeTask(task)}
+    noteRefresh={noteRefresh}
+    onCompleteTask={completeTask}
     onRefresh={() => { setTaskCompletionError(''); void refreshFocusData() }}
   />
   const renderBoard = (done: Card[] = [], selected = '', inspect?: Parameters<BoardSlot>[2]) => {

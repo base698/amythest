@@ -22,6 +22,7 @@ export interface Attachment {
 }
 
 export interface Card {
+  bead?: { id: string; revision: string; content: string; discussion: string }
 	id: string
 	title: string
 	description: string

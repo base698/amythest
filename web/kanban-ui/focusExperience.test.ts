@@ -4,7 +4,7 @@ import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
-  completeFocusTask,
+  toggleFocusTask,
   focusDue,
   TaskCompletionError,
   FocusReviewSection,
@@ -462,7 +462,7 @@ test('an empty server task group does not prevent Focus from opening', () => {
 
 test('Focus completion posts the exact file version and authenticated task coordinates', async () => {
   let calls = 0
-  await completeFocusTask('/notes', tasks[0], 'csrf-test', async (url, options) => {
+  await toggleFocusTask('/notes', tasks[0], true, 'csrf-test', async (url, options) => {
     calls++
     assert.equal(url, '/notes/api/tasks/toggle')
     assert.equal(options?.method, 'POST')
@@ -477,12 +477,12 @@ test('Focus completion posts the exact file version and authenticated task coord
 })
 
 test('Focus rejects missing versions before writing and identifies stale completions for reload', async () => {
-  await assert.rejects(completeFocusTask('/', { ...tasks[0], version: '' }, '', async () => {
+  await assert.rejects(toggleFocusTask('/', { ...tasks[0], version: '' }, true, '', async () => {
     assert.fail('must not write without a version')
   }), /version missing/)
-  await assert.rejects(completeFocusTask('/', tasks[0], '', async () => new Response('changed', { status: 409 })),
+  await assert.rejects(toggleFocusTask('/', tasks[0], true, '', async () => new Response('changed', { status: 409 })),
     (error: unknown) => error instanceof TaskCompletionError && error.stale && /note changed/.test(error.message))
-  await assert.rejects(completeFocusTask('/', tasks[0], '', async () => new Response('', { status: 401 })), /Sign in again/)
+  await assert.rejects(toggleFocusTask('/', tasks[0], true, '', async () => new Response('', { status: 401 })), /Sign in again/)
 })
 
 test('task details offer completion and disable all actions while saving', () => {

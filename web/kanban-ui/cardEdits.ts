@@ -20,6 +20,34 @@ export function cardDraft(card?: Card): CardDraft {
 
 export type CardPatch = Partial<Omit<CardDraft, 'labels'> & { labels: string[]; expectedDescription: string }>
 
+function beadEdit(card: Card, patch: CardPatch) {
+  const { title, description, priority, expectedDescription, ...other } = patch
+  if (Object.keys(other).length) throw new Error('Only title, description and priority can be edited here.')
+  if (expectedDescription !== undefined && expectedDescription !== card.description) throw new Error('The description changed. Refresh and review this bead.')
+  if (title !== undefined && !title.trim()) throw new Error('Enter a title.')
+  return { action: 'edit', title, description, priority: priority === undefined ? undefined : Number(priority.slice(1)) }
+}
+
+// The boards endpoint only projects Strand data. Keep the exact version
+// from the displayed card and send just the edited fields to its source.
+export async function saveBeadCard(url: string, card: Card, input: { patch: CardPatch } | { comment: string }, csrf: string) {
+  const source = card.bead
+  const expected = 'comment' in input ? source?.discussion : source?.content
+  if (!source?.id || !source.revision || !expected) throw new Error('Refresh Focus to load the latest bead version.')
+  const target = { bead: source.id, revision: source.revision, expected }
+  const change = 'comment' in input ? { action: 'comment', text: input.comment } : beadEdit(card, input.patch)
+  const response = await fetch(url + '?response=card', {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    body: JSON.stringify({ ...target, ...change }),
+  })
+  if (response.status === 409) throw new Error('This bead changed. Your draft is still here. Close the card and refresh Focus to review the latest version.')
+  if (!response.ok) throw new Error((await response.text()).trim().replace(/^invalid area operation: /, '') || 'Could not save the bead.')
+  const saved: Card = await response.json()
+  if (saved.id !== card.id || saved.bead?.id !== source.id) throw new Error('Refresh Focus to check the saved bead.')
+  return { card: saved, conflict: false }
+}
+
 // Compare to the snapshot taken on entering Edit. A later server response
 // (e.g. a conflict) must never silently become the draft's write baseline.
 export function cardPatch(base: CardDraft | undefined, draft: CardDraft): CardPatch {

@@ -46,15 +46,25 @@ type AuditEntry struct {
 	CreatedAt time.Time `json:"createdAt" yaml:"createdAt"`
 }
 
+// BeadSource identifies the snapshot behind an area-backed card. It is
+// supplied by the read projection and never stored in a Markdown board.
+type BeadSource struct {
+	ID         string `json:"id"`
+	Revision   string `json:"revision"`
+	Content    string `json:"content"`
+	Discussion string `json:"discussion"`
+}
+
 type Card struct {
-	ID          string   `json:"id" yaml:"id"`
-	Title       string   `json:"title" yaml:"title"`
-	Description string   `json:"description" yaml:"description,omitempty"`
-	DueDate     string   `json:"dueDate,omitempty" yaml:"dueDate,omitempty"`
-	Milestone   string   `json:"milestone,omitempty" yaml:"milestone,omitempty"`
-	Priority    Priority `json:"priority" yaml:"priority,omitempty"`
-	Status      Status   `json:"status" yaml:"status"`
-	Assignee    string   `json:"assignee,omitempty" yaml:"assignee,omitempty"`
+	Bead        BeadSource `json:"bead,omitzero" yaml:"-"`
+	ID          string     `json:"id" yaml:"id"`
+	Title       string     `json:"title" yaml:"title"`
+	Description string     `json:"description" yaml:"description,omitempty"`
+	DueDate     string     `json:"dueDate,omitempty" yaml:"dueDate,omitempty"`
+	Milestone   string     `json:"milestone,omitempty" yaml:"milestone,omitempty"`
+	Priority    Priority   `json:"priority" yaml:"priority,omitempty"`
+	Status      Status     `json:"status" yaml:"status"`
+	Assignee    string     `json:"assignee,omitempty" yaml:"assignee,omitempty"`
 	// Agent names the dispatch agent (provider + model) that should run this
 	// card, overriding the agent implied by Assignee. Empty means "use the
 	// assignee's agent".

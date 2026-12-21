@@ -290,14 +290,14 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
                     <button
                       aria-pressed={blocked}
                       className={`blocked-chip${blocked ? ' on' : ''}`}
-                      disabled={readOnly || operationBusy}
+                      disabled={!!card?.bead || readOnly || operationBusy}
                       onClick={() => setDraft({ ...draft, blocked: !blocked })}
                       title="Blocked cards have a red border. Automation skips them after you save."
                       type="button"
                     ><CardIcon name="block" size={14} /> Blocked</button>
                   </div>
                   <div className="property-pair">
-                    <label>Status<select value={status} onChange={event => setDraft({ ...draft, status: event.target.value as Status })}>
+                    <label>Status<select disabled={!!card?.bead} value={status} onChange={event => setDraft({ ...draft, status: event.target.value as Status })}>
                       {statusOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select></label>
                     <label>Priority<select aria-label="Priority" value={priority} onChange={event => setDraft({ ...draft, priority: event.target.value as Priority })}>
@@ -305,6 +305,7 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
                       <option value="p2">P2 · Normal</option><option value="p3">P3 · Low</option>
                     </select></label>
                   </div>
+                  {card?.bead ? <p className="hint">Edit the title, description and priority here. Open the board to change this bead’s status or links.</p> : <>
                   <label>Assignee<select value={assigneeChoice} onChange={event => {
                     const value = event.target.value
                     setCustom(value === 'custom')
@@ -331,6 +332,7 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
                     {agents.agents.map((name) => <option key={name} value={name}>{name}</option>)}
                   </select>
                 </label>}
+                  </>}
                 </aside>
               </fieldset>
             </form>
@@ -361,14 +363,14 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
               <section tabIndex={-1} className="attachments" aria-labelledby="attachments-title">
                 <div className="attachment-heading">
                   <h3 id="attachments-title">Attachments ({attachments.length})</h3>
-                  {onUpload && <button type="button" className="attach-file" disabled={operationBusy || attachments.length >= 10}
+                  {!card.bead && onUpload && <button type="button" className="attach-file" disabled={operationBusy || attachments.length >= 10}
                     aria-expanded={attachOpen} onClick={() => { setAttachmentFile(null); setAttachmentError(''); setAttachOpen(!attachOpen) }}>
                     <CardIcon name="file" />{attachOpen ? 'Cancel' : 'Attach file'}
                   </button>}
                 </div>
                 {attachments.length > 0 && <ul>{attachments.map((attachment) => <li key={attachment.id}>
                   <div><a aria-label={`Download ${attachment.filename}`} href={`${API_BASE}/boards/${board}/cards/${card.id}/attachments/${attachment.id}`}>{attachment.filename}</a><span>{formatBytes(attachment.size)}</span></div>
-                  {onDeleteAttachment && <button aria-label={`Delete ${attachment.filename}`} className="quiet" disabled={operationBusy} onClick={async () => {
+                  {!card.bead && onDeleteAttachment && <button aria-label={`Delete ${attachment.filename}`} className="quiet" disabled={operationBusy} onClick={async () => {
                     if (operationBusy) return
                     resumeFocus.current = dialogRef.current?.querySelector('.attach-file') ?? null
                     setAttachmentBusy(attachment.id); setAttachmentError('')
@@ -377,7 +379,7 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
                   }} type="button">Delete</button>}
                 </li>)}</ul>}
                 {attachmentError && <div className="form-error" role="alert">{attachmentError}</div>}
-                {onUpload && attachOpen && <form className="attachment-upload" onSubmit={async (event) => {
+                {!card.bead && onUpload && attachOpen && <form className="attachment-upload" onSubmit={async (event) => {
                   event.preventDefault()
                   if (operationBusy) return
                   if (!attachmentFile) return
@@ -416,7 +418,7 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
               </section>
             </div>
           </div>}
-          {editing && card && (onDelete || (onMoveBoard && moveBoards.length > 0)) && <details className="card-actions edit-extra">
+          {editing && card && !card.bead && (onDelete || (onMoveBoard && moveBoards.length > 0)) && <details className="card-actions edit-extra">
             <summary>{onMoveBoard && moveBoards.length ? onDelete ? 'Move or delete card' : 'Move to another board' : 'Delete card'}</summary>
             {onMoveBoard && moveBoards.length > 0 && <div className="move-board-row">
               <select aria-label="Destination board" disabled={operationBusy} value={destinationBoard} onChange={(event) => setDestinationBoard(event.target.value)}><option value="">Move to another board…</option>{moveBoards.map((item) => <option key={item.name} value={item.name}>{boardLabel(item)}</option>)}</select>

@@ -86,6 +86,14 @@ func (s *Server) handleAreas(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		change.PreferDelta = r.Header.Get("X-Strand-Delta") == "1"
 		v, err = s.areas.Apply(ctx, who.User, change)
+		// Focus edits the underlying bead using the same preconditions as
+		// Browse. Return just the saved card from that commit's snapshot.
+		if err == nil && r.URL.Query().Get("response") == "card" && (change.Action == "edit" || change.Action == "comment") {
+			if b := v.Find(v.Changed); b != nil {
+				s.writeJSON(w, v.ProjectedCard(b))
+				return
+			}
+		}
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", 405)

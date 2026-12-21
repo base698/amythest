@@ -1,12 +1,17 @@
 package server
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/base698/amythest/internal/kanban/board"
 	"github.com/base698/amythest/internal/mcp"
 	"github.com/base698/amythest/internal/strand/area"
 )
@@ -45,5 +50,87 @@ func TestAreaSessionsAndRevisions(t *testing.T) {
 	check("POST", `{"action":"new","revision":"old"}`, 409, nil)
 	if mcp.AreaHandler(c, "agent:test") == nil {
 		t.Fatal("missing MCP handler")
+	}
+}
+
+func TestFocusPriorityOnImportedCard(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real bd")
+	}
+	if _, err := exec.LookPath("bd"); err != nil {
+		t.Skip("requires bd")
+	}
+	source := t.TempDir()
+	old := board.NewStore(source, time.Now)
+	if _, err := old.CreateBoard("demo"); err != nil {
+		t.Fatal(err)
+	}
+	card, err := old.CreateCard("demo", board.CardInput{
+		Title: "Imported", Status: board.Triage, Priority: board.P1, Description: "Keep this", Labels: []string{"original"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c, err := area.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Import(t.Context(), source, area.Home{}, nil, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	boards, err := c.Legacy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := boards.Load("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := b.Cards[0].Bead
+	if src.ID == "" || src.ID == card.ID || src.Revision == "" || src.Content == "" || src.Discussion == "" {
+		t.Fatal("missing source or precondition", src)
+	}
+	s := &Server{areas: c}
+	sign := withSessionCSRF(t, s)
+	save := func(change area.Change, status int) board.Card {
+		t.Helper()
+		data, err := json.Marshal(change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := sign(httptest.NewRequest("POST", areaPath+"?response=card", bytes.NewReader(data)))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.handleAreas(w, req)
+		if w.Code != status {
+			t.Fatalf("status %d: %s", w.Code, w.Body.String())
+		}
+		var got board.Card
+		if status == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return got
+	}
+	priority := 3
+	change := area.Change{Action: "edit", Revision: src.Revision, Expected: src.Content, Bead: src.ID, Priority: &priority}
+	saved := save(change, 200)
+	if saved.ID != card.ID || saved.Status != board.Triage || saved.Priority != board.P3 || saved.Description != card.Description ||
+		len(saved.Labels) != 1 || saved.Labels[0] != "original" || saved.Bead.Content == src.Content || saved.Bead.Discussion != src.Discussion {
+		t.Fatal("wrong saved projection", saved)
+	}
+	save(change, 409)
+	commented := save(area.Change{Action: "comment", Revision: saved.Bead.Revision, Expected: saved.Bead.Discussion, Bead: src.ID, Text: "Update"}, 200)
+	if len(commented.Comments) != 1 || commented.Bead.Discussion == src.Discussion || commented.Bead.Content != saved.Bead.Content {
+		t.Fatal("incorrect discussion version", commented)
+	}
+	fresh, err := boards.Load("demo")
+	if err != nil || fresh.Cards[0].Priority != board.P3 || fresh.Cards[0].Bead != commented.Bead {
+		t.Fatal("board did not reflect the committed bead", err)
 	}
 }

@@ -11,7 +11,8 @@ test('daily links are unique existing notes in reverse calendar order', () => {
 test('Open Loops preserves active sections, including fenced Markdown', () => {
   const sections = loopSections('# Open Loops\r\n## How it works\r\nInfo\r\n## Doing\r\n- **Check**\n~~~\n## Example\n~~~\n## Decide\nItem\n## Waiting\nPending\n## Closed recently\nPast')
   assert.deepEqual(sections.map(s => s.title), ['Doing', 'Decide', 'Waiting'])
+  assert.deepEqual(sections.map(s => s.firstLine), [5, 10, 12])
   assert.match(sections[0].body, /## Example/)
   assert.doesNotMatch(JSON.stringify(sections), /Info|Past/)
-  assert.equal(loopSections('- one')[0].body, '- one')
+  assert.deepEqual(loopSections('- one')[0], {title: 'Open', body: '- one', firstLine: 1})
 })

@@ -31,6 +31,18 @@ func TestToggleUncomplete(t *testing.T) {
 	}
 }
 
+func TestToggleCRLF(t *testing.T) {
+	body := "# Note\r\n\r\n- [ ] Repeat\r\n- [ ] Repeat\r\n"
+	closed, _, err := ToggleLine([]byte(body), 4, true, toggleNow)
+	if err != nil || string(closed) != "# Note\r\n\r\n- [ ] Repeat\r\n- [x] Repeat ✅ 2026-07-28\r\n" {
+		t.Fatalf("closed %q, err %v", closed, err)
+	}
+	reopened, _, err := ToggleLine(closed, 4, false, toggleNow)
+	if err != nil || string(reopened) != body {
+		t.Fatalf("reopened %q, err %v", reopened, err)
+	}
+}
+
 func TestToggleRecurringSpawnsNextOccurrence(t *testing.T) {
 	body := "- [ ] Water plants 🔁 every week 📅 2026-07-30\n"
 	out, recurred, err := ToggleLine([]byte(body), 1, true, toggleNow)

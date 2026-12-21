@@ -13,7 +13,7 @@ approval rules and recovery steps.
 ## What to check by hand
 
 Give the CLI work, destructive cases, timing runs and recovery checks to
-the agent. Use a disposable project for these three judgments.
+the agent. Use disposable tasks and notes for these checks.
 
 1. In the installed Herdr panel, find the next task on a busy board. Look
    up a completed prerequisite and return to the list. Check whether long
@@ -25,6 +25,13 @@ the agent. Use a disposable project for these three judgments.
    whether you can tell when the save finishes and recover the second
    draft after a conflict. Preview deletion of a held task and check whether
    the explanation tells you what to do next. Cancel the preview.
+4. In Focus, check a test task on the second Open Loops tab. It should
+   disappear from Open vault tasks. Uncheck it and verify it returns.
+   Repeat in a daily note with two identically named tasks. Reload and
+   check that only the intended line changed.
+5. From Focus, open an imported Triage card and change its priority from
+   P1 to P3. Save, reopen it and use **Open on board**. Confirm both views
+   show P3 and the original status, description and labels are intact.
 
 ## Set up
 
@@ -54,6 +61,7 @@ the verbose output for skipped tests. The short suite alone omits them.
 
 ```sh
 go test -short ./...
+go test -count=1 -v ./internal/server -run TestFocusPriorityOnImportedCard
 go test -count=1 -timeout 30m -v ./internal/strand/area
 npm run typecheck
 npm run test:web

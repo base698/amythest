@@ -10,10 +10,10 @@ import { FocusSearch, FocusSearchField } from './FocusSearch.ts'
 import { WorkProjects } from './WorkProject'
 import { NOTES_BASE } from './mount.ts'
 import { boardFocusCandidate, boardLabel } from './boardOrganization.ts'
-import { focusDue, FocusReviewSection, FocusTasksSection, type VaultTask } from './focusExperience.ts'
+import { focusDue, FocusReviewSection, FocusTasksSection, type ToggleFocusTask, type VaultTask } from './focusExperience.ts'
 import { api, statusOptions, type BoardData } from './kanbanApi'
 
-export function FocusView({ boards, access, logout, tasks, taskError, busy, onOpen, onOpenTask, onCompleteTask, onRefresh }: {
+export function FocusView({ boards, access, logout, tasks, taskError, busy, noteRefresh, onOpen, onOpenTask, onCompleteTask, onRefresh }: {
   boards: BoardData[]
   access?: boolean
   logout: () => void
@@ -22,7 +22,8 @@ export function FocusView({ boards, access, logout, tasks, taskError, busy, onOp
   busy: boolean
   onOpen: (board: string, card: Card) => void
   onOpenTask: (task: VaultTask) => void
-  onCompleteTask: (task: VaultTask) => void
+  noteRefresh: Record<string, number>
+  onCompleteTask: ToggleFocusTask
   onRefresh: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -71,7 +72,7 @@ export function FocusView({ boards, access, logout, tasks, taskError, busy, onOp
           </span>
           <FocusMeta card={overall.card} /><span className="focus-arrow" aria-hidden="true">›</span>
         </button>}
-        <FocusNotes refresh={refresh} areas={projectAreas}>
+        <FocusNotes refresh={refresh} noteRefresh={noteRefresh} areas={projectAreas} busy={busy} onToggle={onCompleteTask}>
           <FocusTasksSection notesBase={NOTES_BASE} tasks={tasks} busy={busy} error={taskError} onOpen={onOpenTask} onComplete={onCompleteTask} />
         </FocusNotes>
         <div className="focus-queues">

@@ -17,7 +17,10 @@ func ToggleLine(body []byte, lineNo int, done bool, now time.Time) (newBody []by
 	if lineNo < 1 || lineNo > len(lines) {
 		return nil, false, fmt.Errorf("line %d out of range", lineNo)
 	}
-	line := lines[lineNo-1]
+	// Split leaves CR on Windows lines. Append the date before that CR
+	// and use the same ending for a newly inserted occurrence.
+	line := strings.TrimSuffix(lines[lineNo-1], "\r")
+	suffix := lines[lineNo-1][len(line):]
 	m := taskLineRe.FindStringSubmatch(line)
 	if m == nil {
 		return nil, false, fmt.Errorf("line %d is not a task", lineNo)
@@ -32,17 +35,17 @@ func ToggleLine(body []byte, lineNo int, done bool, now time.Time) (newBody []by
 		task := parseTask(m[1][0], m[2])
 		if task.Recurrence != "" {
 			if next, ok := nextOccurrenceLine(line, task, now); ok {
-				lines[lineNo-1] = next + "\n" + updated
+				lines[lineNo-1] = next + suffix + "\n" + updated + suffix
 				return []byte(strings.Join(lines, "\n")), true, nil
 			}
 		}
-		lines[lineNo-1] = updated
+		lines[lineNo-1] = updated + suffix
 		return []byte(strings.Join(lines, "\n")), false, nil
 	}
 
 	updated := setCheckbox(line, ' ')
 	updated = doneDateRe.ReplaceAllString(updated, "")
-	lines[lineNo-1] = strings.TrimRight(updated, " ")
+	lines[lineNo-1] = strings.TrimRight(updated, " ") + suffix
 	return []byte(strings.Join(lines, "\n")), false, nil
 }
 

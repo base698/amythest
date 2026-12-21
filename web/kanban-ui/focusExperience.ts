@@ -313,18 +313,21 @@ export class TaskCompletionError extends Error {
   stale: boolean
   constructor(status: number) {
     super(status === 409 ? 'This note changed. Tasks have been refreshed; check the task and try again.'
-      : status === 401 ? 'Your session expired. Sign in again to complete this task.'
-        : `Could not complete the task (${status}). Please try again.`)
+      : status === 401 ? 'Your session expired. Sign in again to update this task.'
+        : `Could not update the task (${status}). Please try again.`)
     this.stale = status === 409
   }
 }
 
-export async function completeFocusTask(notesBase: string, task: VaultTask, csrf: string, request: typeof fetch = fetch): Promise<void> {
+export type TaskLocation = Pick<VaultTask, 'slug' | 'line' | 'version'>
+export type ToggleFocusTask = (task: TaskLocation, done?: boolean) => void
+
+export async function toggleFocusTask(notesBase: string, task: TaskLocation, done: boolean, csrf: string, request: typeof fetch = fetch): Promise<void> {
   const base = notesBase.endsWith('/') ? notesBase : `${notesBase}/`
   const response = await request(`${base}api/tasks/toggle`, {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-    body: JSON.stringify(buildTaskTogglePayload(task.slug, task.line, task.version, true)),
+    body: JSON.stringify(buildTaskTogglePayload(task.slug, task.line, task.version, done)),
   })
   if (!response.ok) throw new TaskCompletionError(response.status)
 }

@@ -103,41 +103,50 @@ func (v View) legacyBoards() map[string]board.Board {
 	}
 	for _, n := range v.Nodes {
 		name := n.Board
-		var c board.Card
-		if n.Card != nil {
-			c = *n.Card
-		} else {
+		if n.Card == nil {
 			name = names[n.Area]
 			if name == "" || n.Level != "task" || n.Status == "discarded" {
 				continue
 			}
-			c.ID = n.ID
-			c.Status = board.Ready
 		}
 		b := all[name]
-		c.Title, c.Description, c.Assignee = n.Title, n.Description, n.Assignee
-		c.Labels = n.Labels
-		c.Priority = board.Priority(fmt.Sprintf("p%d", n.Priority))
-		switch n.Status {
-		case "open":
-			c.Status = board.Ready
-		case "review":
-			c.Status = board.Verify
-		case "closed", "discarded":
-			c.Status = board.Done
-		case "in_progress", "triage", "backlog":
-			c.Status = board.Status(n.Status)
-		}
-		c.Blocked = n.Column == "blocked"
-		for i, m := range n.Comments {
-			at, _ := time.Parse(time.RFC3339Nano, m.At)
-			c.Comments = append(c.Comments, board.Comment{ID: fmt.Sprintf("%s-%d", n.ID, i), Author: m.Author, Body: m.Text, CreatedAt: at})
-		}
+		c := v.ProjectedCard(n)
 		b.Cards = append(b.Cards, c)
 		all[name] = b
 	}
 	return all
 }
+
+// ProjectedCard uses the current bead fields even when the original imported
+// card still has its old values. Return the exact same shape after an edit.
+func (v View) ProjectedCard(n *Bead) board.Card {
+	c := board.Card{ID: n.ID, Status: board.Ready}
+	if n.Card != nil {
+		c = *n.Card
+		c.Comments = append([]board.Comment(nil), c.Comments...)
+	}
+	c.Bead = board.BeadSource{ID: n.ID, Revision: v.Revision, Content: n.Versions.Content, Discussion: n.Versions.Discussion}
+	c.Title, c.Description, c.Assignee = n.Title, n.Description, n.Assignee
+	c.Labels = n.Labels
+	c.Priority = board.Priority(fmt.Sprintf("p%d", n.Priority))
+	switch n.Status {
+	case "open":
+		c.Status = board.Ready
+	case "review":
+		c.Status = board.Verify
+	case "closed", "discarded":
+		c.Status = board.Done
+	case "in_progress", "triage", "backlog":
+		c.Status = board.Status(n.Status)
+	}
+	c.Blocked = n.Column == "blocked"
+	for i, m := range n.Comments {
+		at, _ := time.Parse(time.RFC3339Nano, m.At)
+		c.Comments = append(c.Comments, board.Comment{ID: fmt.Sprintf("%s-%d", n.ID, i), Author: m.Author, Body: m.Text, CreatedAt: at})
+	}
+	return c
+}
+
 func (l *Legacy) BoardNames() []string {
 	v, e := l.read()
 	if e != nil {
