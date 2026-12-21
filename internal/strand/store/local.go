@@ -118,6 +118,7 @@ func Open(ctx context.Context, repo string) (*Store, error) {
 }
 
 type transaction struct {
+	stage *stageRead
 	*Store
 	ctx  context.Context
 	home string
@@ -180,6 +181,10 @@ func environment(dir, home string) []string {
 func (t *transaction) run(read bool, input string, args ...string) ([]byte, error) {
 	if _, err := t.check(); err != nil {
 		return nil, err
+	}
+	if !read && t.stage != nil {
+		t.stage.seed = AreaCache{}
+		t.stage.last = AreaCache{}
 	}
 	flags := []string{"--sandbox", "--json", "--db", t.path("embeddeddolt")}
 	if read {

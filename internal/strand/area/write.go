@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +14,8 @@ import (
 )
 
 type Change struct {
+	PreferDelta bool         `json:"-"`
+	Expected    string       `json:"expected,omitempty"`
 	Cascade     bool         `json:"cascade,omitempty"`
 	Confirm     string       `json:"confirm,omitempty"`
 	Sources     []SourceTask `json:"sources,omitempty"`
@@ -47,6 +50,13 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 	if in.Priority != nil && (*in.Priority < 0 || *in.Priority > 3) {
 		return zero, invalid("priority must be 0 through 3")
 	}
+	if in.Expected != "" {
+		reserved, err := c.reserveArea(ctx, in)
+		if err != nil {
+			return zero, err
+		}
+		defer reserved.Close()
+	}
 	// Initialization can take seconds. Never hold up other writers while
 	// waiting for it. Recheck the exact revision under the publication lock.
 	var blank emptyArea
@@ -79,15 +89,27 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 	if err != nil {
 		return zero, err
 	}
-	defer lock.Close()
+	defer func() {
+		if lock != nil {
+			lock.Close()
+		}
+	}()
 	m, v, err := c.read()
 	if err != nil {
 		return zero, err
 	}
-	defer c.retire(m)
-	if v.Revision != in.Revision {
-		return zero, store.ErrStale
+	var abandoned string
+	defer func() {
+		if lock != nil {
+			c.retire(m)
+		} else if abandoned != "" {
+			_ = os.RemoveAll(filepath.Join(c.dir, abandoned))
+		}
+	}()
+	if err := v.checkVersion(in); err != nil {
+		return zero, err
 	}
+	m.pending = beginEvent(v, actor, in)
 	b, p := v.Find(in.Bead), v.Find(in.Parent)
 	if in.Action == "select" {
 		return c.selectTask(ctx, m, v, b, in)
@@ -101,6 +123,9 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 	var g *generation
 	var s *store.Store
 	var column string
+	var create *store.NewIssue
+	var planned store.Edit
+	var claim bool
 	id := in.Bead
 	if in.Action == "new" {
 		in.Title = strings.TrimSpace(in.Title)
@@ -137,11 +162,8 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 		if err != nil {
 			return zero, err
 		}
-		ref, err := s.Create(ctx, g.Revision, issue)
-		if err != nil {
-			return zero, err
-		}
-		id = ref.Bead
+		create = &issue
+
 	} else {
 		if b == nil {
 			return zero, invalid("unknown bead")
@@ -160,6 +182,10 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 		edit, errPlan := v.plan(b, p, actor, in)
 		if errPlan != nil {
 			return zero, errPlan
+		}
+		if in.Action == "edit" && (edit.Title == nil || *edit.Title == b.Title) && (edit.Description == nil || *edit.Description == b.Description) && (edit.Priority == nil || *edit.Priority == b.Priority) {
+			v.Changed = b.ID
+			return v, nil
 		}
 		if column == "blocked" && in.Action == "release" {
 			edit.Status = &column
@@ -180,20 +206,24 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 		if err != nil {
 			return zero, err
 		}
-		ref := strand.BeadRef{Project: b.Area, Bead: id}
-		if in.Action == "claim" || in.Action == "restart" {
-			err = s.ClaimArea(ctx, g.Revision, ref, *edit.Area)
-		} else {
-			err = s.Update(ctx, g.Revision, ref, edit)
-		}
-		if err != nil {
-			return zero, err
-		}
+		planned = edit
+		claim = in.Action == "claim" || in.Action == "restart"
 	}
-	g.Snapshot, err = s.Read(ctx)
+	if in.Expected != "" {
+		abandoned = g.Path
+		lock.Close()
+		lock = nil
+	}
+	previous := blank.cache
+	if value, ok := c.native.Load(g.ProjectID); ok {
+		previous = value.(*store.AreaCache)
+	}
+	var cache *store.AreaCache
+	g.Snapshot, id, cache, err = s.ApplyStagedArea(ctx, previous, g.Revision, id, create, planned, claim)
 	// bd protects assignees of in-progress issues. End the claim first,
 	// then clear the assignee inside the unpublished generation.
 	if err == nil && b != nil && b.Status == "in_progress" && (in.Action == "release" || in.Action == "status" || in.Action == "close") {
+		cache = nil
 		err = s.Update(ctx, g.Revision, strand.BeadRef{Project: b.Area, Bead: id}, store.Edit{Assignee: new(string)})
 		if err == nil {
 			g.Snapshot, err = s.Read(ctx)
@@ -213,7 +243,25 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 			return zero, invalid("a remaining hold or child status prevents this move")
 		}
 	}
-	return c.publish(m, id)
+	if in.Expected != "" {
+		lock, err = c.lock(ctx)
+		if err != nil {
+			return zero, err
+		}
+		merged, e := c.mergeStage(in, actor, g)
+		if e != nil {
+			return zero, e
+		}
+		m = merged
+	}
+	out, err := c.publish(m, id)
+	if err == nil && cache != nil {
+		c.native.Store(g.ProjectID, cache)
+	}
+	if err == nil && in.PreferDelta && in.Expected != "" && v.Revision == in.Revision {
+		out.changedRows(v)
+	}
+	return out, err
 }
 
 // Start recovery at the outermost restricted ancestor. A migrated archived

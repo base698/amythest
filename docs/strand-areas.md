@@ -124,8 +124,8 @@ amy strand list | jq '.nodes[] | select(.level == "area") | {title,id,area}'
 st server list -bead "$project" | jq '{revision, bead}'
 ```
 
-Use the exact revision from the data you reviewed. Each successful change
-returns a new revision. The optional `-compact` flag prints just the changed
+Use the exact revision from the data you reviewed. A save that changes no
+editable field keeps the existing revision. The optional `-compact` flag prints just the changed
 ID and revision. The following commands are independent examples.
 
 ```sh
@@ -146,6 +146,42 @@ st server restart -revision "$rev" -bead "$id" -session "$session"
 st server status -revision "$rev" -bead "$id" -status done
 st server status -revision "$rev" -bead "$id" -status close
 ```
+
+### Independent changes
+
+Pass both the reviewed catalog revision and the relevant `-expected` hash
+to allow a save after unrelated changes. Use the token from the same read
+as your draft. Omit `-expected` to require an exact catalog match.
+
+| Operation | Token from the reviewed bead |
+| --- | --- |
+| Edit title, description or priority | `versions.content` |
+| Add a comment | `versions.discussion` |
+| Create a child | The parent's `versions.relationships` |
+
+```sh
+reviewed=$(amy strand list -bead "$id")
+revision=$(printf '%s' "$reviewed" | jq -er .revision)
+content=$(printf '%s' "$reviewed" | jq -er .bead.versions.content)
+amy strand edit -bead "$id" -revision "$revision" -expected "$content" -description "$detail"
+```
+
+The server rechecks the current parent and all applicable holds. Claims,
+decisions, moves, imports and deletion still require the catalog revision.
+The browser offers a draft comparison after a content conflict. Keeping
+your edits retains only the fields you changed. Review them and save again.
+
+The catalog's `tree` and each bead's `versions.tree` summarize containment.
+Only the ID and type of a dependency participate in the local relationship
+hash. Closing a prerequisite can change another task's readiness without
+changing that task's content version. The published manifest revision also
+covers storage generations and is still the token used with `-revision`.
+
+**Recent changes** in the inspector filters the last 50 workspace writes by
+bead. The private history records the actor, time, affected IDs and field
+groups starting with this release. It omits draft bodies and comment text.
+Back up the whole catalog directory, including the history files referenced
+by `CURRENT`. These records describe changes and do not provide undo.
 
 On a conflict, refresh and compare the intervening changes. After a timeout
 check the current state before repeating a write. Moving within one area

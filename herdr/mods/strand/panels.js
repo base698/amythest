@@ -1052,7 +1052,7 @@ function serverPanel(ui, c) {
       .child(Input.new(ui.areaInput).flex_1().h(32).text_color(c.foreground))
       .children(childLevels(p.level).map(level => button(c,"new-"+level,"+ "+level,cx => {
         const name=ui.areaInput.value().trim();
-        if (name) ui.areaWrite(cx,"new",["-level",level,"-title",name,"-parent",p.id]);
+        if (name) ui.areaWrite(cx,"new",["-level",level,"-title",name,"-parent",p.id,...(p.relationships_version?["-expected",p.relationships_version]:[])]);
       }))))
       .when(p.level==="project",d=>d.child(button(c,"direct","No strand · "+data.nodes.filter(n=>n.parent===p.id && n.level==="task").length,cx=>{ui.directOnly=!ui.directOnly;ui.serverScope(ui.scope,cx)},!!ui.directOnly)))
       .when(!held && !!p.claimable,d=>d.child(button(c,"coordinate","Coordinate",cx=>ui.areaWrite(cx,"claim",["-bead",p.id,"-session","herdr:"+ui.originSpace]))))

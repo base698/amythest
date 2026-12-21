@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,13 +30,17 @@ type generation struct {
 	store.Snapshot
 }
 type manifest struct {
+	HistoryHead  string `json:"history_head,omitempty"`
+	pending      *changeEvent
 	DeletedCards map[string]bool       `json:"deleted_cards,omitempty"`
 	Sources      map[string]Repository `json:"sources,omitempty"`
 	Stores       []generation
 }
 type Catalog struct {
-	dir   string
-	spare chan emptyArea
+	versions atomic.Pointer[versionIndex]
+	dir      string
+	spare    chan emptyArea
+	native   sync.Map // project ID -> *store.AreaCache, held only for active generations
 }
 
 func Open(dir string) (*Catalog, error) {
@@ -60,22 +65,34 @@ func (c *Catalog) read() (*manifest, View, error) {
 		return nil, View{}, store.ErrProject
 	}
 	v, err := project(&m, fmt.Sprintf("%x", sha256.Sum256(data)))
+	if err == nil {
+		c.versionTree(&m, &v)
+	}
 	return &m, v, err
 }
 func (c *Catalog) Read() (View, error) { _, v, err := c.read(); return v, err }
 
 func (c *Catalog) publish(m *manifest, id string) (View, error) {
-	data, err := json.Marshal(m)
-	if err != nil {
-		return View{}, err
-	}
-	v, err := project(m, fmt.Sprintf("%x", sha256.Sum256(data)))
+	v, err := project(m, "")
 	if err != nil {
 		return View{}, err
 	}
 	if id != "" && v.Find(id) == nil {
 		return View{}, store.ErrConflict
 	}
+	c.versionTree(m, &v)
+	if m.pending != nil {
+		head, err := c.writeEvent(m.pending, v, id)
+		if err != nil {
+			return View{}, err
+		}
+		v.HistoryHead, m.HistoryHead = head, head
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return View{}, err
+	}
+	v.Revision = fmt.Sprintf("%x", sha256.Sum256(data))
 	f, err := os.CreateTemp(c.dir, ".publish-")
 	if err != nil {
 		return View{}, err
@@ -103,7 +120,10 @@ func (c *Catalog) publish(m *manifest, id string) (View, error) {
 }
 
 func (c *Catalog) lock(ctx context.Context) (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(c.dir, "write.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	return c.lockFile(ctx, "write.lock")
+}
+func (c *Catalog) lockFile(ctx context.Context, name string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(c.dir, name), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -134,16 +154,25 @@ func randomID() string {
 type emptyArea struct {
 	dir      string
 	snapshot store.Snapshot
+	cache    *store.AreaCache
 	err      error
 }
 
-// StartPreparation is called once, before serving requests. The unbuffered
-// handoff keeps just one empty, independently initialized database in reserve.
+// StartPreparation is called once, before serving requests. Each blank is
+// independently initialized and exclusively handed off to one writer.
 // It contains no user data and is never referenced by the live manifest.
 func (c *Catalog) StartPreparation(ctx context.Context, wg *sync.WaitGroup) {
-	c.spare = make(chan emptyArea)
+	// One queued blank plus the one waiting in the producer makes two.
+	c.spare = make(chan emptyArea, 1)
 	wg.Go(func() {
-		defer close(c.spare)
+		defer func() {
+			close(c.spare)
+			for b := range c.spare {
+				if b.dir != "" {
+					_ = os.RemoveAll(b.dir)
+				}
+			}
+		}()
 		for ctx.Err() == nil {
 			initCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			blank := c.prepare(initCtx)
@@ -178,17 +207,20 @@ func (c *Catalog) prepare(ctx context.Context) (out emptyArea) {
 	if err != nil {
 		return emptyArea{err: err}
 	}
-	snap, err := p.Read(ctx)
+	snap, cache, err := p.Store.ReadBlank(ctx)
 	if err != nil {
 		return emptyArea{err: err}
 	}
 	if len(snap.Nodes) != 0 || snap.ProjectID == "" {
 		return emptyArea{err: store.ErrProject}
 	}
-	return emptyArea{dir: dir, snapshot: snap}
+	return emptyArea{dir: dir, snapshot: snap, cache: cache}
 }
 
 func (c *Catalog) takeEmpty(ctx context.Context) (emptyArea, error) {
+	if err := ctx.Err(); err != nil {
+		return emptyArea{}, err
+	}
 	if c.spare != nil {
 		select {
 		case blank, ok := <-c.spare:

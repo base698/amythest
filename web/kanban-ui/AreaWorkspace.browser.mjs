@@ -21,18 +21,41 @@ try {
       node('general','Proof · General','proof','project',proof),
       node('voices','Better voices','general','task',{...proof,status:'backlog',comments:[{author:'test',text:'Kept history',at:'2026-11-18'}]}))
     const errors = [], writes = []
-    let finishMove
+    let finishMove, finishEdit
     page.setDefaultTimeout(4500)
     page.on('pageerror', e => errors.push(e.message))
     await page.route('**/*', async route => {
       const r = route.request(), path = new URL(r.url()).pathname
       if (path === '/kanban/api/session') return route.fulfill({json:{user:'test',areas:true,csrf:'fixture'}})
       if (path === '/kanban/api/strand/areas') {
+        if (new URL(r.url()).searchParams.get('history')==='1') return route.fulfill({json:[
+          {actor:'Reviewer',at:'2026-12-21T12:00:00Z',action:'edit',fields:{t:['content']}},
+          {actor:'Other editor',at:'2026-12-21T11:00:00Z',action:'edit',fields:{x:['content']}},
+        ]})
         if (r.method() === 'POST') {
           const change = r.postDataJSON()
           assert.equal(r.headers()['x-csrf-token'],'fixture')
           assert.equal(change.revision, 'r'+writes.length)
           const task = nodes.find(n => n.id===change.bead)
+          if (change.action==='edit') {
+            assert.equal(r.headers()['x-strand-delta'],'1')
+            assert.deepEqual(Object.keys(change).sort(),['action','bead','description','expected','revision'])
+            assert.equal(change.expected,task.versions.content)
+            if (change.expected==='before') {
+              task.versions.content='concurrent'
+              task.title='New title in other window'
+              task.description='Saved elsewhere'
+              writes.push({action:'external'})
+              return route.fulfill({status:409,body:'Stale'})
+            }
+            assert.equal(change.expected,'concurrent')
+            await new Promise(resolve=>{finishEdit=resolve})
+            task.description=change.description
+            task.versions.content='saved'
+            writes.push(change)
+            return route.fulfill({json:{manual_actions:true,column_moves:true,aliases:{},repositories:{},
+              history_head:"new",nodes:[task],order:nodes.map(n=>n.id),delta_base:change.revision,revision:'r'+writes.length,changed:task.id}})
+          }
           if (change.action==='preview-delete') {
             const items=[task]
             const children=nodes.filter(n=>n.parent===task.id)
@@ -292,6 +315,34 @@ try {
     await inspector.getByLabel('Link type').selectOption('related')
     assert.equal(await scope.inputValue(),'project')
     assert.ok(await button('Link').isDisabled())
+    // A stale description must keep the draft while showing the latest
+    // contents. Explicit reconciliation must never restore an old title.
+    const edited=nodes.find(n=>n.id==='t')
+    edited.versions={content:'before'}
+    await page.reload()
+    await button('Edit').click()
+    const body=inspector.getByLabel('Description',{exact:true})
+    assert.ok(await button('Save').isDisabled())
+    await body.fill('Keep my draft')
+    await button('Save').click()
+    await inspector.getByText('Saved elsewhere',{exact:true}).waitFor()
+    assert.equal(await body.inputValue(),'Keep my draft')
+    assert.ok(await button('Save').isDisabled())
+    await button('Keep my edits').click()
+    assert.equal(await inspector.getByLabel('Title',{exact:true}).inputValue(),'New title in other window')
+    await button('Save').click()
+    await button('Saving…').waitFor()
+    for (let i=0; !finishEdit && i<100; i++) await page.waitForTimeout(10)
+    assert.ok(finishEdit)
+    finishEdit()
+    await inspector.getByText('Keep my draft',{exact:true}).waitFor()
+    assert.equal(edited.title,'New title in other window')
+    await inspector.getByText('Recent changes',{exact:true}).click()
+    await inspector.getByText('Reviewer',{exact:true}).waitFor()
+    assert.equal(await inspector.getByText('Other editor',{exact:true}).count(),0)
+    await inspector.getByRole('button',{name:'Robotics / TRAC-E / Scan course / Check GPS'}).waitFor()
+    await button('Edit').click()
+    assert.ok(await button('Save').isDisabled())
     assert.deepEqual(errors,[])
     await page.close()
   }

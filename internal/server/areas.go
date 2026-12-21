@@ -84,6 +84,7 @@ func (s *Server) handleAreas(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
+		change.PreferDelta = r.Header.Get("X-Strand-Delta") == "1"
 		v, err = s.areas.Apply(ctx, who.User, change)
 	default:
 		w.Header().Set("Allow", "GET, POST")
@@ -92,6 +93,15 @@ func (s *Server) handleAreas(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case err == nil:
+		if r.Method == http.MethodGet && r.URL.Query().Get("history") == "1" {
+			changes, e := s.areas.RecentChanges(v)
+			if e != nil {
+				http.Error(w, "Could not verify change history.", 503)
+				return
+			}
+			s.writeJSON(w, changes)
+			return
+		}
 		// A waiting CLI only needs its own bead. Avoid transferring the
 		// entire catalog or walking the vault backlink index on every poll.
 		if id := r.URL.Query().Get("watch"); id != "" && r.Method == http.MethodGet {

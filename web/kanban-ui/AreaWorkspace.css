@@ -90,3 +90,6 @@
 .area-inspector .manual-error { color:var(--danger-text); font-size:14px; margin-block:12px }
 .area-repository { margin:14px 0; padding:10px 0; border-block:1px solid var(--border); font-size:13px }
 .area-repository summary { color:var(--accent-text); cursor:pointer; padding:8px 0 }
+.area-inspector form .area-restriction { flex-basis:100%; min-width:0 }
+.area-inspector .area-latest { white-space:pre-wrap; max-height:14em; overflow:auto }
+.area-inspector .area-restriction button + button { margin-top:6px }

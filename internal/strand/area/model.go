@@ -18,6 +18,7 @@ var ErrInvalid = errors.New("invalid area operation")
 func invalid(reason string) error { return fmt.Errorf("%w: %s", ErrInvalid, reason) }
 
 type Bead struct {
+	Versions      Versions `json:"versions"`
 	ManualReason  string   `json:"manual_reason,omitempty"`
 	NoteBacklinks []string `json:"note_backlinks,omitempty"`
 	strand.Node
@@ -36,6 +37,10 @@ type Bead struct {
 }
 
 type View struct {
+	DeltaBase       string                `json:"delta_base,omitempty"`
+	Order           []string              `json:"order,omitempty"`
+	Tree            string                `json:"tree,omitempty"`
+	HistoryHead     string                `json:"history_head,omitempty"`
 	ColumnMoves     bool                  `json:"column_moves,omitempty"`
 	ManualActions   bool                  `json:"manual_actions,omitempty"`
 	Deletion        *Deletion             `json:"deletion,omitempty"`

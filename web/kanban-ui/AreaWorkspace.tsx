@@ -17,6 +17,7 @@ type RequestRecord = {
   seen_by?: string; seen_at?: string; by?: string; at?: string; received_at?: string
 }
 type Node = {
+  versions?: {content:string; discussion:string; relationships:string; workflow:string; tree:string}
   manual_reason?:string; origin?:string; original_id?:string
   requests?: RequestRecord[]
   id: string; title: string; level: Level; area: string; parent?: string; issue_type: string
@@ -33,6 +34,7 @@ type Deletion = {
   links?:string[]; reason?:string; confirm?:string
 }
 type View = {
+  tree?:string; history_head?:string; delta_base?:string; order?:string[]
   column_moves?:boolean
   manual_actions?:boolean; deletion?:Deletion; repository_beads?:Record<string,string[]>
   sources?:Record<string,{mode:string;items?:Record<string,{title:string;destination?:string;deleted?:boolean}>}>
@@ -63,6 +65,7 @@ function asGraph(n: Node): Bead {
 export function AreaWorkspace({session, logout}: { session: Session; logout: () => void }) {
   const [data, setData] = useState<View>()
   const [saved, setSaved] = useState(0)
+  const [posted, setPosted] = useState(0)
   const [busy, setBusy] = useState(false)
   const [dragged, setDragged] = useState('')
   const [dropTarget, setDropTarget] = useState('')
@@ -112,14 +115,35 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
     if (!data || busy) return
     setBusy(true); setSaving(change); setError('')
     try {
-      const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf },
+      const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Strand-Delta':'1', 'X-CSRF-Token': session.csrf },
         body: JSON.stringify({...change, revision: data.revision}) })
+      if (r.status === 409 && change.action === 'edit') {
+        const latest = await api<View>(url)
+        const updated = latest.nodes.find(n=>n.id===change.bead)
+        if (updated && updated.status!=='discarded' && updated.requests?.at(-1)?.state!=='pending' &&
+            !restrictedParent(new Map(latest.nodes.map(n=>[n.id,n])),updated.parent)) {
+          setData(latest)
+          if (change.expected && updated.versions?.content!==change.expected) return
+        }
+        throw new Error('The workspace changed. Your draft is still here. Review the latest version before saving.')
+      }
       if (!r.ok) throw new Error((await r.text()).trim().replace(/^invalid area operation: /,'') || 'Could not save the change.')
       const next = await r.json() as View
       if (change.action === 'preview-delete') return next.deletion
+      if (next.delta_base) {
+        if (!next.order || next.delta_base!==data.revision) throw new Error('Reload to see the saved version.')
+        const merged = new Map(byID)
+        for (const n of next.nodes) merged.set(n.id,n)
+        next.nodes = next.order.map(id=>{
+          const n=merged.get(id)
+          if (!n) throw new Error('Reload to see the saved version.')
+          return n
+        })
+      }
       setData(next)
       if (change.action === 'delete') go(next.changed || '')
-      if (change.action === 'edit' || change.action === 'comment') setSaved(x=>x+1)
+      if (change.action === 'edit') setSaved(x=>x+1)
+      if (change.action === 'comment') setPosted(x=>x+1)
       setCreating(false)
       if (change.action === 'new' || change.action === 'move') go(String(change.parent || ''), next.changed)
       if (change.status === 'discard' || change.status === 'restore') go(scopeID)
@@ -210,7 +234,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
     </div>}
     {creating && !held && level.length > 0 && <form className="strand-trail" onSubmit={e => {
       e.preventDefault(); const values = new FormData(e.currentTarget)
-      void write({action:'new', title:String(values.get('title')),level:String(values.get('level')),parent:scopeID,status:String(values.get('status'))})
+      void write({action:'new', title:String(values.get('title')),level:String(values.get('level')),parent:scopeID,expected:scope?.versions?.relationships,status:String(values.get('status'))})
     }}>
       <select aria-label="Level" name="level">{level.map(l => <option key={l} value={l}>{title(l)}</option>)}</select>
       <input name="title" placeholder="Title" aria-label="Title" autoFocus required maxLength={500}/>
@@ -259,7 +283,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
             </section>
           })}</div>}
       </div>
-      {selected && data && <AreaInspector key={selected.id+":"+saved} error={error} n={selected} data={data} path={id => path(id).map(n => n.title).join(' / ')}
+      {selected && data && <AreaInspector key={selected.id+":"+saved} posted={posted} saving={saving?.action} error={error} n={selected} data={data} path={id => path(id).map(n => n.title).join(' / ')}
         restriction={restriction} inspect={inspect} movingTo={moving?.bead===selected.id ? String(moving.status) : undefined}
         close={() => go(scopeID)} open={id => go(find(id)?.parent,id)} busy={busy} refresh={refresh} write={write} user={session.user}/>}
     </div>
@@ -267,11 +291,58 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
 }
 
 type InspectorProps = {
+  posted:number; saving?:string
   error:string; refresh:()=>void; n: Node; data: View; busy: boolean; user: string; movingTo?:string
   write: (change: Change) => Promise<Deletion|undefined>; open: (id:string)=>void; close: ()=>void; path:(id:string)=>string
   restriction:(id?:string)=>Node|undefined; inspect:(id:string)=>void
 }
-function AreaInspector({n,data,busy,user,write,close,open,path,refresh,error,restriction,inspect,movingTo}:InspectorProps) {
+function BeadEditor({n,write,saving}:Pick<InspectorProps,'n'|'write'|'saving'>) {
+  const [base,setBase] = useState(n)
+  const [draft,setDraft] = useState({title:n.title, description:n.description || '', priority:n.priority})
+  const renamed = draft.title !== base.title
+  const described = draft.description !== (base.description || '')
+  const reprioritized = draft.priority !== base.priority
+  const modified = renamed || described || reprioritized
+  const conflict = base.versions?.content !== n.versions?.content ||
+    base.title !== n.title || base.description !== n.description || base.priority !== n.priority
+  function reconcile(keep:boolean) {
+    setDraft({
+      title:keep && renamed ? draft.title : n.title,
+      description:keep && described ? draft.description : n.description || '',
+      priority:keep && reprioritized ? draft.priority : n.priority,
+    })
+    setBase(n)
+  }
+  return <form onSubmit={e=>{
+    e.preventDefault()
+    if (!modified || conflict || !draft.title.trim()) return
+    void write({action:'edit',bead:n.id,expected:base.versions?.content,
+      title:renamed ? draft.title : undefined,
+      description:described ? draft.description : undefined,
+      priority:reprioritized ? draft.priority : undefined})
+  }}>
+    {conflict && <div className="area-restriction" role="alert">
+      <strong>Another edit was saved. Your draft is below.</strong>
+      <p>Latest title · {n.title} · P{n.priority}</p>
+      <p className="area-latest">{n.description || 'No description'}</p>
+      <button type="button" className="quiet" onClick={()=>reconcile(true)}>Keep my edits</button>
+      <button type="button" className="quiet" onClick={()=>reconcile(false)}>Use latest</button>
+    </div>}
+    <input aria-label="Title" name="title" required value={draft.title} maxLength={500}
+      onChange={e=>setDraft({...draft,title:e.target.value})}/>
+    <textarea aria-label="Description" name="description" rows={7} value={draft.description}
+      onChange={e=>setDraft({...draft,description:e.target.value})}/>
+    <select aria-label="Priority" name="priority" value={draft.priority}
+      onChange={e=>setDraft({...draft,priority:Number(e.target.value)})}>
+      {[0,1,2,3].map(p=><option value={p} key={p}>P{p}</option>)}
+    </select>
+    <button className="primary" disabled={!modified || !draft.title.trim() || conflict}>
+      {saving === 'edit' ? 'Saving…' : 'Save'}
+    </button>
+  </form>
+}
+
+function AreaInspector({n,data,busy,posted,saving,user,write,close,open,path,refresh,error,restriction,inspect,movingTo}:InspectorProps) {
   const requests = n.requests || []
   const pending = requests.at(-1)?.state === 'pending'
   const [editing,setEditing] = useState(false)
@@ -321,11 +392,7 @@ function AreaInspector({n,data,busy,user,write,close,open,path,refresh,error,res
           </select>}
           <button className="quiet" onClick={() => setEditing(!editing)}>{editing ? 'Cancel' : 'Edit'}</button>
         </div>}
-        {editing && !held ? <form onSubmit={e => {const values=text(e);void write({action:'edit',bead:n.id,...values,priority:Number(values.priority)})}}>
-          <input aria-label="Title" name="title" required defaultValue={n.title}/>
-          <textarea aria-label="Description" name="description" defaultValue={n.description} rows={7}/>
-          <select aria-label="Priority" name="priority" defaultValue={n.priority}>{[0,1,2,3].map(p=><option value={p} key={p}>P{p}</option>)}</select>
-          <button className="primary">Save</button></form> : n.description && <Markdown text={n.description}/>}
+        {editing && !held ? <BeadEditor n={n} write={write} saving={saving}/> : n.description && <Markdown text={n.description}/>}
         {!held && n.level !== 'area' && <><h3>Move</h3>
           {parent?.level === 'strand' && <button className="quiet" onClick={() => send('move',{parent:parent.parent!})}>Remove from strand</button>}
           <form onSubmit={e => send('move',text(e))}><select name="parent" aria-label="Move to" required defaultValue="">
@@ -377,13 +444,43 @@ function AreaInspector({n,data,busy,user,write,close,open,path,refresh,error,res
         </form>}
         {n.card?.attachments?.map(a => <p key={a.id}><a href={API_BASE+'/boards/'+n.board+'/cards/'+n.card!.id+'/attachments/'+a.id}>{a.filename}</a></p>)}
         <div className="comments"><h3>Comments</h3>
-          {!held && <form onSubmit={e => send('comment',text(e))}><textarea placeholder="Add a comment" name="text" required/><button className="quiet">Post</button></form>}
+          {!held && <form key={posted} onSubmit={e => void write({action:'comment',bead:n.id,expected:n.versions?.discussion,...text(e)})}><textarea placeholder="Add a comment" name="text" required/><button className="quiet">Post</button></form>}
           {[...n.card?.comments || [],...n.comments?.map(c=>({author:c.author,createdAt:c.at,body:c.text})) || []].reverse().map((c,i) =>
             <article key={i}><strong>{c.author}</strong><time>{new Date(c.createdAt).toLocaleString()}</time><Markdown text={c.body}/></article>)}
         </div>
       </>}
     </fieldset>
+    {data.history_head && <RecentChanges key={data.history_head} id={n.id}/>}
   </aside>
+}
+
+type RecordedChange = {actor:string; action:string; at:string; fields:Record<string,string[]>}
+
+function RecentChanges({id}:{id:string}) {
+  const [open,setOpen]=useState(false)
+  const [rows,setRows]=useState<RecordedChange[]>()
+  const [error,setError]=useState(false)
+  useEffect(()=>{
+    if (!open || rows) return
+    const controller=new AbortController()
+    setError(false)
+    api<RecordedChange[]>(url+'?history=1',{signal:controller.signal})
+      .then(changes=>setRows(changes.filter(c=>Object.hasOwn(c.fields,id))))
+      .catch(()=>{if (!controller.signal.aborted) setError(true)})
+    return ()=>controller.abort()
+  },[id,open,rows])
+  return <details className="comments" onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary>Recent changes</summary>
+    {error ? <p role="alert">Could not load history. Close and reopen to retry.</p> :
+      !rows ? <small>Loading…</small> : <>
+        <small>Changes to this bead in the last 50 workspace updates</small>
+        {!rows.length && <p>No recent changes to this bead.</p>}
+        {rows.map(c=><article key={c.at}>
+          <strong>{c.actor}</strong><time dateTime={c.at}>{new Date(c.at).toLocaleString()}</time>
+          <p>{title(c.action)} · {c.fields[id].join(', ')}</p>
+        </article>)}
+      </>}
+  </details>
 }
 
 function AreaLinkPicker({n,data,requires}: Pick<InspectorProps,'n'|'data'> & {requires:boolean}) {

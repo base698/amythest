@@ -76,7 +76,7 @@ func order(a, b strand.Dependency) int {
 
 func (t *transaction) list() (table, string, error) {
 	var all []map[string]json.RawMessage
-	if err := t.query(&all, "list", "--all", "--include-gates", "--include-infra", "--include-templates", "--limit", "0"); err != nil {
+	if err := t.snapshotQuery(&all, "list", "--all", "--include-gates", "--include-infra", "--include-templates", "--limit", "0"); err != nil {
 		return nil, "", err
 	}
 	if all == nil {
@@ -154,7 +154,7 @@ func (t *transaction) read(target string) (view, error) {
 			return view{}, err
 		}
 		var candidates []struct{ ID string }
-		if err := t.query(&candidates, "ready", "--brief", "--limit", "0"); err != nil {
+		if err := t.snapshotQuery(&candidates, "ready", "--brief", "--limit", "0"); err != nil {
 			return view{}, err
 		}
 		if candidates == nil {
@@ -184,12 +184,15 @@ func (t *transaction) read(target string) (view, error) {
 				return view{}, fmt.Errorf("bd show revision: %w", err)
 			}
 		}
-		_, last, err := t.list()
-		if err != nil {
-			return view{}, err
-		}
-		if first != last {
-			continue
+		// Only an unpublished copy under exclusive ownership can omit the second list.
+		if t.stage == nil {
+			_, last, err := t.list()
+			if err != nil {
+				return view{}, err
+			}
+			if first != last {
+				continue
+			}
 		}
 		g, err := t.projectRows(rows)
 		if err != nil {

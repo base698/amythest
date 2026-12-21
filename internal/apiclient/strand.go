@@ -28,32 +28,33 @@ type strandCardRef struct {
 }
 
 type StrandNode struct {
-	ManualReason   string              `json:"manual_reason,omitempty"`
-	Rank           int                 `json:"rank,omitempty"`
-	Request        *strand.AreaRequest `json:"request,omitempty"`
-	Restart        bool                `json:"restart,omitempty"`
-	NoteBacklinks  []string            `json:"note_backlinks,omitempty"`
-	Repositories   map[string]string   `json:"repositories,omitempty"`
-	Level          string              `json:"level,omitempty"`
-	Status         string              `json:"status,omitempty"`
-	Session        string              `json:"area_session,omitempty"`
-	Notes          []string            `json:"notes,omitempty"`
-	Claimable      bool                `json:"claimable,omitempty"`
-	Active         int                 `json:"active,omitempty"`
-	BlockedCount   int                 `json:"blocked_count,omitempty"`
-	ID             string              `json:"id"`
-	Title          string              `json:"title"`
-	Parent         string              `json:"parent,omitempty"`
-	Column         string              `json:"column"`
-	Type           string              `json:"type"`
-	Provider       string              `json:"provider,omitempty"`
-	Role           string              `json:"role,omitempty"`
-	ControllerBead string              `json:"controller_bead,omitempty"`
-	Blocked        bool                `json:"blocked,omitempty"`
-	Inputs         []string            `json:"inputs,omitempty"`
-	Dependencies   []strand.Dependency `json:"dependencies,omitempty"`
-	Card           *strandCardRef      `json:"card,omitempty"`
-	Related        []struct {
+	RelationshipsVersion string              `json:"relationships_version,omitempty"`
+	ManualReason         string              `json:"manual_reason,omitempty"`
+	Rank                 int                 `json:"rank,omitempty"`
+	Request              *strand.AreaRequest `json:"request,omitempty"`
+	Restart              bool                `json:"restart,omitempty"`
+	NoteBacklinks        []string            `json:"note_backlinks,omitempty"`
+	Repositories         map[string]string   `json:"repositories,omitempty"`
+	Level                string              `json:"level,omitempty"`
+	Status               string              `json:"status,omitempty"`
+	Session              string              `json:"area_session,omitempty"`
+	Notes                []string            `json:"notes,omitempty"`
+	Claimable            bool                `json:"claimable,omitempty"`
+	Active               int                 `json:"active,omitempty"`
+	BlockedCount         int                 `json:"blocked_count,omitempty"`
+	ID                   string              `json:"id"`
+	Title                string              `json:"title"`
+	Parent               string              `json:"parent,omitempty"`
+	Column               string              `json:"column"`
+	Type                 string              `json:"type"`
+	Provider             string              `json:"provider,omitempty"`
+	Role                 string              `json:"role,omitempty"`
+	ControllerBead       string              `json:"controller_bead,omitempty"`
+	Blocked              bool                `json:"blocked,omitempty"`
+	Inputs               []string            `json:"inputs,omitempty"`
+	Dependencies         []strand.Dependency `json:"dependencies,omitempty"`
+	Card                 *strandCardRef      `json:"card,omitempty"`
+	Related              []struct {
 		Outputs []StrandOutput `json:"outputs,omitempty"`
 		Project string         `json:"project"`
 		Bead    string         `json:"bead"`

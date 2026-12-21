@@ -106,6 +106,7 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	flags.StringVar(&in.Confirm, "confirm", "", "confirmation from preview-delete")
 	compact := flags.Bool("compact", false, "print only revision and changed ID on success")
 	config := flags.String("config", "", "private cli.yaml")
+	flags.StringVar(&in.Expected, "expected", "", "optional content version for edit, discussion for comment, or parent relationships for new")
 	flags.StringVar(&in.Revision, "revision", "", "revision returned by list")
 	flags.StringVar(&in.Bead, "bead", "", "full bead ID or old card ID")
 	flags.StringVar(&in.Level, "level", "", "area, project, strand or task")
@@ -335,7 +336,7 @@ func projectAreas(view StrandView, data area.View, project, bead string) (Strand
 				col = "ready"
 			}
 		}
-		x := StrandNode{ManualReason: n.ManualReason, Rank: n.Priority, Request: n.LatestRequest(), ID: n.ID, Title: n.Title, Parent: n.Parent, Level: n.Level, Status: n.Status, Type: n.Type,
+		x := StrandNode{RelationshipsVersion: n.Versions.Relationships, ManualReason: n.ManualReason, Rank: n.Priority, Request: n.LatestRequest(), ID: n.ID, Title: n.Title, Parent: n.Parent, Level: n.Level, Status: n.Status, Type: n.Type,
 			Column: col, Blocked: n.Column == "blocked", Dependencies: n.Dependencies, Session: n.Session, Notes: n.Notes,
 			Restart: n.Waiting, Repositories: n.Repositories, NoteBacklinks: n.NoteBacklinks, Claimable: n.Claimable, Active: n.Active, BlockedCount: n.Blocked}
 		if bead == "" {

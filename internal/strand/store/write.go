@@ -67,50 +67,51 @@ func (s *Store) validate(ref strand.BeadRef) error {
 // can be recognized without matching titles or replaying bd create.
 func (s *Store) Create(ctx context.Context, revision string, in NewIssue) (strand.BeadRef, error) {
 	var ref strand.BeadRef
-	err := s.locked(ctx, func(t *transaction) error {
-		if err := t.clean(); err != nil {
-			return err
-		}
-		var prefix struct{ Value string }
-		if err := t.query(&prefix, "config", "get", "issue_prefix"); err != nil {
-			return err
-		}
-		if !token.MatchString(prefix.Value) {
-			return errors.New("missing or invalid issue prefix")
-		}
-		var id [8]byte
-		if _, err := rand.Read(id[:]); err != nil {
-			return err
-		}
-		ref = strand.BeadRef{Project: s.project.ID, Bead: prefix.Value + "-" + hex.EncodeToString(id[:])}
-		before, err := t.read("")
-		if err != nil {
-			return err
-		}
-		if before.Revision != revision || before.rows[ref.Bead].ID != "" {
-			return ErrStale
-		}
-		// Use the canonical types that bd returns in list.
-		switch in.Type {
-		case "":
-			in.Type = "task"
-		case "enhancement", "feat":
-			in.Type = "feature"
-		case "dec", "adr":
-			in.Type = "decision"
-		case "mr":
-			in.Type = "merge-request"
-		}
-		if in.Status == "" {
-			in.Status = "open"
-		}
-		r := issue{Node: strand.Node{ID: ref.Bead, Type: in.Type, Priority: 2, ExternalRef: in.ExternalRef}}
-		edit := Edit{Area: in.Area, Title: &in.Title, Description: &in.Description, Acceptance: &in.Acceptance,
-			Status: &in.Status, Assignee: &in.Assignee, Priority: in.Priority, Controller: in.Controller,
-			Parent: in.Parent, Add: in.Dependencies}
-		return t.apply(before, r, edit, false)
-	})
+	err := s.locked(ctx, func(t *transaction) error { return t.create(revision, in, &ref) })
 	return ref, err
+}
+func (t *transaction) create(revision string, in NewIssue, ref *strand.BeadRef) error {
+	if err := t.clean(); err != nil {
+		return err
+	}
+	var prefix struct{ Value string }
+	if err := t.query(&prefix, "config", "get", "issue_prefix"); err != nil {
+		return err
+	}
+	if !token.MatchString(prefix.Value) {
+		return errors.New("missing or invalid issue prefix")
+	}
+	var id [8]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return err
+	}
+	*ref = strand.BeadRef{Project: t.project.ID, Bead: prefix.Value + "-" + hex.EncodeToString(id[:])}
+	before, err := t.read("")
+	if err != nil {
+		return err
+	}
+	if before.Revision != revision || before.rows[ref.Bead].ID != "" {
+		return ErrStale
+	}
+	// Use the canonical types that bd returns in list.
+	switch in.Type {
+	case "":
+		in.Type = "task"
+	case "enhancement", "feat":
+		in.Type = "feature"
+	case "dec", "adr":
+		in.Type = "decision"
+	case "mr":
+		in.Type = "merge-request"
+	}
+	if in.Status == "" {
+		in.Status = "open"
+	}
+	r := issue{Node: strand.Node{ID: ref.Bead, Type: in.Type, Priority: 2, ExternalRef: in.ExternalRef}}
+	edit := Edit{Area: in.Area, Title: &in.Title, Description: &in.Description, Acceptance: &in.Acceptance,
+		Status: &in.Status, Assignee: &in.Assignee, Priority: in.Priority, Controller: in.Controller,
+		Parent: in.Parent, Add: in.Dependencies}
+	return t.apply(before, r, edit, false)
 }
 
 func (s *Store) Update(ctx context.Context, revision string, ref strand.BeadRef, edit Edit) error {
@@ -140,28 +141,29 @@ func (s *Store) update(ctx context.Context, revision string, ref strand.BeadRef,
 	if err := s.validate(ref); err != nil {
 		return err
 	}
-	return s.locked(ctx, func(t *transaction) error {
-		if err := t.clean(); err != nil {
-			return err
+	return s.locked(ctx, func(t *transaction) error { return t.update(revision, ref, edit, claim) })
+}
+func (t *transaction) update(revision string, ref strand.BeadRef, edit Edit, claim bool) error {
+	if err := t.clean(); err != nil {
+		return err
+	}
+	before, err := t.read(ref.Bead)
+	if err != nil {
+		return err
+	}
+	if before.Revision != revision {
+		return ErrStale
+	}
+	r := before.rows[ref.Bead]
+	if claim {
+		if r.Status != "open" ||
+			(r.Assignee != "" && r.Assignee != *edit.Assignee) {
+			return ErrNotReady
 		}
-		before, err := t.read(ref.Bead)
-		if err != nil {
-			return err
-		}
-		if before.Revision != revision {
-			return ErrStale
-		}
-		r := before.rows[ref.Bead]
-		if claim {
-			if r.Status != "open" ||
-				(r.Assignee != "" && r.Assignee != *edit.Assignee) {
-				return ErrNotReady
-			}
-		} else if edit.Status != nil && *edit.Status == "in_progress" && r.Status == "open" {
-			return errors.New("use Claim to start open work")
-		}
-		return t.apply(before, r, edit, claim)
-	})
+	} else if edit.Status != nil && *edit.Status == "in_progress" && r.Status == "open" {
+		return errors.New("use Claim to start open work")
+	}
+	return t.apply(before, r, edit, claim)
 }
 
 // Strip only the legacy containment hint on explicit native moves. Otherwise
