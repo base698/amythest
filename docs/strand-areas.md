@@ -8,6 +8,23 @@ it to another project from the inspector. In the graph, **Expand all**
 shows every descendant. Search and scheduling filters also look below the
 current level.
 
+On the web board, drag a card into a column or use **Column** in its
+details. Dropping on another task targets that column. Dropping directly
+on a valid parent assigns the bead there instead. A dashed card is still
+saving. A rejected move returns it to its previous column with a reason.
+
+**Working** claims eligible work for the signed-in user. **Blocked** adds
+a manual hold. Return a manually blocked or closed bead to **Open** before
+starting it again. A dependency or decision must be resolved separately.
+**Review** submits the work. A user moving a card into **Done** invokes
+manual close with its usual checks. Parent columns can reflect their
+children's progress. Change the relevant child in that case.
+
+The server prepares one empty native Beads database in the background.
+New areas use distinct databases. A request immediately after startup or
+another area creation may wait for preparation. No area appears until its
+first write has been verified and published.
+
 **Open** includes Triage, Backlog and Ready. A claim also requires native
 readiness, eligible ancestors and satisfied prerequisites. A parent can
 have working and blocked children at the same time. Its own holds win.
@@ -136,38 +153,145 @@ keeps the ID. A cross-area move assigns new native IDs, preserves prior IDs
 as aliases and leaves forwarding markers in the source. References to old
 cards also resolve by card ID and by the old `am-` ID.
 
+To set a prerequisite, open the bead that needs to wait. Under **Links**,
+choose **Requires** and search for the bead that must finish first. The
+search starts in **This project** for tasks and strands, including tasks
+under other strands. Search by title, path or ID. Choose **This area** or
+**All areas** to widen the search and keep your query. Select the result
+and press **Link**. Use **Related** for a connection that leaves readiness
+unchanged.
+
 A link authored in a note remains in Markdown. Incoming note links are
 computed from rendered notes. Links authored on a bead use a note slug.
 The note page lists the beads that link to it.
 
+## When New is unavailable
+
+Browse checks the project or strand and every parent above it. For example,
+an archived board becomes a deferred area even when its General project is
+open. Its existing work stays readable. Use **View area** to inspect the
+archive before deciding whether to resume. Choosing **Set status → Ready**
+removes the hold across that area. Tasks deferred individually stay deferred.
+For a quick test, use a separate open project instead.
+
+If a parent is closed, reopen it. If it is discarded, restore it. A project
+that appears in Done because all its tasks are finished can still accept a
+new task while its own status is open.
+
+## Manual close, reopen and delete
+
+In the web or Herdr inspector, **Close bead** completes eligible work in one
+step. It preserves the bead ID, comments, decision history and links.
+**Reopen bead** restores Backlog or Triage for a manually closed task that
+was parked there. Other work returns to Ready, subject to its holds. Prior
+sessions stay released. An open parent can still display Done when all its
+children are finished. Reopen a closed parent before working on its children.
+
+These manual actions are available to the signed-in user or the local
+catalog owner. An open decision, a blocker or unfinished children prevent
+manual closure. Closing work never answers a question. Agents still use
+Review followed by Close as Done and must satisfy approval gates.
+
+**Delete bead…** starts a read-only preview. It lists affected titles,
+IDs, child moves and link removals. The default removes one bead. A
+strand's tasks move up to its project. To keep the children of a project,
+choose a different open project in that area. Area roots own the database
+and cannot be deleted here. **Cascade delete** also removes all descendants,
+including hidden work. An outside prerequisite, dependent or related bead
+survives. Removing a prerequisite link can make a dependent eligible.
+
+Cancel leaves data unchanged. Resolve outstanding decisions, collect replies
+and release active claims before deleting affected work. Review a fresh
+preview after a conflict. Confirmation removes the selected records from the
+active catalog. There is no undo. Old links stop resolving. Note text,
+backups and repository history stay in place. Use Discard for recoverable
+removal.
+
+**Awaiting delivery** means the answer was saved. The task can reach Done
+while its requesting session has yet to collect the answer. If you asked
+the question yourself, expand **How to collect in Terminal** and run the
+displayed command once. If an agent is waiting, let it collect the answer.
+**Deletion blocked** lists all outstanding holds, including an active
+claim on a different task whose links would change. Reload and preview
+again after clearing the holds.
+
+The named CLI actions are `close`, `reopen`, `preview-delete` and `delete`.
+Each requires the exact reviewed revision and bead ID. For example, read
+a preview with `amy strand preview-delete -compact -bead "$id" -revision "$rev"`.
+Use `-parent "$destination"` for a project's surviving children or
+`-cascade` to include descendants. Only after reviewing the preview, use
+the same arguments with `delete` and `-confirm` followed by the returned
+confirmation value. A different selection or revision invalidates it.
+
+## Finding work in Herdr
+
+Open Strand with ⇧⌘G. **List** groups work by status with active work
+first. Within a group, higher priority comes first. Large, sparsely linked
+levels default to List. **Graph** keeps the dependency view available.
+Use **⌘F** to find a title or ID, including completed work below this
+level. Clear search to return to your place. Area views with fewer than 12
+beads at the current level show completed work and its arrows by default.
+Larger views initially hide completed work. **Show done** and **Hide done**
+control both the list and graph. A project or strand row opens the inspector, and its
+**Open** button takes you into that branch.
+
 ## Repository homes
 
-Use the embedded Beads project ID as the repository identifier. Link the
-same ID to as many projects as needed. Each repository keeps its mode and
-selection across unlinks. Associating a project alone never copies tasks.
+A project can use multiple repositories, and a repository can serve
+multiple projects. Individual strands and tasks can also point to multiple
+repositories. A task covering an API change and its mobile client can link
+to both repositories while retaining one ID, one history and one writable
+home. An association never copies tasks.
+
+Use the Beads project ID from the checkout as the repository identifier.
+The first link chooses one mode for all its associations. **Reference**
+records a selected source ID and title. Edit it in the checkout and select
+it again to update the title. **Import** transfers selected tasks into
+the chosen project. Other projects linked to that repository open the
+same imported tasks. The permanent source link records provenance.
+
+In the web inspector, use **Links** to attach a repository. Expand
+**Linked projects and beads** to inspect the other associations. In
+`amy strand list`, `repositories` indexes project IDs and
+`repository_beads` indexes task and strand IDs by repository. Each bead's
+`repositories` lists its own associations.
+
+Use the current reviewed revision for each separate command. The first
+example registers an import repository. Use `reference` instead for a
+repository whose tasks should remain in its checkout.
 
 ```sh
 st --repo "$checkout" --json revision
-st server link -revision "$rev" -bead "$project" -kind reference -target "$repo_id"
-st server select -revision "$next_rev" -bead "$project" -kind reference \
-  -target "$repo_id" -repo "$checkout" -source "$old_id" -source-revision "$local_rev"
-st server unlink -revision "$latest_rev" -bead "$project" -kind repository -target "$repo_id"
+st server link -revision "$rev" -bead "$project" -kind import -target "$repo_id"
+st server link -revision "$next_rev" -bead "$task" -kind repository -target "$repo_id"
+st server select -revision "$reviewed_rev" -bead "$project" -kind import \
+  -target "$repo_id" -repo "$checkout" -source "$first,$second" -source-revision "$local_rev"
+st server unlink -revision "$latest_rev" -bead "$task" -kind repository -target "$repo_id"
 ```
 
-* **Reference** records the selected ID and title. Read and edit the original
-  in its checkout. Selecting it again refreshes the title.
-* **Import** uses `-kind import` for both commands. Use it only for an
-  independent, unfinished, unassigned local task. The guarded transfer
-  preserves the title, body, acceptance criteria, priority, schedule,
-  comments and old ID. The source task becomes deferred and the Strand
-  writer refuses subsequent edits there. The original database retains its
-  native history. The destination is shared by all linked projects.
-* Keep linked tasks, active sessions, labels, custom metadata and managed
-  approvals in reference mode. The selector rejects unsupported imports.
-  Two independent machines cannot share a filesystem transaction. If the
-  network fails after publication, look up the old ID on the server and
-  inspect the original before retrying. A raw external `bd` writer does
-  not enforce Strand's forwarding marker.
+Select one ID or a comma-separated set. Include both ends of every
+`blocks` and `related` link, including incoming links. Only explicitly
+selected unfinished, unassigned tasks transfer. The importer preserves
+titles, descriptions, acceptance criteria, priorities, labels, comments,
+scheduling states and supported links. Old IDs resolve as aliases. The
+originals become deferred and the Strand writer refuses further edits.
+The native audit history remains in the source database. Unlinking a project
+or removing an extra association leaves imported tasks in place.
+
+Keep nested issues, active or assigned work, external references, custom
+metadata, managed approvals and unsupported link types in their checkout.
+The selector refuses incomplete groups, conflicts and prerequisite cycles.
+The private HTTP request limit is 128 KiB. Avoid splitting a connected
+group to fit that limit.
+
+The area publishes the selected set together. The source marks forwarded
+tasks afterwards. If a response is lost, check both sides by original ID.
+Read both revisions again and retry the same set only after comparing
+the source with the published tasks. A matching recorded import reuses its
+destinations and finishes missing markers. A changed source, a deleted
+destination or an older import without a recorded fingerprint needs
+manual reconciliation. A raw external `bd` writer does not enforce
+Strand's forwarding markers.
 
 ## Agents and runner
 

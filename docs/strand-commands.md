@@ -1,13 +1,14 @@
 # Which Amythest command should I use?
 
-For the same project you see in a connected Herdr panel, start with
-`amy strand`. For a Beads directory on disk, start with `st`. To find
+For a 2.1 area, start with `amy strand list`. For a connected project
+snapshot, use `amy strand`. For a Beads directory on disk, start with `st`. To find
 the actual agent session behind a local bead, use `strand-herdr`.
 
 | Job | Command | Source |
 | --- | --- | --- |
 | Run the web app, API and optional MCP endpoint | `amythest` | [Go server](../cmd/amythest) |
 | Open the terminal app, use daily notes, or query the configured viewer | `amy` | [Go client](../cmd/amy) |
+| Create a bead, move it or link a prerequisite on a 2.1 server | `amy strand new`, `move`, `link` or equivalent `st server` actions | [Area commands](strand-areas.md) |
 | Inspect or edit a local Beads project, inspect a snapshot, or sync supported fields | `strand` or its alias `st` | [Go CLI](../cmd/strand) |
 | Inspect Herdr sessions and artifacts, edit local session graphs or queue work | `strand-herdr` | [Python command](../herdr/mods/strand/strand.py) in the Amythest repo |
 | Collect Work activity and artifacts | `amythest-collector` | [Go collector](../cmd/amythest-collector) |
@@ -16,6 +17,25 @@ the actual agent session behind a local bead, use `strand-herdr`.
 `bd` is the underlying Beads CLI. Herdr supplies `hc`, `herdr-app` and
 `herdr`. These are separate dependencies. The MCP endpoint is a server
 interface. It has no separate Amythest executable.
+
+## Create a task in a 2.1 area
+
+Use the signed-in CLI. Find the project or strand in `amy strand list`,
+then read its full ID with `amy strand list -bead "$parent"`. Review the
+parent and existing tasks before writing. Use the revision from that read.
+
+```sh
+amy strand new -compact -revision "$rev" -level task -parent "$parent" -title "$title" -status backlog
+amy strand list -bead "$id"
+```
+
+For the second command, set `id` to the first command's `changed` field.
+Check the title and parent before sharing the ID. If a response is lost,
+check the project for an existing match before retrying. See
+[Strand areas](strand-areas.md) for other actions.
+
+For a daily-note task, run `amy capture "Task text"`. Running `amy capture`
+without text opens the interactive prompt.
 
 ## Read a connected project
 

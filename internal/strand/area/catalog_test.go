@@ -4,10 +4,90 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/base698/amythest/internal/kanban/board"
+	"github.com/base698/amythest/internal/strand"
+	"github.com/base698/amythest/internal/strand/migration"
 	"github.com/base698/amythest/internal/strand/store"
 )
+
+func TestParentRestriction(t *testing.T) {
+	a := &Bead{Node: strand.Node{ID: "a", Title: "Proof", Status: "deferred"}, AreaFields: strand.AreaFields{Level: "area"}}
+	p := &Bead{Node: strand.Node{ID: "p", Title: "General", Parent: "a", Status: "closed"}, AreaFields: strand.AreaFields{Level: "project"}}
+	s := &Bead{Node: strand.Node{ID: "s", Parent: "p", Status: "open"}, AreaFields: strand.AreaFields{Level: "strand"}}
+	v := View{byID: map[string]*Bead{"a": a, "p": p, "s": s}}
+	if why := v.parentRestriction(s); !strings.Contains(why, "Proof") || !strings.Contains(why, "archived") {
+		t.Fatalf("must name the outermost restriction first: %q", why)
+	}
+	a.Status = "open"
+	for status, action := range map[string]string{"closed": "Reopen", "discarded": "Restore", "deferred": "Ready"} {
+		p.Status = status
+		if why := v.parentRestriction(s); !strings.Contains(why, "General") || !strings.Contains(why, action) {
+			t.Errorf("%s parent: %q", status, why)
+		}
+	}
+	p.Status, p.Column = "open", "done"
+	if why := v.parentRestriction(s); why != "" {
+		t.Fatal(why)
+	}
+}
+
+func TestCreateInArchivedArea(t *testing.T) {
+	ctx, c, _, _ := testCatalog(t)
+	path := "store-" + randomID()
+	db, err := migration.CreateArea(ctx, filepath.Join(c.dir, path), "a"+randomID()[:10])
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	rows, err := seed(db.Prefix(), HomeArea{Name: "Proof"}, board.Board{
+		Name: "proof", Archived: true, Cards: []board.Card{{
+			ID: "k_demo", Title: "Existing task", Status: board.Ready, Priority: "p2", CreatedAt: now, UpdatedAt: now,
+		}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := db.ImportAreaRows(ctx, rows, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := c.publish(&manifest{Stores: []generation{{Path: path, Snapshot: snap}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := v.Find(v.Find("k_demo").Parent)
+	root := v.Find(project.Parent)
+	add := Change{Revision: v.Revision, Action: "new", Level: "task", Parent: project.ID, Title: "Test Bead", Status: "ready"}
+	wrong := add
+	wrong.Parent = root.ID
+	if _, err := c.Apply(ctx, "user", wrong); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "invalid parent") {
+		t.Fatalf("a task directly under the area is a hierarchy error: %v", err)
+	}
+	_, err = c.Apply(ctx, "user", add)
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "Proof") || !strings.Contains(err.Error(), "archived") {
+		t.Fatalf("missing archive explanation for open project: %v", err)
+	}
+	if after, err := c.Read(); err != nil || after.Revision != v.Revision || after.Find(root.ID).Status != "deferred" {
+		t.Fatal("creation changed the archived area", err)
+	}
+	v, err = c.Apply(ctx, "user", Change{Action: "status", Revision: v.Revision, Bead: root.ID, Status: "ready"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add.Revision = v.Revision
+	v, err = c.Apply(ctx, "user", add)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created := v.Find(v.Changed); created.Parent != project.ID || !created.Claimable || v.Find("k_demo").Status != "deferred" {
+		t.Fatal("resume must allow a direct task and preserve previously deferred tasks")
+	}
+}
 
 func TestNativeArea(t *testing.T) {
 	if testing.Short() {

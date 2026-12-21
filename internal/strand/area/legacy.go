@@ -55,6 +55,9 @@ func (c *Catalog) Legacy() (*Legacy, error) {
 	projected := boardstore.ProjectBoards(v.legacyBoards(), files)
 	for _, b := range inv.Boards {
 		for _, a := range b.Attachments {
+			if m.DeletedCards[a.Card] && v.Find(a.Card) == nil {
+				continue
+			}
 			f, _, err := projected.OpenAttachment(b.ID, a.Card, a.ID)
 			if err != nil {
 				return nil, err

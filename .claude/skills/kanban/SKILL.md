@@ -1,6 +1,6 @@
 ---
 name: kanban
-description: Read and update Amythest board cards through the supported Kanban API. Use Strand to find the exact project and bead, check dependencies, and identify the source board before editing.
+description: Create, read and update Amythest 2.1 beads with amy strand. Find the project, check dependencies and verify changes. Also covers older Kanban board cards.
 ---
 
 # Amythest Strand and board cards
@@ -33,6 +33,35 @@ generated area stores directly.
 * Granted MCP clients can use `strand_list` and `strand_write` with the same
   fields. For an area link use the signed-in Notes base and
   `?tab=browse&area=PARENT&bead=ID`, encoding both values.
+
+### Create a bead in an area
+
+Use the signed-in CLI for a requested server bead. Run `amy strand list` to
+resolve the exact area, project and optional strand. Check existing tasks
+for duplicates. Use the project or strand ID as `parent` for a task. If
+several destinations fit, ask which one to use. Check the parent and its
+ancestors for closed, discarded or deferred states before creating.
+
+```sh
+amy strand list | jq '.nodes[] | select(.level != "task") | {level,id,title,parent,status}'
+amy strand list -bead "$parent" | jq '{revision, bead}'
+```
+
+Set `rev` to that reviewed revision, `title` to the requested title and
+`initial` to `ready`, `backlog` or `triage` as appropriate. Run once.
+
+```sh
+created=$(amy strand new -compact -revision "$rev" -level task \
+  -parent "$parent" -title "$title" -status "$initial") &&
+id=$(printf '%s\n' "$created" | jq -er '.changed') &&
+amy strand list -bead "$id" | jq '.bead | {id,title,level,parent,status,column}'
+```
+
+Verify the returned ID, title and parent before reporting success. Give the
+user the ID and a Browse link using the signed-in Notes base as above.
+After a timeout or conflict, re-read and check for an existing match before
+retrying. Report any access failure plainly. `amy capture "text"` adds a
+daily-note task. Use it only for a requested note capture.
 
 ### Requests for a reviewer
 

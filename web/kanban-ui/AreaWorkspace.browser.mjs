@@ -16,10 +16,15 @@ try {
       hasTouch:mobile, offline:true, serviceWorkers:'block', colorScheme:'dark'})
     const fixture = JSON.parse(readFileSync(new URL('../../internal/strand/area/testdata/robotics.json', import.meta.url)))
     const nodes = fixture.nodes.map(n => node(n.id,n.title,n.parent,n.level,n))
+    const proof = {area:'archived-db',column:'blocked'}
+    nodes.push(node('proof','Proof',undefined,'area',{...proof,status:'deferred'}),
+      node('general','Proof · General','proof','project',proof),
+      node('voices','Better voices','general','task',{...proof,status:'backlog',comments:[{author:'test',text:'Kept history',at:'2026-11-18'}]}))
     const errors = [], writes = []
+    let finishMove
     page.setDefaultTimeout(4500)
     page.on('pageerror', e => errors.push(e.message))
-    await page.route('**/*', route => {
+    await page.route('**/*', async route => {
       const r = route.request(), path = new URL(r.url()).pathname
       if (path === '/kanban/api/session') return route.fulfill({json:{user:'test',areas:true,csrf:'fixture'}})
       if (path === '/kanban/api/strand/areas') {
@@ -27,13 +32,49 @@ try {
           const change = r.postDataJSON()
           assert.equal(r.headers()['x-csrf-token'],'fixture')
           assert.equal(change.revision, 'r'+writes.length)
-          writes.push(change)
           const task = nodes.find(n => n.id===change.bead)
+          if (change.action==='preview-delete') {
+            const items=[task]
+            const children=nodes.filter(n=>n.parent===task.id)
+            if (change.cascade) items.push(...children)
+            const deletion={revision:change.revision, items,cascade:change.cascade,confirm:'checked-'+items.length,
+              moves:change.cascade?[]:children, destination:nodes.find(n=>n.id===task.parent),links:['Outside (y) requires Walk (x)']}
+            if (task.requests?.[0]?.state==='approved' && !task.requests[0].received_at) {
+              deletion.reason='The requesting session “demo” must collect the answer on “Calibrate IMU” (t).\nRelease the active claim on “Walk every direction” (x).'
+              delete deletion.confirm
+            }
+            return route.fulfill({json:{deletion}})
+          }
+          if (change.action==='column') {
+            if (task.id==='voices') return route.fulfill({status:422,body:'invalid area operation: resolve the prerequisite first'})
+            const status={open:'open',working:'in_progress',blocked:'blocked',review:'review',done:'closed'}[change.status]
+            assert.ok(status)
+            if (change.status==='working') await new Promise(resolve=>{finishMove=resolve})
+            Object.assign(task,{column:change.status,status})
+          }
+          writes.push(change)
+          if (change.action==='link') (task.dependencies ||= []).push({type:change.kind,depends_on_id:change.target})
+          if (change.action==='status') {
+            assert.equal(change.status,'ready')
+            Object.assign(task,{status:'open',column:'open'})
+          }
+          if (change.action==='new') {
+            const parent=nodes.find(n=>n.id===change.parent)
+            nodes.push(node('added',change.title,change.parent,change.level,{area:parent.area}))
+          }
+          if (change.action==='close') Object.assign(task,{status:'closed',column:'done'})
+          if (change.action==='reopen') Object.assign(task,{status:'open',column:'open'})
+          if (change.action==='delete') {
+            assert.equal(change.confirm,'checked-2')
+            assert.equal(change.cascade,true)
+            for (const n of nodes.slice()) if (n.parent===task.id||n===task) nodes.splice(nodes.indexOf(n),1)
+          }
           if (change.action === 'move') task.parent = change.parent
           if (change.action === 'ack') task.requests[0].seen_by = 'owner'
           if (change.action === 'decide') Object.assign(task.requests[0],{state:'approved',by:'owner',choice:change.choice})
         }
-        return route.fulfill({json:{nodes,aliases:{k_test:'t'},repositories:{},revision:'r'+writes.length,changed:writes.at(-1)?.bead}})
+        return route.fulfill({json:{nodes,manual_actions:true,column_moves:true,aliases:{k_test:'t'},repositories:{},revision:'r'+writes.length,
+          changed:writes.at(-1)?.action==='delete'?'p':writes.at(-1)?.action==='new'?'added':writes.at(-1)?.bead}})
       }
       if (r.resourceType()==='document') return route.fulfill({body:assets('index.html'),contentType:'text/html'})
       if (path.endsWith('main.js')) return route.fulfill({body:assets('main.js'),contentType:'application/javascript'})
@@ -41,6 +82,7 @@ try {
       return route.fulfill({status:404})
     })
     const button = name => page.getByRole('button',{name,exact:true})
+    const inspector=page.locator('.area-inspector')
     await page.goto(base+'?tab=browse')
     await page.getByText('Robotics',{exact:true}).click()
     await page.getByText('TRAC-E',{exact:true}).click()
@@ -53,6 +95,7 @@ try {
     assert.equal(await page.locator('.strand-node').count(),4)
     await button('Board').click()
     await page.getByText('Calibrate IMU',{exact:true}).click()
+    assert.equal(await page.locator('select[name="parent"] option[value="general"]').count(),0)
     await page.getByLabel('Move to',{exact:true}).selectOption('s')
     await button('Move').click()
     await button('Remove from strand').click()
@@ -61,20 +104,194 @@ try {
     await page.goto(base+'kanban/robotics#card-k_test')
     await page.locator('.area-inspector h2').getByText('Calibrate IMU').waitFor()
     const t = nodes.find(n=>n.id==='t')
-    t.requests = [{id:'req',session:'demo',question:'Where should we begin?',state:'pending',options:['Lab','Staging'],report:'a'.repeat(64)}]
+    t.requests = [{id:'req',session:'demo',author:'test',question:'Where should we begin?',state:'pending',options:['Lab','Staging'],report:'a'.repeat(64)}]
     await button('Reload').click()
     const approve = button('Approve choice')
     await approve.waitFor()
     assert.ok(await approve.isDisabled())
+    assert.equal(await button('Close bead').count(),0)
+    assert.equal(await button('Delete bead…').count(),0)
     assert.equal(await page.getByText('Open full report ↗').getAttribute('href'),'/kanban/_report/'+'a'.repeat(64)+'.html')
     await button('Acknowledge').click()
     await page.getByText('Acknowledged by owner',{exact:false}).waitFor()
+    assert.equal(await button('Close bead').count(),0)
+    assert.equal(await button('Delete bead…').count(),0)
     await page.getByLabel('Staging').check()
     assert.equal(writes.length,3)
     await approve.click()
     await page.getByText('Approved · Staging').waitFor()
     await page.getByText('Awaiting delivery').waitFor()
+    await page.getByText('How to collect in Terminal').click()
+    assert.equal(await inspector.locator('.area-receipt code').textContent(),'amy strand wait -bead t -session demo -request req')
+    await page.getByText('How to collect in Terminal').click()
     assert.deepEqual(writes.slice(2).map(w=>[w.action,w.request,w.choice]),[['ack','req',undefined],['decide','req',2]])
+    await button('Close bead').click()
+    await button('Reopen bead').waitFor()
+    await button('Delete bead…').click()
+    await page.getByText('Deletion blocked').waitFor()
+    const holds = inspector.getByRole('alert')
+    assert.match(await holds.innerText(),/must collect the answer/)
+    assert.match(await holds.innerText(),/Release the active claim/)
+    assert.ok(await button('Delete 1 bead').isDisabled())
+    assert.equal(writes.length,5)
+    if(process.env.AMY_REVIEW_SHOTS) await page.screenshot({path:process.env.AMY_REVIEW_SHOTS+'/holds-'+(mobile?'mobile':'desktop')+'.png'})
+    await button('Cancel').click()
+    t.requests[0].received_at='2026-12-21T13:40:17Z'
+    await button('Reload').click()
+    await inspector.getByText(/Received ·/).waitFor()
+    assert.equal(await inspector.locator('.area-receipt').count(),0)
+    await button('Delete bead…').click()
+    await button('Delete 1 bead').waitFor()
+    assert.ok(await button('Delete 1 bead').isEnabled())
+    await button('Cancel').click()
+    await button('Reopen bead').click()
+    await button('Close bead').waitFor()
+    assert.equal(t.requests[0].state,'approved')
+    assert.equal(t.status,'open')
+    await page.goto(base+'?tab=browse&area=p&bead=s')
+    await button('Delete bead…').click()
+    await button('Delete 1 bead').waitFor()
+    const cascade=page.getByRole('checkbox',{name:/Cascade delete/})
+    assert.ok(!await cascade.isChecked())
+    await cascade.check()
+    await button('Delete 2 beads').waitFor()
+    const preview=page.getByRole('group',{name:'Deletion preview'})
+    await preview.getByText('Walk every direction',{exact:false}).first().waitFor()
+    assert.ok((await preview.innerText()).includes('Outside (y)'))
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    if(process.env.AMY_REVIEW_SHOTS) await page.screenshot({path:process.env.AMY_REVIEW_SHOTS+'/'+(mobile?'mobile':'desktop')+'.png'})
+    await button('Cancel').click()
+    assert.equal(writes.length,6)
+    await button('Delete bead…').click()
+    await cascade.check()
+    await button('Delete 2 beads').click()
+    await page.locator('.area-inspector').waitFor({state:'detached'})
+    assert.equal(writes.length,7)
+    assert.ok(nodes.some(n=>n.id==='y') && !nodes.some(n=>n.id==='x'||n.id==='s'))
+
+    // Open project under a migrated archived area, with a task in the inspector.
+    await page.goto(base+'?tab=browse&area=general&bead=voices')
+    await inspector.getByText('Kept history').waitFor()
+    assert.match(await inspector.innerText(), /Read-only.*Proof is archived/)
+    assert.equal(await button('Edit').count(),0)
+    assert.equal(await button('Delete bead…').count(),0)
+    await button('Close details').click()
+    assert.ok(await button('+ New').isDisabled())
+    assert.match(await page.locator('#area-restriction').innerText(), /Proof is archived.*Ready/)
+    assert.equal(await page.locator('form.strand-trail').count(),0)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    if(process.env.AMY_REVIEW_SHOTS) await page.screenshot({path:process.env.AMY_REVIEW_SHOTS+'/archive-'+(mobile?'mobile':'desktop')+'.png'})
+    await button('View area').click()
+    await inspector.getByText(/Individually deferred tasks/).waitFor()
+    assert.equal(writes.length,7)
+    await page.getByLabel('Set status',{exact:true}).selectOption('ready')
+    await page.locator('#area-restriction').waitFor({state:'detached'})
+    await button('Close details').click()
+    if (!mobile) await page.getByText('Better voices',{exact:true}).click()
+    await button('+ New').click()
+    await page.getByLabel('Title',{exact:true}).fill('Test Bead')
+    await button('Create').click()
+    await inspector.locator('h2').getByText('Test Bead').waitFor()
+    assert.deepEqual(writes.slice(7),[
+      {action:'status',bead:'proof',status:'ready',revision:'r7'},
+      {action:'new',title:'Test Bead',level:'task',parent:'general',status:'ready',revision:'r8'},
+    ])
+    // A rolled-up Done column must still accept children under an open project.
+    const general=nodes.find(n=>n.id==='general')
+    Object.assign(general,{column:'done',status:'open'})
+    await page.goto(base+'?tab=browse&area=general')
+    await button('+ New').click()
+    await button('Cancel').click()
+    for(const status of ['closed','discarded']) {
+      general.status=status
+      await page.reload()
+      await page.locator('#area-restriction').waitFor()
+      assert.match(await page.locator('#area-restriction').innerText(), new RegExp('General is '+status))
+      assert.ok(await button('+ New').isDisabled())
+    }
+    assert.equal(writes.length,9)
+    general.status='open'
+    await page.goto(base+'?tab=browse&area=general')
+    const column = name=>page.locator('[data-column="'+name+'"]')
+    const card = name=>page.locator('article.card').filter({hasText:name})
+    const picker = page.getByLabel('Board column',{exact:true})
+    await card('Test Bead').waitFor()
+    if (mobile) {
+      await card('Test Bead').locator('.card-open').click()
+      await picker.selectOption('working')
+    } else {
+      await card('Test Bead').locator('.card-open').dragTo(column('working').locator('.column-header'))
+    }
+    await column('working').locator('[aria-busy=true]').waitFor({state:'attached'})
+    assert.equal(writes.length,9)
+    if(mobile) assert.equal(await picker.inputValue(),'working')
+    assert.ok(await page.getByText('Moving to Working…').count())
+    if (process.env.AMY_REVIEW_SHOTS) await page.screenshot({path:process.env.AMY_REVIEW_SHOTS+'/moving-'+(mobile?'mobile':'desktop')+'.png'})
+    finishMove()
+    await column('working').locator('[aria-busy=false]').waitFor({state:'attached'})
+    if (mobile) {
+      await picker.selectOption('blocked')
+      await button('Close details').click()
+    } else {
+      // Dropping over an existing task changes column without reparenting.
+      await card('Test Bead').dragTo(card('Better voices'))
+    }
+    await column('blocked').locator('[aria-busy=false]').filter({hasText:'Test Bead'}).waitFor({state:'attached'})
+    assert.equal(nodes.find(n=>n.id==='added').parent,'general')
+    await card('Better voices').locator('.card-open').click()
+    await picker.selectOption('open')
+    await inspector.getByRole('alert').filter({hasText:'resolve the prerequisite first'}).waitFor()
+    assert.equal(await column('blocked').locator('.card').count(),2)
+    assert.equal(writes.length,11)
+    assert.deepEqual(writes.slice(9).map(x=>[x.action,x.status,x.bead]),[['column','working','added'],['column','blocked','added']])
+    if (!mobile) {
+      nodes.push(node('nested','New strand','general','strand', {area:general.area}))
+      await page.reload()
+      await card('Test Bead').dragTo(card('New strand'))
+      await inspector.getByText('Test Bead',{exact:true}).waitFor()
+      assert.deepEqual(writes[11],{action:'move',bead:'added',parent:'nested',revision:'r11'})
+    }
+    nodes.push(node('scan','Scan course','p','strand'),node('gps','Check GPS','scan','task'),
+      node('sibling','Other project','r','project'),node('nav','Calibrate compass','sibling','task'))
+    await page.goto(base+'?tab=browse&area=p&bead=t')
+    const search = inspector.getByRole('combobox',{name:'Search beads'})
+    const scope = inspector.getByLabel('Search scope',{exact:true})
+    const choices = inspector.getByRole('listbox').getByRole('option')
+    const before = writes.length
+    assert.equal(await scope.inputValue(),'project')
+    await search.click()
+    await choices.first().waitFor()
+    assert.deepEqual(await choices.locator('strong').allTextContents(),['Check GPS','Outdoor navigation','Scan course'])
+    assert.ok(await button('Link').isDisabled())
+    if (process.env.AMY_REVIEW_SHOTS) await page.screenshot({path:process.env.AMY_REVIEW_SHOTS+'/picker-'+(mobile?'mobile':'desktop')+'.png'})
+    await search.press('ArrowDown')
+    await search.press('Enter')
+    assert.equal(await search.inputValue(),'Outdoor navigation')
+    assert.ok(await button('Link').isEnabled())
+    await search.fill('compass')
+    assert.ok(await button('Link').isDisabled())
+    await scope.selectOption('area')
+    assert.deepEqual(await choices.locator('strong').allTextContents(),['Calibrate compass'])
+    await search.fill('Better voices')
+    await button('Search all areas').click()
+    assert.equal(await scope.inputValue(),'all')
+    assert.equal(await search.inputValue(),'Better voices')
+    assert.equal(await choices.count(),1)
+    await search.press('Escape')
+    assert.equal(await choices.count(),0)
+    await search.fill('gps')
+    if (mobile) await choices.first().tap()
+    else await choices.first().click()
+    assert.equal(await search.inputValue(),'Check GPS')
+    assert.equal(writes.length,before)
+    await button('Link').click()
+    await inspector.getByRole('button',{name:'Robotics / TRAC-E / Scan course / Check GPS'}).waitFor()
+    assert.deepEqual(writes.slice(before),[{action:'link',bead:'t',target:'gps',kind:'blocks',revision:'r'+before}])
+    await search.click()
+    assert.equal(await choices.filter({hasText:'Check GPS'}).count(),0)
+    await inspector.getByLabel('Link type').selectOption('related')
+    assert.equal(await scope.inputValue(),'project')
+    assert.ok(await button('Link').isDisabled())
     assert.deepEqual(errors,[])
     await page.close()
   }

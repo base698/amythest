@@ -13,7 +13,7 @@ import (
 
 // Named actions target the area API. Flag-only calls retain the Herdr snapshot protocol.
 func runStrand(args []string, out io.Writer) error {
-	if len(args) > 0 && len(args[0]) > 0 && args[0][0] != '-' {
+	if !apiclient.IsAreaHelp(args) && len(args) > 0 && len(args[0]) > 0 && args[0][0] != '-' {
 		return apiclient.RunAreas(context.Background(), args, out)
 	}
 	fs := flag.NewFlagSet("amy strand", flag.ContinueOnError)
@@ -23,6 +23,12 @@ func runStrand(args []string, out io.Writer) error {
 	routes := fs.Bool("routes", false, "list remote Strand handoffs and milestone choices")
 	areas := fs.Bool("areas", false, "include private Browse groups and pins in the project list")
 	project := fs.String("project", "", "exact Strand project to view")
+	if apiclient.IsAreaHelp(args) {
+		fmt.Fprintln(out, apiclient.AreaUsage+"\nProject and snapshot flags for amy strand")
+		fs.SetOutput(out)
+		fs.PrintDefaults()
+		return nil
+	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

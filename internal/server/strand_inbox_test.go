@@ -210,6 +210,11 @@ func TestStrandInboxOptIn(t *testing.T) {
 	if err := errors.Join(os.Mkdir(open, 0755), os.Mkdir(inside, 0700), os.Symlink(f.root, link)); err != nil {
 		t.Fatal(err)
 	}
+	// A private process umask can turn the deliberately open fixture into
+	// a valid inbox. Set the tested permissions after creation.
+	if err := os.Chmod(open, 0755); err != nil {
+		t.Fatal(err)
+	}
 	for _, bad := range []string{"", "relative", open, inside, link, filepath.Join(f.root, "missing"), f.server.cfg.Vault, filepath.Dir(f.view)} {
 		t.Setenv("AMYTHEST_STRAND_INBOX", bad)
 		if mounted() {

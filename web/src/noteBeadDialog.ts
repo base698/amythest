@@ -1,4 +1,4 @@
-import { childLevels } from '../../herdr/mods/strand/levels.js'
+import { childLevels, restrictedParent } from '../../herdr/mods/strand/levels.js'
 import {attach, beadURL, entries, type LinkTarget} from './noteBeads.ts'
 import {pickBead} from './pickBead.ts'
 
@@ -155,7 +155,10 @@ export async function linkNote(base: string, slug: string, section?: string): Pr
             while(n.parent && items.get(n.parent) && names.length<5){n=items.get(n.parent)!; names.unshift(n.title)}
             return names
           }
-          for(const n of nodes) if(n.status!=='discarded' && (!making || n.level!=='task' && n.status!=='closed')) where.add(new Option(path(n).join(' / '),n.id))
+          for (const n of nodes) {
+            if (n.status==='discarded' || (making && (n.level==='task' || restrictedParent(items,n.id)))) continue
+            where.add(new Option(path(n).join(' / '),n.id))
+          }
           where.onchange=()=>{
             level.replaceChildren()
             for(const l of childLevels(items.get(where.value)?.level || 'root')) level.add(new Option(l,l))

@@ -43,6 +43,14 @@ export default class Strand extends View {
     this.folded = new Set();
     this.loadId = this.queryId = 0;
     this.prompt = InputState.new({ placeholder: "Optional first message, sent when the session starts" });
+    this.boardSearch = InputState.new({placeholder:"Find a title or bead ID, including Done"});
+    this.listScroll = ScrollHandle.new();
+    this.searchScroll = ScrollHandle.new();
+    this.boardSearch.on("change",(_,cx)=>{
+      this.searchPage=0;
+      this.searchScroll.scroll_to_item(0);
+      cx.notify();
+    });
     this.areaInput = InputState.new({placeholder:"New bead title"});
     this.areaInput.on("change",(_,cx) => cx.notify());
     this.taskTitle = InputState.new({ placeholder: "Session name (optional)" });
@@ -209,7 +217,11 @@ export default class Strand extends View {
     if (this.serverView) this.remember();
     this.pendingView = null;
     this.returnToServer = this.beadPanel = null;
-    if (project !== this.remote?.project) this.showDone = this.areaExpand = this.directOnly = false;
+    if (project !== this.remote?.project) {
+      this.showDone = undefined;
+      this.areaExpand = this.directOnly = false;
+      this.resetList();
+    }
     const id = ++this.loadId;
     this.revision++;
     this.graph = this.remote = this.serverView = this.activity = null;
@@ -355,7 +367,7 @@ export default class Strand extends View {
     this.summaries = new Map();
     this.pageTo("server", cx);
     this.remote = data;
-    this.showDone = place.done;
+    this.showDone = place.done || undefined;
     this.serverScope(place.scope, cx);
     this.readActivityLinks(cx, data);
     const node = this.serverView.nodes.find(n => n.id === place.bead && !n.child);
@@ -413,6 +425,40 @@ export default class Strand extends View {
     cx.notify();
   }
 
+  resetList() {
+    this.boardSearch.set_value("");
+    this.boardMode = "";
+    this.listPage = this.searchPage = 0;
+    this.listScroll.scroll_to_item(0);
+  }
+
+  toggleDone(cx) {
+    const panel = this.beadPanel, view = this.view;
+    this.showDone = !this.serverView.showDone;
+    this.serverScope(this.scope,cx);
+    this.beadPanel = panel;
+    this.view = this.pendingView = view;
+  }
+
+  previewDelete(cx, cascade=false, parent="") {
+    const data = this.remote, panel = this.beadPanel;
+    if (!data?.manual_actions || !panel || this.saving) return;
+    const args = ["-bead",panel.node.id,...(cascade ? ["-cascade"] : []),...(parent ? ["-parent",parent] : [])];
+    const state = panel.deletion = {args,cascade,parent};
+    cx.notify();
+    cx.spawn(async cx=>{
+      try {
+        const result = await exec(home()+"/bin/amy",["strand","preview-delete",...(data.viewer==="areas"?["-local"]:[]),
+          "-compact","-revision",data.area_revision,...args],{timeout:125000});
+        if (result.code) throw new Error();
+        const plan = JSON.parse(result.stdout);
+        if (plan.revision!==data.area_revision || plan.cascade!==cascade || plan.items?.[0]?.id!==panel.node.id) throw new Error();
+        state.plan = plan;
+      } catch { state.error = "Could not load the deletion preview. Refresh and try again."; }
+      if (this.remote===data && this.beadPanel===panel && panel.deletion===state) cx.notify();
+    });
+  }
+
   areaWrite(cx, action, args) {
     const data = this.remote, scope = this.scope;
     if (!data?.area_revision || this.saving) return;
@@ -423,10 +469,14 @@ export default class Strand extends View {
         if (result.code || !JSON.parse(result.stdout).changed) throw new Error();
         if (this.remote === data) {
           this.areaInput.set_value("");
-          const keep = ["ack","decide"].includes(action) && this.beadPanel?.node.id;
+          const keep = ["ack","decide","close","reopen"].includes(action) && this.beadPanel?.node.id;
+          if (action==="close") this.showDone=true;
           this.readServer(cx,data.project,scope,null,keep ? {key:data.keys?.[data.project], scope, bead:keep, showDone:this.showDone} : null);
         }
-      } catch { this.error = "Could not confirm the change. Refresh before retrying."; }
+      } catch {
+        if (this.beadPanel) this.beadPanel.deletion=null;
+        this.error = "Could not confirm the change. Refresh before retrying.";
+      }
       finally { this.saving = false; cx.notify(); }
     });
   }
@@ -434,7 +484,10 @@ export default class Strand extends View {
   serverScope(scope, cx) {
     this.pendingView = null;
     this.beadPanel = this.canvasPanel = this.routesPanel = this.activityKind = null;
-    if (scope !== this.scope) this.directOnly = this.areaExpand = false;
+    if (scope !== this.scope) {
+      this.directOnly = this.areaExpand = false;
+      this.resetList();
+    }
     this.scope = scope;
     this.serverView = serverScene(this.remote, scope, this.size, this.showDone, this.areaExpand, this.directOnly);
     this.serverView.activity.key = this.remote.keys?.[this.remote.project];
@@ -444,7 +497,7 @@ export default class Strand extends View {
     this.drag = this.owner = null;
     const key = this.remote.keys?.[this.remote.project];
     const saved = key && this.originSpace && readPosition(localStorage, this.originSpace + ":scope:" + key + ":" + scope);
-    if (saved?.key === key && saved?.view && saved.showDone === !!this.showDone) this.view = this.pendingView = saved.view;
+    if (saved?.key === key && saved?.view && saved.showDone === this.showDone) this.view = this.pendingView = saved.view;
     else { this.fit(true); this.measureGraph = true; }
     cx.notify();
   }

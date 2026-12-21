@@ -1,4 +1,4 @@
-import { atLevel, statusText } from "./levels.js";
+import { atLevel, restrictedParent, statusText } from "./levels.js";
 // A server view has no local terminal identities, file targets or operations.
 // Feed only display fields into the shared renderer. Build every browser link
 // from the configured base, never from a URL in the project or its outputs.
@@ -156,14 +156,20 @@ function linkedProject(data, cards = true) {
   return linked.size === 1 ? [...linked][0] : "";
 }
 
-export function serverScene(data, scope, size, showDone = false, expanded = false, direct = false) {
+const largeLevel = 12;
+
+export function serverScene(data, scope, size, showDone, expanded = false, direct = false) {
   const {all, byID, roots, root, parent} = hierarchy(data, scope);
   const activity = serverActivity(data, scope);
   const controller = byID.get(parent?.controller_bead);
   const children = new Set(all.map(n => n.parent));
   const level = atLevel(all,parent?.id || "",expanded,direct);
-  const archived = level.filter(n => n.column === "done" && n.card).length;
-  const visible = level.filter(n => showDone || !archived || n.column !== "done" || !n.card);
+  // Small area graphs should keep completed prerequisites and their arrows.
+  // An explicit Show/Hide choice takes precedence over the size default.
+  showDone ??= !!data.area_root && level.length < largeLevel;
+  const completed = n => n.column === "done" && (data.area_root || n.card);
+  const archived = level.filter(completed).length;
+  const visible = level.filter(n => showDone || !completed(n));
   const ids = new Set(visible.map(n => n.id));
   const href = data.base + "/_strand?view=graph&project=" + enc(data.project);
   const graphURL = data.area_root ? data.base + "/_strand?view=graph&area=" + enc(scope || data.area_root) : href + (scope ? "&scope=" + enc(scope) : "");
@@ -207,7 +213,7 @@ export function serverScene(data, scope, size, showDone = false, expanded = fals
   for (const n of all) {
     const to = branch(n.id);
     for (const from of n.inputs || []) connect(from, to, true);
-    for (const d of n.dependencies || []) if (d.type !== "discovered-from") connect(d.depends_on_id, to, false);
+    for (const d of n.dependencies || []) if (d.type !== "discovered-from" && d.type !== "parent-child") connect(d.depends_on_id, to, false);
   }
   for (const n of all) for (const d of n.dependencies || [])
     if (d.type === "discovered-from") connect(d.depends_on_id, branch(n.id), false);
@@ -235,7 +241,13 @@ export function serverScene(data, scope, size, showDone = false, expanded = fals
     view.scene.width = (cols-1)*DX+W;
     view.scene.height = (Math.ceil(nodes.length/cols)-1)*DY+H;
   }
-  return { ...view, results, nodes, archived, graphURL, goalURL, activity, id:data.project,
+  // Judge density on the whole level so toggling completed work never
+  // switches renderers. Containment is navigation, not a prerequisite.
+  const wires = level.reduce((count,n) => count + (n.inputs?.length || 0) +
+    (n.dependencies || []).filter(d => d.type !== "parent-child").length, 0);
+  const preferList = level.length >= largeLevel && wires * 4 < level.length && !results.length;
+  return { ...view, results, nodes, archived, showDone, preferList, graphURL, goalURL, activity, id:data.project,
+    restriction: data.area_revision ? restrictedParent(byID, parent?.id) : undefined,
     linked: linkedProject(data), board: linkedProject(data, false),
     controller: controller && {id:controller.id, title:controller.title, provider:controller.provider,
       scope:controller.parent === root?.id ? "" : controller.parent || ""},
@@ -290,4 +302,44 @@ export function handoffRoutes(remote, response) {
       href: remote.base + "/_strand?view=graph&project=" + enc(remote.project) + "&routes=" + enc(r.id) };
   });
   return { routes, canConfirm:response.canConfirm, canConfigure:response.canConfigure };
+}
+
+// Search the underlying scope, including hidden Done rows, without changing
+// the visible graph, its viewport, or the inspector. Return a bounded page.
+export function boardRows(data, scene, {query="", expanded=false, direct=false, showDone=scene.showDone, sessions, page=0} = {}) {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const raw = data.nodes, byID = new Map(raw.map(n => [n.id,n]));
+  const visible = new Map(scene.nodes.map(n => [n.id,n]));
+  const level = atLevel(raw, scene.parent?.id || "", expanded || !!terms.length, direct);
+  const parents = new Set(raw.map(n => n.parent));
+  const groups = ["Working","Needs review","Waiting","Ready","Open","Triage","Backlog","Done"];
+  const counts = new Map(), rows = [];
+  for (const n of level) {
+    if (!terms.length && !showDone && n.column === "done" && (data.area_root || n.card)) continue;
+    const parent = byID.get(n.parent)?.title || "";
+    const title = n.title || n.id;
+    const haystack = [title,n.id,parent,n.area_session,n.provider].join(" ").toLowerCase();
+    if (!terms.every(t => haystack.includes(t))) continue;
+    const kind = taskKind(n);
+    const node = visible.get(n.id) || {
+      id:n.id, title, provider:n.provider || n.level || "Bead", child:parents.has(n.id) || n.type==="epic",
+      remoteKind:kind, remoteState:n.blocked ? "Waiting" : statusText(n.column,n.active,n.blocked_count),
+      href:scene.graphURL + "&bead=" + enc(n.id), approvalPending:n.waiting?.some(w=>w.kind==="approval"||w.kind==="review"),
+    };
+    const live = (node.tasks || [n.id]).some(id=>sessions?.get(id)?.status==="working");
+    const group = kind==="done" ? "Done" : kind==="review" ? "Needs review" :
+      kind==="waiting" || n.restart ? "Waiting" : live || kind==="progress" ? "Working" :
+      n.column==="ready" && (!data.area_root || n.claimable) ? "Ready" :
+      n.column==="triage" ? "Triage" : n.column==="backlog" ? "Backlog" : "Open";
+    const prereq = (n.dependencies || []).find(d=>d.type==="blocks" && byID.get(d.depends_on_id)?.column!=="done");
+    const detail = n.request?.state==="pending" ? n.request.question : n.restart ? "Waiting for restart" :
+      prereq ? "Requires " + (byID.get(prereq.depends_on_id)?.title || prereq.depends_on_id) :
+      n.blocked_count ? n.blocked_count + " blocked" : n.area_session || "";
+    counts.set(group,(counts.get(group)||0)+1);
+    rows.push({node,group,detail,parent:parent!==scene.parent?.title ? parent : "",rank:n.rank || 0});
+  }
+  rows.sort((a,b)=>groups.indexOf(a.group)-groups.indexOf(b.group) || a.rank-b.rank ||
+    a.node.title.localeCompare(b.node.title) || a.node.id.localeCompare(b.node.id));
+  const limit=60, pages=Math.max(1,Math.ceil(rows.length/limit)), current=Math.max(0,Math.min(page,pages-1));
+  return {rows:rows.slice(current*limit,(current+1)*limit), counts,total:rows.length,pages,current};
 }

@@ -305,6 +305,9 @@ func New(cfg config.Config) (*Server, error) {
 		slog.Info("auth enabled", "mode", cfg.AuthMode, "protect", cfg.AuthProtect)
 	}
 	s.handler = httpx.GzipMiddleware(s.handler)
+	if s.areas != nil {
+		s.areas.StartPreparation(s.baseCtx, &s.bgWG)
+	}
 	initOK = true
 	return s, nil
 }

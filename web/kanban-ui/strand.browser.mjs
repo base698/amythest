@@ -80,6 +80,10 @@ try {
       return route.fulfill({json:{slug, markdown:slug === 'Tasks/Open-Loops' ? '## Doing\n- Read draft\n## Closed recently\n- Past' : 'Today’s notes'}})
     }
     if (unified && endpoint === '/notes/api/tasks') return route.fulfill({json:[{tasks:[{status:'open',text:'Read the outline',slug:'Demo',line:4,tags:[]}]}]})
+    if (endpoint === 'api/strand/edits' && enabled && url.searchParams.get('project')===project) {
+      if (expired) return route.fulfill({status:401})
+      return route.fulfill({json:{project,project_id:project,revision:'r1',canEdit:true,nodes}})
+    }
     if (endpoint === 'api/strand' && enabled) {
       if (unified && url.searchParams.has('bindings')) return route.fulfill({json:{[project]:'demo'}})
       const key = url.searchParams.get('project')
@@ -132,6 +136,7 @@ try {
     assert.equal(await field('Canvas title').inputValue(), 'Unfinished sketch')
     await page.goForward()
     await panel.waitFor()
+    await button('Expand all').click()
     await pick('wg-stage')
     await panel.getByText('external:docs').waitFor()
     await field('Graph zoom').selectOption('50')
@@ -145,7 +150,6 @@ try {
     await page.goBack()
     assert.equal(query().get('bead'), 'wg-stage')
     await pick('wg-test')
-    await button('Open subgraph (2)').click()
     assert.equal(query().get('scope'), 'wg-test')
     await pick('wg-mac')
     await checkArtifacts()
@@ -163,7 +167,7 @@ try {
     await field('Target').selectOption('wg-stage')
     await panel.getByText(/would make a cycle/).waitFor()
     await field('Target').selectOption('wg-copy')
-    await button('Add link').click()
+    await panel.locator('form.strand-edit').getByRole('button',{name:'Add link',exact:true}).click()
     await button('Graph').click()
     await button('Remove link to wg-copy').waitFor()
     await button('Remove link to wg-copy').click()
@@ -178,6 +182,7 @@ try {
     nodes[5].parent = 'wg-mac'
     await field('Strand project').selectOption(project)
     await page.getByText(/Snapshot changed/).waitFor()
+    await button('Expand all').click()
     await pick('wg-mac')
     assert.equal(await panel.getByLabel('Title').inputValue(), 'Test on macOS again')
     await page.locator('.strand-notice button').click()
@@ -220,7 +225,7 @@ try {
     await panel.waitFor()
     assert.equal(query().get('bead'), 'wg-mac')
     assert.equal(query().get('scope'), 'wg-test')
-    assert.equal(await page.locator('.strand-node').count(), 3)
+    assert.deepEqual(await page.locator('.strand-node').evaluateAll(nodes=>nodes.map(n=>n.dataset.cardId).sort()), ['wg-linux','wg-mac'])
     await checkArtifacts()
     await screenshot()
     await button('Board').click()

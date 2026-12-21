@@ -11,6 +11,15 @@ import (
 	"github.com/base698/amythest/internal/strand"
 )
 
+func TestServerHelp(t *testing.T) {
+	for _, args := range [][]string{{"server", "--help"}, {"server", "new", "-h"}} {
+		var out bytes.Buffer
+		if err := run(t.Context(), args, &out); err != nil || !strings.Contains(out.String(), "amy strand new") {
+			t.Fatalf("help %v: %v, %s", args, err, out.String())
+		}
+	}
+}
+
 func TestRunnerDispatch(t *testing.T) {
 	var out bytes.Buffer
 	for _, args := range [][]string{{"--help"}, {"runner", "--help"}} {

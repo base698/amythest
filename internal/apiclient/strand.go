@@ -28,6 +28,8 @@ type strandCardRef struct {
 }
 
 type StrandNode struct {
+	ManualReason   string              `json:"manual_reason,omitempty"`
+	Rank           int                 `json:"rank,omitempty"`
 	Request        *strand.AreaRequest `json:"request,omitempty"`
 	Restart        bool                `json:"restart,omitempty"`
 	NoteBacklinks  []string            `json:"note_backlinks,omitempty"`
@@ -101,6 +103,7 @@ type StrandDestination struct {
 	Parent string `json:"parent,omitempty"`
 }
 type StrandView struct {
+	ManualActions                 bool                `json:"manual_actions,omitempty"`
 	Discarded                     []StrandDestination `json:"discarded,omitempty"`
 	Destinations                  []StrandDestination `json:"destinations,omitempty"`
 	AreaRoot                      string              `json:"area_root,omitempty"`

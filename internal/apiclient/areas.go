@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/base698/amythest/internal/strand"
@@ -67,18 +68,42 @@ func LocalAreas(ctx context.Context, cfg Config, in *area.Change) (area.View, er
 	return c.Apply(ctx, "local", *in)
 }
 
+// AreaUsage describes the named actions shared by amy strand and st server.
+const AreaUsage = `Strand 2.1 areas (amy strand or st server)
+  amy strand list
+  amy strand list -bead ID
+  amy strand new -compact -revision REV -level task -parent ID -title TITLE -status backlog
+
+Use the project or strand ID as the task parent. Read its current revision
+with list, then use the returned changed ID with list -bead to verify creation.
+Initial task status can be ready, backlog or triage.
+
+Other actions include edit, move, comment, link, unlink, status and claim.
+Use amy strand ACTION -h to see flags.
+`
+
+func IsAreaHelp(args []string) bool {
+	return len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "-help" || args[0] == "--help")
+}
+
 // RunAreas is shared by amy strand and st server. No fallback to an
 // unrelated local Beads checkout when the server is down.
 func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
 		args = []string{"list"}
 	}
+	if IsAreaHelp(args) {
+		_, err := io.WriteString(out, AreaUsage)
+		return err
+	}
 	in := area.Change{Action: args[0]}
 	flags := flag.NewFlagSet("areas", flag.ContinueOnError)
 	repo := flags.String("repo", "", "absolute path of the local Beads repository for select")
-	source := flags.String("source", "", "exact local bead ID to select")
+	source := flags.String("source", "", "exact local bead ID or comma-separated import IDs")
 	sourceRevision := flags.String("source-revision", "", "local st revision for select")
 	local := flags.Bool("local", false, "use the explicitly configured local area catalog")
+	flags.BoolVar(&in.Cascade, "cascade", false, "include descendants in the deletion preview")
+	flags.StringVar(&in.Confirm, "confirm", "", "confirmation from preview-delete")
 	compact := flags.Bool("compact", false, "print only revision and changed ID on success")
 	config := flags.String("config", "", "private cli.yaml")
 	flags.StringVar(&in.Revision, "revision", "", "revision returned by list")
@@ -97,6 +122,12 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	flags.Func("option", "choice for ask (repeatable)", func(s string) error { in.Options = append(in.Options, s); return nil })
 	flags.StringVar(&in.Kind, "kind", "", "blocks, related, note, reference, import, repository, approve or changes")
 	flags.StringVar(&in.Target, "target", "", "target bead, note or repository")
+	if IsAreaHelp(args[1:]) {
+		fmt.Fprint(out, AreaUsage+"\nArea action flags\n")
+		flags.SetOutput(out)
+		flags.PrintDefaults()
+		return nil
+	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -118,7 +149,7 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	var change *area.Change
 	switch in.Action {
 	case "list", "areas", "wait":
-	case "ask", "ack", "decide", "withdraw", "receive", "select", "new", "edit", "status", "claim", "restart", "release", "move", "comment", "link", "unlink":
+	case "close", "reopen", "delete", "preview-delete", "ask", "ack", "decide", "withdraw", "receive", "select", "new", "edit", "status", "claim", "restart", "release", "move", "comment", "link", "unlink":
 		change = &in
 	default:
 		return fmt.Errorf("unknown area command %q", in.Action)
@@ -144,24 +175,45 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 		if errOpen != nil {
 			return errOpen
 		}
-		err = s.SelectTask(ctx, *sourceRevision, strand.BeadRef{Project: in.Target, Bead: *source}, in.Kind == "import", func(n strand.Node, comments []strand.AreaComment) (string, error) {
-			in.Source = &area.SourceTask{ID: n.ID, Title: n.Title}
-			if in.Kind == "import" {
-				in.Source.Description = n.Description
-				in.Source.Acceptance = n.Acceptance
-				in.Source.Priority = n.Priority
-				in.Source.Status = n.Status
-				in.Source.Comments = comments
+		err = s.SelectTasks(ctx, *sourceRevision, in.Target, strings.Split(*source, ","), in.Kind == "import", func(tasks []store.SelectedTask) (map[string]string, error) {
+			sources := make([]area.SourceTask, 0, len(tasks))
+			for _, task := range tasks {
+				n := task.Node
+				src := area.SourceTask{ID: n.ID, Title: n.Title}
+				if in.Kind == "import" {
+					src.Forwarded = task.Destination
+					src.Description = n.Description
+					src.Acceptance = n.Acceptance
+					src.Priority = n.Priority
+					src.Status = n.Status
+					src.Comments = task.Comments
+					src.Dependencies = n.Dependencies
+					src.Labels = n.Labels
+				}
+				sources = append(sources, src)
+			}
+			if len(sources) == 1 {
+				in.Source = &sources[0]
+			} else {
+				in.Sources = sources
 			}
 			result, e := call(ctx, cfg, &in)
 			if e != nil {
-				return "", e
+				return nil, e
 			}
-			if in.Kind == "import" && (result.Changed == "" || result.Aliases[n.ID] != result.Changed) {
-				return "", store.ErrConflict
+			destinations := map[string]string{}
+			if in.Kind == "import" {
+				for _, task := range sources {
+					id := task.ID
+					item := result.Sources[in.Target].Items[id]
+					if item.Fingerprint != task.Fingerprint() || result.Aliases[id] == "" || item.Destination == "" || (item.Destination != result.Aliases[id] && result.Aliases[item.Destination] != result.Aliases[id]) {
+						return nil, store.ErrConflict
+					}
+					destinations[id] = item.Destination
+				}
 			}
 			v = result
-			return v.Changed, nil
+			return destinations, nil
 		})
 	} else {
 		v, err = call(ctx, cfg, change)
@@ -180,6 +232,9 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 			}
 		}
 		return errors.New("unknown bead")
+	}
+	if v.Deletion != nil && *compact {
+		return json.NewEncoder(out).Encode(v.Deletion)
 	}
 	if change != nil && *compact {
 		reply := map[string]string{"revision": v.Revision, "changed": v.Changed}
@@ -245,10 +300,16 @@ func projectAreas(view StrandView, data area.View, project, bead string) (Strand
 	}
 	view.Project = project
 	view.AreaRoot = root.ID
+	view.ManualActions = data.ManualActions
 	view.AreaRevision = data.Revision
 
+	// The catalog is parent-first. A destination is writable only if its
+	// entire path is open, including the area of a migrated board.
+	restricted := map[string]bool{}
 	for _, n := range data.Nodes {
-		if n.Level != "task" && n.Status != "discarded" && n.Status != "closed" && n.Status != "deferred" {
+		if restricted[n.Parent] || n.Status == "discarded" || n.Status == "closed" || n.Status == "deferred" {
+			restricted[n.ID] = true
+		} else if n.Level != "task" {
 			view.Destinations = append(view.Destinations, StrandDestination{ID: n.ID, Level: n.Level, Title: n.Title, Parent: n.Parent})
 		}
 	}
@@ -274,7 +335,7 @@ func projectAreas(view StrandView, data area.View, project, bead string) (Strand
 				col = "ready"
 			}
 		}
-		x := StrandNode{Request: n.LatestRequest(), ID: n.ID, Title: n.Title, Parent: n.Parent, Level: n.Level, Status: n.Status, Type: n.Type,
+		x := StrandNode{ManualReason: n.ManualReason, Rank: n.Priority, Request: n.LatestRequest(), ID: n.ID, Title: n.Title, Parent: n.Parent, Level: n.Level, Status: n.Status, Type: n.Type,
 			Column: col, Blocked: n.Column == "blocked", Dependencies: n.Dependencies, Session: n.Session, Notes: n.Notes,
 			Restart: n.Waiting, Repositories: n.Repositories, NoteBacklinks: n.NoteBacklinks, Claimable: n.Claimable, Active: n.Active, BlockedCount: n.Blocked}
 		if bead == "" {

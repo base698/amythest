@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amythest 2.1 · Review checklist</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#1f2039;--muted:#5e6176;--line:#d5d6e2;--violet:#5436ac;--tint:#eeebfb;--green:#126954;--red:#a02a3d}
+body{margin:0;background:#fbfbfe;color:var(--ink);font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:1130px;margin:auto;padding:0 30px 64px}
+header,.bar,.score,.actions,.tab{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:22px 0;border-bottom:1px solid var(--line);font-weight:650}
+header i{width:17px;height:21px;clip-path:polygon(50% 0,100% 31%,76% 100%,23% 100%,0 31%);background:linear-gradient(58deg,#43208a 48%,#a288ef 49%)}
+header span{margin-left:auto;color:var(--muted);font-size:14px;font-weight:450}
+h1,h2,h3,p{margin:0}
+h1{font:normal clamp(42px,6vw,72px)/1.1 Georgia,serif;letter-spacing:-.045em;margin:33px 0 12px}
+p{max-width:74ch}
+p,small{color:var(--muted)}
+button,select,input,textarea{font:inherit;color:inherit;border:1px solid var(--line);background:white;border-radius:6px;padding:8px 12px;max-width:100%}
+button,select{cursor:pointer;font-size:14px;font-weight:550}
+button:hover{border-color:var(--violet)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #9a87d6;outline-offset:3px}
+.bar{justify-content:space-between;margin:24px 0 12px}
+.score{font-size:14px}
+#progress{display:flex;gap:4px;margin-bottom:32px}
+#progress span{flex:1;height:7px;border-radius:2px;background:#dfdfeb}
+#progress [data-state="Pass"]{background:var(--green)}
+#progress [data-state="Issue"]{background:var(--red)}
+#progress [data-state="Blocked"]{background:#b26600}
+#report{color:white;background:var(--violet);border-color:var(--violet)}
+.grid{display:grid;grid-template-columns:250px minmax(0,1fr);gap:50px}
+nav{align-self:start;position:sticky;top:20px}
+.tab{width:100%;justify-content:space-between;padding:12px 10px;gap:6px;background:none;border-color:transparent;text-align:left}
+.tab[aria-pressed=true]{background:var(--tint);color:var(--violet)}
+.tab span{font-weight:450;font-variant-numeric:tabular-nums}
+h2{font:normal 34px/1.2 Georgia,serif;letter-spacing:-.03em;margin-bottom:8px}
+#instructions{margin-bottom:16px}
+article{padding:21px 0;border-top:1px solid var(--line)}
+h3{font-size:17px;line-height:1.3}
+article p{font-size:15px;margin-top:8px}
+article b{color:var(--green);font-weight:600}
+.actions{margin-top:14px}
+.actions button{padding:6px 15px}
+button[aria-pressed=true]{background:var(--ink);color:white}
+.actions [aria-pressed=true][data-state="Pass"]{background:var(--green)}
+.actions [aria-pressed=true][data-state="Issue"]{background:var(--red)}
+.actions [aria-pressed=true][data-state="Blocked"]{background:#844e0a}
+details{margin-top:10px}
+summary{font-size:14px;cursor:pointer;color:var(--violet)}
+textarea{width:100%;margin-top:10px;resize:vertical}
+#output{margin-bottom:26px;border-left:3px solid var(--violet);padding-left:16px}
+#results{font:14px/1.5 ui-monospace,monospace}
+#next{float:right;color:var(--violet)}
+#setup{padding:15px 0;font-size:15px}
+@media(max-width:780px){
+ main{padding:0 18px 48px}.grid{display:block}nav{display:flex;position:static;overflow:auto;gap:6px;margin-bottom:20px}
+ .tab{flex:none;width:auto;gap:10px;background:white;border-color:var(--line)}
+ header span{margin-left:0}.actions{gap:6px}.actions button{padding:8px 13px}
+ #progress{margin-bottom:18px}h2{font-size:29px}
+}
+</style>
+<main>
+<header><i></i>Amythest 2.1<span>Strand review</span></header>
+<h1>Walk through the release</h1>
+<p>Use a disposable workspace for writes. This checklist runs entirely in this page. Select a result after each check, then copy your review before closing the page.</p>
+<details id="setup"><summary>Set up the test workspace</summary>
+<p>Create a test area with two projects, Reader and Writer. Give Reader a strand, two tasks in it and a direct task. Use a second area for moves. Open the web app and Herdr against the same test catalog. Prepare two disposable Beads repositories for imports. Keep live dispatch off.</p></details>
+<div class="bar"><div id="score" class="score" role="status"></div><button id="report">Review results</button></div>
+<div id="progress" aria-hidden="true"></div>
+<section id="output" hidden>
+<h2>Review notes</h2>
+<p>Select the text and copy it into a note or issue. Reloading this page clears your results.</p>
+<textarea id="results" aria-label="Review results" rows="10" readonly></textarea>
+<button id="select">Select all results</button>
+</section>
+<div class="grid">
+<nav aria-label="Test groups"></nav>
+<section>
+<h2 id="group" tabindex="-1"></h2>
+<p id="instructions"></p>
+<div id="checks"></div>
+<button id="next"></button>
+</section>
+</div>
+</main>
+<script>
+const groups=[
+["Close and delete","Use the same bead in the web inspector and in Herdr. Reload the other view after each action.",[
+["Close and reopen","Add a comment and a prerequisite link. Close the prerequisite in Herdr, then reopen it on the web.","Both clients agree. The ID, links and comment survive. The dependent waits again. A manually closed Backlog item returns to Backlog."],
+["Protect a pending choice","Ask a question on a test task. Acknowledge it, then attempt to close or delete it.","The question stays pending. No choice is inferred. After a response, collect the receipt before deleting."],
+["Cancel a deletion","Preview deletion of a strand. Inspect titles, IDs and links. Turn cascade on, then cancel.","Only the strand is initially selected. The larger count includes all descendants. Cancel changes neither the revision nor the links."],
+["Keep the children","Delete just the strand. Then preview deleting its project and choose Writer to receive the children.","The strand’s tasks move to Reader with their original IDs. Project deletion requires an explicit destination when keeping children."],
+["Delete a subtree","Create a fresh strand with two tasks. Link an outside task to one as a dependent and another as related. Confirm the three-bead cascade.","The preview identifies all three and the affected edges. Both outside tasks survive. Check whether the dependent is now eligible."],
+["Reject a stale confirmation","Preview deletion. In the other client add a comment. Try the original confirmation.","The stale request fails. The bead and the new comment survive. Reload and preview again."]
+]],
+["Large boards","In Herdr, open Strand with ⇧⌘G. Use a sparse board and a separate chain of linked tasks.",[
+["Spot active work","Open a board with 72 tasks, 58 of them complete. Put the active task last in the input. Include a blocker and two ready priorities.","List shows 14 unfinished items with Working at the top. Waiting is visible and higher priority ready work appears first."],
+["Find a completed task","Select an active task, show Done and hide it. Search for a hidden finished task by ID using ⌘F. Clear search.","Toggling Done keeps selection. Search opens the exact completed bead without permanently showing all completed rows. Clearing restores the list page."],
+["Check scale and navigation","Use at least 500 completed tasks. Page forward and open a long title. Switch to Graph and back.","Each list page contains at most 60 rows. Full titles wrap. The correct task and graph position remain available."],
+["Follow a real dependency","Open a 15-task chain, inspect a prerequisite, then switch between Graph and List.","Graph opens by default. Arrows run from prerequisite to dependent. The two views open the same IDs."]
+]],
+["Repositories","Use a disposable checkout with a labeled task A and task B that requires A. Add a comment to A. Read both revisions before each transfer.",[
+["Link without copying","Associate Reader and Writer with one repository. Link a single bead to a second repository. Inspect each side.","No new tasks appear. Both projects see the same repository. One bead can have two repository links."],
+["Reference a task","In a reference-mode repository select a task, edit its title in the checkout and select it again.","The refreshed title appears in Amythest. The repository keeps edit authority and no duplicate task is created."],
+["Refuse partial selection","In import mode select A alone, then B alone. Also try an assigned task and a task with custom metadata.","Each unsafe transfer stops with a reason. No selected source becomes deferred and no partial destination appears."],
+["Import both endpoints","Select A and B together. Open each old ID from both projects. Close A, then reopen A.","The same two tasks appear with labels, comments and criteria. B waits, becomes eligible and waits again. The originals are deferred."],
+["Recover a lost response","Run TestImportLinkedRetry. Compare a changed retry with an unchanged retry after the simulated dropped reply.","The changed retry stops. The matching retry reuses the recorded IDs and finishes forwarding once."],
+["Unlink a project","Unlink Reader from the repository and inspect the imported task through Writer. Try editing the original with st.","The destination remains writable and preserves its history. The original refuses edits through Strand."]
+]],
+["Hierarchy and workflow","Use a project with both direct and nested tasks. Verify board, graph, CLI and terminal behavior.",[
+["Assign a direct task","Use No strand. Assign a direct task to a strand, remove it, then expand all.","The task keeps one ID. The filter count changes correctly. One level and Expand all show the expected branches."],
+["Move between areas","Move a strand with links in both directions to a second area. Open its previous URL. Discard the outside prerequisite, then restore it.","Old IDs still work. History survives. Discarding a prerequisite never makes the waiting task eligible."],
+["Check mixed progress","Claim a ready task. Block a sibling. Try to claim Triage and Backlog tasks.","The parent shows active and blocked counts at once. Neither parked task can be claimed."],
+["Submit to Review","Use the agent workflow to submit a prerequisite to Review. Then close it. Attempt an edit with an old revision.","The dependent waits until closure. A stale edit is refused. Any explicit approval gate still applies."]
+]],
+["Clients and decisions","Use one test session and an unrelated session. Test wide and narrow layouts.",[
+["Focus, Find and capture","Open amy, navigate Browse, find a moved bead by its old ID, then capture a note task.","Focus puts pending questions first. Browse remembers scope. The note stays separate from the bead catalog."],
+["Deliver one decision","Ask with two options and an attached report. Open it, acknowledge, select and approve. Collect with amy strand wait twice.","Only explicit approval records a choice. Only the requesting session collects one receipt. The task remains open."],
+["Request changes","Send a second request. Try an old answer, then request changes with a note. Reconnect the requesting client.","A stale answer fails. The client sees the new feedback and records a single receipt."],
+["Check reports and notes","Open the field guide signed in and signed out. Test its controls at phone width. Link a note and a bead in both directions.","The private report requires sign-in. Its practice controls make no changes. Each side can reach its counterpart through links or backlinks."]
+]],
+["Release checks","Run the last checks on a private rehearsal copy. Record evidence for each. Leave an untested scenario open.",[
+["Verify permissions","Try a write without CSRF, a stale update and manual close or delete with an agent identity.","Every unauthorized action fails and leaves the catalog unchanged. A signed-in reviewer can use permitted manual actions."],
+["Rehearse migration","Compare a fresh inventory against the source copy. Open bookmarked cards, inspect attachments and restart the test server after deleting one migrated card.","Counts reconcile, surviving attachments open and deleted cards stay absent after restart. Restoring the backup recovers the original catalog."],
+["Verify handoffs separately","Use an isolated test launcher. Exercise an explicit order, an absent order, an unmet approval and manual restart.","Only one eligible queued launch runs. A receipt alone never proves execution. Record this separately from decision delivery."]
+]]
+];
+const $=id=>document.getElementById(id);
+const all=groups.flatMap(g=>g[2]);
+const node=(tag,text,cls)=>{
+ const el=document.createElement(tag);
+ if(text!==undefined)el.textContent=text;
+ if(cls)el.className=cls;
+ return el;
+};
+let current=0;
+function summary(){
+ const number=s=>all.filter(x=>x.state===s).length;
+ $('score').replaceChildren(...['Pass','Issue','Blocked'].map((s,i)=>node('strong',number(s)+' '+['passed',number(s)===1?'issue':'issues','blocked'][i])),node('span',number(undefined)+' untested'));
+ $('progress').replaceChildren(...all.map(x=>{const el=node('span');el.dataset.state=x.state||'';return el}));
+ document.querySelectorAll('.tab').forEach((b,i)=>{
+   b.setAttribute('aria-pressed',i===current);
+   const checks=groups[i][2];
+   b.lastChild.textContent=checks.filter(c=>c.state).length+' / '+checks.length;
+ });
+ $('results').value=['Amythest 2.1 review',new Date().toLocaleDateString(),$('score').innerText.replace(/\s+/g,' '),
+  ...groups.flatMap(([name,,items])=>['',name,...items.map(item=>'['+(item.state||'Untested')+'] '+item[0]+(item.note?' — '+item.note:''))])].join('\n');
+}
+function show(i,focus=true){
+ current=i;
+ const [name,help,items]=groups[current];
+ $('group').textContent=name;
+ $('instructions').textContent=help;
+ $('checks').replaceChildren(...items.map(item=>{
+   const el=node('article'),expected=node('p'),actions=node('div',undefined,'actions');
+   expected.append(node('b','Expect '),document.createTextNode(item[2]));
+   actions.role='group'; actions.setAttribute('aria-label',item[0]);
+   for(const label of ['Pass','Issue','Blocked']){
+    const b=node('button',label);
+    b.dataset.state=label;
+    b.setAttribute('aria-pressed',label===item.state);
+    b.onclick=()=>{
+      item.state=item.state===label?undefined:label;
+      for(const a of actions.children)a.setAttribute('aria-pressed',a.dataset.state===item.state);
+      summary();
+    };
+    actions.append(b);
+   }
+   const details=node('details'), note=node('textarea');
+   note.value=item.note||'';note.rows=2;note.setAttribute('aria-label',item[0]+' evidence');
+   note.placeholder='Observed result, test ID or follow-up';
+   note.oninput=()=>{item.note=note.value;summary()};
+   details.append(node('summary','Evidence and notes'),note);details.open=!!item.note;
+   el.append(node('h3',item[0]),node('p',item[1]),expected,actions,details);
+   return el;
+ }));
+ $('next').textContent=i===groups.length-1?'Review results':'Next · '+groups[i+1][0]+' →';
+ summary();
+ if(focus){$('group').focus({preventScroll:true});$('group').scrollIntoView({block:'start'})}
+}
+groups.forEach(([label],i)=>{
+ const b=node('button',label,'tab');b.append(node('span'));b.onclick=()=>show(i);
+ document.querySelector('nav').append(b);
+});
+function report(on){
+ $('output').hidden=!on;
+ $('report').textContent=on?'Hide results':'Review results';
+ if(on){summary();$('output').scrollIntoView()}
+}
+$('next').onclick=()=>current===groups.length-1?report(true):show(current+1);
+$('report').onclick=()=>report($('output').hidden);
+$('select').onclick=()=>{$('results').focus();$('results').select()};
+show(0,false);
+</script>
+</html>

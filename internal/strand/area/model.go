@@ -18,6 +18,7 @@ var ErrInvalid = errors.New("invalid area operation")
 func invalid(reason string) error { return fmt.Errorf("%w: %s", ErrInvalid, reason) }
 
 type Bead struct {
+	ManualReason  string   `json:"manual_reason,omitempty"`
 	NoteBacklinks []string `json:"note_backlinks,omitempty"`
 	strand.Node
 	strand.AreaFields
@@ -35,15 +36,19 @@ type Bead struct {
 }
 
 type View struct {
-	Sources      map[string]Repository `json:"sources,omitempty"`
-	Revision     string                `json:"revision"`
-	Nodes        []*Bead               `json:"nodes"`
-	Aliases      map[string]string     `json:"aliases"`
-	Repositories map[string][]string   `json:"repositories"`
-	Changed      string                `json:"changed,omitempty"`
-	byID         map[string]*Bead
-	modes        map[string]string
-	boards       map[string]board.Board
+	ColumnMoves     bool                  `json:"column_moves,omitempty"`
+	ManualActions   bool                  `json:"manual_actions,omitempty"`
+	Deletion        *Deletion             `json:"deletion,omitempty"`
+	RepositoryBeads map[string][]string   `json:"repository_beads,omitempty"`
+	Sources         map[string]Repository `json:"sources,omitempty"`
+	Revision        string                `json:"revision"`
+	Nodes           []*Bead               `json:"nodes"`
+	Aliases         map[string]string     `json:"aliases"`
+	Repositories    map[string][]string   `json:"repositories"`
+	Changed         string                `json:"changed,omitempty"`
+	byID            map[string]*Bead
+	modes           map[string]string
+	boards          map[string]board.Board
 }
 
 func (v View) Find(id string) *Bead {
@@ -62,6 +67,9 @@ type metadata struct {
 
 func project(m *manifest, revision string) (View, error) {
 	v := View{Revision: revision, Nodes: []*Bead{}, byID: map[string]*Bead{}, Aliases: map[string]string{}, Repositories: map[string][]string{}, modes: map[string]string{}, boards: map[string]board.Board{}}
+	v.ManualActions = true
+	v.ColumnMoves = true
+	v.RepositoryBeads = map[string][]string{}
 	v.Sources = m.Sources
 	for id, repo := range m.Sources {
 		v.modes[id] = repo.Mode
@@ -109,12 +117,22 @@ func project(m *manifest, revision string) (View, error) {
 				v.Aliases[b.Card.ID] = b.ID
 				v.Aliases["am-"+b.Card.ID] = b.ID
 			}
+			if b.Origin != "" {
+				if b.Repositories == nil {
+					b.Repositories = map[string]string{}
+				}
+				b.Repositories[b.Origin] = "import"
+			}
 			for repo, mode := range b.Repositories {
 				if prior := v.modes[repo]; prior != "" && prior != mode {
 					return View{}, store.ErrProject
 				}
 				v.modes[repo] = mode
-				v.Repositories[repo] = append(v.Repositories[repo], b.ID)
+				if b.Level == "project" {
+					v.Repositories[repo] = append(v.Repositories[repo], b.ID)
+				} else {
+					v.RepositoryBeads[repo] = append(v.RepositoryBeads[repo], b.ID)
+				}
 			}
 			v.byID[n.ID] = b
 			v.Nodes = append(v.Nodes, b)
@@ -214,6 +232,13 @@ func project(m *manifest, revision string) (View, error) {
 				p.Blocked++
 			}
 		}
+	}
+	for _, b := range v.Nodes {
+		action := "close"
+		if b.Status == "closed" {
+			action = "reopen"
+		}
+		b.ManualReason = v.manualReason(b, "user", action)
 	}
 	return v, nil
 }

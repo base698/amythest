@@ -33,6 +33,15 @@ test("only direct, unambiguous Strand report links are attachable", () => {
   }
 });
 
+test("old default positions use automatic Done visibility until explicitly changed",()=>{
+  memory.setItem("strand:position:legacy",JSON.stringify({key,showDone:false}));
+  assert.equal(readPosition(memory,"legacy").showDone,undefined);
+  for(const showDone of [true,false,undefined]){
+    writePosition(memory,"legacy",{key,showDone});
+    assert.equal(readPosition(memory,"legacy").showDone,showDone);
+  }
+});
+
 test("positions restore only within a workspace and a verified project list", () => {
   const saved = {key, scope:"group", bead:"task", activity:"", showDone:true, view:{x:1,y:2,z:0.8}};
   writePosition(memory, "a", {...saved, title:"private", id:"private", view:{...saved.view, extra:"private"}});

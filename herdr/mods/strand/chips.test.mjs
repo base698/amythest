@@ -874,3 +874,139 @@ test("area decisions separate acknowledgment, choice, approval and delivery", as
   ui.remote.nodes[1].request.received_at="now";
   assert.match(screen(),/Received · now/);
 });
+
+test("small areas keep completed prerequisites in the graph unless explicitly hidden",async()=>{
+  const data={...project("Alpha",null,0),area_root:"root",area_revision:"r",nodes:[
+    {id:"root",type:"epic",level:"area",title:"Test area"},
+    {id:"p",parent:"root",type:"epic",level:"project",title:"Test"},
+    {id:"a",parent:"p",type:"task",level:"task",title:"Another prereq",column:"done",status:"closed"},
+    {id:"b",parent:"p",type:"task",level:"task",title:"Test bead",column:"in_progress",dependencies:[{type:"blocks",depends_on_id:"a"}]},
+  ]};
+  const {ui,cx,screen}=await atStrand(data);
+  ui.serverScope("p",cx);
+  assert.match(screen(),/Hide 1 done/);
+  assert.deepEqual(ui.scene.wires,[{from:"a",to:"b",handoff:false}]);
+  await tap(ui,cx,"mode-list");
+  assert.ok(ids(ui,cx).includes("list-a"));
+  await tap(ui,cx,"server-done");
+  assert.match(screen(),/Show 1 done/);
+  assert.ok(!ids(ui,cx).includes("list-a"));
+  assert.deepEqual(ui.scene.wires,[]);
+  await tap(ui,cx,"server-done");
+  assert.equal(ui.scene.wires.length,1);
+});
+
+test("Platform list preserves selection and graph position while showing and searching Done",async()=>{
+  const data={...project("Alpha",null,0),area_root:"root",area_revision:"r",nodes:[
+    {id:"root",type:"epic",level:"area",title:"Platform"},
+    ...Array.from({length:72},(_,i)=>({id:"id-"+i,title:"Work "+i,type:"task",level:"task",parent:"root",
+      column:i<58?"done":i===71?"in_progress":"ready",blocked:i===70,claimable:i>=58&&i<70})),
+  ]};
+  const {ui,cx,screen}=await atStrand(data);
+  assert.match(screen(),/14 shown.*Working 1.*Work 71.*Waiting 1.*Work 70.*Ready 12/);
+  const view={x:54,y:-40,z:.85};
+  ui.view=view;
+  await tap(ui,cx,"list-id-71");
+  await tap(ui,cx,"server-done");
+  assert.equal(ui.beadPanel.node.id,"id-71");
+  assert.deepEqual(ui.view,view);
+  await tap(ui,cx,"page-next");
+  assert.equal(ui.listPage,1);
+  ui.boardSearch.set_value("id-37");
+  await tap(ui,cx,"list-id-37");
+  assert.equal(ui.beadPanel.node.id,"id-37");
+  await tap(ui,cx,"clear-board-search");
+  assert.equal(ui.listPage,1);
+  await tap(ui,cx,"server-done");
+  assert.equal(ui.beadPanel.node.id,"id-37");
+  ui.boardSearch.set_value("id-39");
+  await tap(ui,cx,"list-id-39");
+  assert.equal(ui.beadPanel.node.id,"id-39");
+  await tap(ui,cx,"mode-graph");
+  assert.ok(ids(ui,cx).includes("surface"));
+  assert.deepEqual(ui.view,view);
+});
+
+test("a later page keeps a long completed title and selection across graph and list",async()=>{
+  const long="Document all acceptance checks for the release ".repeat(5)+"end of title";
+  const data={...project("Alpha",null,0),area_root:"root",area_revision:"r",nodes:[
+    {id:"root",type:"epic",level:"area",title:"Scale"},
+    ...Array.from({length:600},(_,i)=>({id:"closed-"+i,rank:i,title:i===85?long:"Task "+i,
+      type:"task",level:"task",parent:"root",column:"done",status:"closed"})),
+  ]};
+  const {ui,cx,screen}=await atStrand(data);
+  await tap(ui,cx,"server-done");
+  await tap(ui,cx,"page-next");
+  assert.ok(screen().includes(long));
+  await tap(ui,cx,"list-closed-85");
+  await tap(ui,cx,"mode-graph");
+  assert.equal(ui.beadPanel.node.id,"closed-85");
+  await tap(ui,cx,"mode-list");
+  assert.equal(ui.listPage,1);
+  assert.ok(ids(ui,cx).includes("list-closed-85"));
+});
+
+test("a real dependency chain starts on Graph with matching inspector IDs in List",async()=>{
+  const data={...project("Alpha",null,0),area_root:"root",area_revision:"r",nodes:[
+    {id:"root",type:"epic",level:"area",title:"Chain"},
+    ...Array.from({length:15},(_,i)=>({id:"t-"+i,title:"Task "+i,type:"task",level:"task",parent:"root",
+      column:"ready",dependencies:i?[{type:"blocks",depends_on_id:"t-"+(i-1)}]:[]})),
+  ]};
+  const {ui,cx}=await atStrand(data);
+  assert.ok(ids(ui,cx).includes("surface"));
+  assert.equal(ui.scene.wires.length,14);
+  assert.deepEqual(ui.scene.wires[0],{from:"t-0",to:"t-1",handoff:false});
+  ui.inspectServer(ui.serverView.nodes.find(n=>n.id==="t-0"),cx);
+  await tap(ui,cx,"mode-list");
+  assert.equal(ui.beadPanel.node.id,"t-0");
+  await tap(ui,cx,"list-t-1");
+  await tap(ui,cx,"mode-graph");
+  assert.equal(ui.beadPanel.node.id,"t-1");
+});
+
+test("an archived area keeps its open General project readable without offering creation",async()=>{
+  const data={...project("Alpha",null,0),manual_actions:true,area_root:"a",area_revision:"r",nodes:[
+    {id:"a",type:"epic",level:"area",title:"Proof",status:"deferred"},
+    {id:"p",type:"epic",level:"project",parent:"a",title:"General",status:"open",column:"ready",blocked:true},
+    {id:"t",type:"task",level:"task",parent:"p",title:"Better voices",status:"backlog",column:"backlog",blocked:true},
+  ]};
+  const {ui,cx,screen}=await atStrand(data);
+  assert.match(screen(),/Proof is archived/);
+  ui.serverScope("p",cx);
+  assert.match(screen(),/Proof is archived.*No strand/);
+  assert.ok(!ids(ui,cx).includes("new-task"));
+  ui.inspectServer(ui.serverView.nodes[0],cx);
+  assert.match(screen(),/Read-only · Proof is archived/);
+  assert.ok(!ids(ui,cx).includes("delete-bead"));
+  ui.remote.nodes[0].status="open";
+  ui.serverScope("p",cx);
+  assert.ok(ids(ui,cx).includes("new-task"));
+});
+
+test("manual actions preview the exact server revision and cancel without writing",async()=>{
+  const data={...project("Alpha",null,0),manual_actions:true,area_root:"a",area_revision:"r",nodes:[
+    {id:"a",type:"epic",level:"area",title:"Platform"},
+    {id:"p",type:"epic",level:"project",parent:"a",title:"Lab",status:"open",column:"ready"},
+  ]};
+  const {ui,cx,screen}=await atStrand(data);
+  ui.inspectServer(ui.serverView.nodes[0],cx);
+  const writes=[];
+  ui.areaWrite=(_,action,args)=>writes.push([action,...args]);
+  await tap(ui,cx,"manual-close");
+  ui.remote.nodes[1].status="closed";
+  await tap(ui,cx,"manual-reopen");
+  assert.deepEqual(writes,[["close","-bead","p"],["reopen","-bead","p"]]);
+  const plan={revision:"r",cascade:false,items:[{id:"p",title:"Lab"}],confirm:"one"};
+  await tap(ui,cx,"delete-bead");
+  await reply(server.calls[0],plan);
+  await tap(ui,cx,"delete-cancel");
+  assert.equal(writes.length,2);
+  await tap(ui,cx,"delete-bead");
+  await reply(server.calls[0],plan);
+  await tap(ui,cx,"delete-cascade");
+  assert.ok(!ids(ui,cx).includes("delete-confirm"));
+  await reply(server.calls[0],{...plan,cascade:true,items:[...plan.items,{id:"c",title:"Delivery"}],links:["Outside depends on Delivery"],confirm:"two"});
+  assert.match(screen(),/Delete 2 beads.*Delivery c.*Outside depends on Delivery/);
+  await tap(ui,cx,"delete-confirm");
+  assert.deepEqual(writes[2],["delete","-bead","p","-cascade","-confirm","two"]);
+});

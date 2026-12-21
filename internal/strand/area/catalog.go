@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,10 +29,14 @@ type generation struct {
 	store.Snapshot
 }
 type manifest struct {
-	Sources map[string]Repository `json:"sources,omitempty"`
-	Stores  []generation
+	DeletedCards map[string]bool       `json:"deleted_cards,omitempty"`
+	Sources      map[string]Repository `json:"sources,omitempty"`
+	Stores       []generation
 }
-type Catalog struct{ dir string }
+type Catalog struct {
+	dir   string
+	spare chan emptyArea
+}
 
 func Open(dir string) (*Catalog, error) {
 	real, err := filepath.EvalSymlinks(dir)
@@ -41,7 +47,7 @@ func Open(dir string) (*Catalog, error) {
 	if err != nil || !filepath.IsAbs(real) || !fi.IsDir() || fi.Mode().Perm()&0077 != 0 {
 		return nil, store.ErrProject
 	}
-	return &Catalog{real}, nil
+	return &Catalog{dir: real}, nil
 }
 
 func (c *Catalog) read() (*manifest, View, error) {
@@ -125,18 +131,91 @@ func randomID() string {
 	return hex.EncodeToString(b[:])
 }
 
-func (c *Catalog) create(ctx context.Context, m *manifest) (*generation, *store.Store, error) {
-	path := "store-" + randomID()
-	p, err := migration.CreateArea(ctx, filepath.Join(c.dir, path), "a"+randomID()[:10])
+type emptyArea struct {
+	dir      string
+	snapshot store.Snapshot
+	err      error
+}
+
+// StartPreparation is called once, before serving requests. The unbuffered
+// handoff keeps just one empty, independently initialized database in reserve.
+// It contains no user data and is never referenced by the live manifest.
+func (c *Catalog) StartPreparation(ctx context.Context, wg *sync.WaitGroup) {
+	c.spare = make(chan emptyArea)
+	wg.Go(func() {
+		defer close(c.spare)
+		for ctx.Err() == nil {
+			initCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			blank := c.prepare(initCtx)
+			cancel()
+			if blank.err != nil && ctx.Err() == nil {
+				slog.Warn("Could not prepare an empty area", "error", blank.err)
+			}
+			select {
+			case c.spare <- blank:
+				// Only the recipient can move or remove this directory now.
+			case <-ctx.Done():
+				if blank.dir != "" {
+					_ = os.RemoveAll(blank.dir)
+				}
+				return
+			}
+		}
+	})
+}
+
+func (c *Catalog) prepare(ctx context.Context) (out emptyArea) {
+	dir, err := os.MkdirTemp(c.dir, ".prepare-area-")
 	if err != nil {
-		return nil, nil, err
+		return emptyArea{err: err}
+	}
+	defer func() {
+		if out.err != nil {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	p, err := migration.CreateArea(ctx, filepath.Join(dir, "db"), "a"+randomID()[:10])
+	if err != nil {
+		return emptyArea{err: err}
 	}
 	snap, err := p.Read(ctx)
 	if err != nil {
+		return emptyArea{err: err}
+	}
+	if len(snap.Nodes) != 0 || snap.ProjectID == "" {
+		return emptyArea{err: store.ErrProject}
+	}
+	return emptyArea{dir: dir, snapshot: snap}
+}
+
+func (c *Catalog) takeEmpty(ctx context.Context) (emptyArea, error) {
+	if c.spare != nil {
+		select {
+		case blank, ok := <-c.spare:
+			if !ok {
+				return emptyArea{}, context.Canceled
+			}
+			if blank.err == nil {
+				return blank, nil
+			}
+			// Retry a transient preparation failure on demand.
+		case <-ctx.Done():
+			return emptyArea{}, ctx.Err()
+		}
+	}
+	blank := c.prepare(ctx)
+	return blank, blank.err
+}
+
+func (c *Catalog) create(ctx context.Context, m *manifest, blank emptyArea) (*generation, *store.Store, error) {
+	path := "store-" + randomID()
+	dst := filepath.Join(c.dir, path)
+	if err := os.Rename(filepath.Join(blank.dir, "db"), dst); err != nil {
 		return nil, nil, err
 	}
-	m.Stores = append(m.Stores, generation{Path: path, Snapshot: snap})
-	return &m.Stores[len(m.Stores)-1], p.Store, nil
+	m.Stores = append(m.Stores, generation{Path: path, Snapshot: blank.snapshot})
+	s, err := store.Open(ctx, dst)
+	return &m.Stores[len(m.Stores)-1], s, err
 }
 
 func (c *Catalog) stage(ctx context.Context, m *manifest, area string) (*generation, *store.Store, error) {

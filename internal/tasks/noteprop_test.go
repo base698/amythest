@@ -16,9 +16,7 @@ func TestSetNotePropertyAtVersionWritesAndReindexesOnce(t *testing.T) {
 	}
 	original := []byte("---\nstatus: active\n---\nBody text.\n")
 	path := filepath.Join(root, "Project.md")
-	if err := os.WriteFile(path, original, 0o640); err != nil {
-		t.Fatal(err)
-	}
+	writeGroupReadableNote(t, path, original)
 	reindexed := 0
 	err = SetNotePropertyTypedAtVersionAndReindex(root, "Project.md", "status", "done", "string", FileVersion(original), func() error {
 		reindexed++

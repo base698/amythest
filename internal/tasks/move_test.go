@@ -12,9 +12,7 @@ func TestMoveTaskToBoardReplacesOpenCheckboxWithReferenceAfterCardCreation(t *te
 	root := tempVaultDir(t)
 	path := filepath.Join(root, "Project.md")
 	original := []byte("# Project\n\n  - [ ] Ship release 📅 2026-08-20 #launch\n")
-	if err := os.WriteFile(path, original, 0o640); err != nil {
-		t.Fatal(err)
-	}
+	writeGroupReadableNote(t, path, original)
 	created := 0
 	var received Task
 	err := MoveTaskToBoardInFileAndReindex(root, "Project.md", MoveTaskInput{

@@ -1,10 +1,10 @@
-import { childLevels } from "./levels.js";
+import { childLevels, restrictedParent, restrictionText } from "./levels.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { closeOverlay, props, pickFiles, pickFolder, focused } from "herdr";
 import { TYPES, basename, gateReady, statusOf, beadActivity, isTest, testBoard, hierarchy, ancestors, jumpLabel, strandArtifactLink } from "./graph.js";
 import { displayStatus, drawing, icon, when } from "./draw.js";
-import { strandGraph } from "./server.js";
+import { boardRows, strandGraph } from "./server.js";
 import { areaURL, browseAreas, spaceLabel, workspaceReviews } from "./workspace.js";
 
 const row = () => h_flex().items_center().flex_none();
@@ -752,9 +752,48 @@ function decisionPanel(ui, c, bead) {
   return card;
 }
 
+function manualActions(ui,c,bead) {
+  const panel=ui.beadPanel, state=panel.deletion;
+  const box=v_flex().gap(7);
+  const action=bead.status==="closed"?"reopen":"close";
+  if (!state) {
+    if (bead.manual_reason) box.child(div().text_color(c.muted).child(bead.manual_reason));
+    else box.child(button(c,"manual-"+action,action==="close"?"Close bead":"Reopen bead",
+      cx=>ui.areaWrite(cx,action,["-bead",bead.id])));
+    if (bead.level!=="area") box.child(button(c,"delete-bead","Delete bead…",cx=>ui.previewDelete(cx)).text_color(c.orange));
+    return box;
+  }
+  const plan=state.plan;
+  box.child(button(c,"delete-cancel","Cancel",()=>{panel.deletion=null;}));
+  if (!plan) return box.child(div().child(state.error||"Checking affected beads…"));
+  const count=number(plan.items.length,"bead");
+  box.child(div().font_semibold().text_color(c.orange).child(plan.reason?"Deletion blocked":"Delete "+count+"?"));
+  if (plan.reason) box.children(plan.reason.split("\n").map(reason=>div().text_color(c.orange).child(reason)));
+  if (bead.level!=="task") box.child(button(c,"delete-cascade",state.cascade?"✓ Cascade delete":"Cascade delete",
+    cx=>ui.previewDelete(cx,!state.cascade),state.cascade));
+  const affected=item=>v_flex().gap(2).child(div().child(item.title)).child(div().text_size(11).text_color(c.muted).child(item.id));
+  box.children(plan.items.map(affected));
+  if (plan.moves?.length) {
+    box.child(div().font_medium().child(plan.destination?"Move to "+plan.destination.title:"Keep these children"));
+    box.children(plan.moves.map(affected));
+    if (bead.level==="project") box.children((ui.remote.destinations||[])
+      .filter(p=>p.parent===bead.parent && p.level==="project" && p.id!==bead.id)
+      .map(p=>button(c,"keep-in-"+p.id,"Move to "+p.title,cx=>ui.previewDelete(cx,false,p.id),p.id===state.parent)));
+  }
+  if (plan.links?.length) box.child(div().font_medium().child("Links that would be removed"))
+    .children(plan.links.map(link=>div().text_size(12).child(link)));
+  if (!plan.reason && plan.confirm) box.child(div().child("This cannot be undone. Notes stay unchanged."))
+    .child(button(c,"delete-confirm","Delete "+count,cx=>{
+      if (panel===ui.beadPanel && state===panel.deletion && plan.revision===ui.remote.area_revision)
+        ui.areaWrite(cx,"delete",[...state.args,"-confirm",plan.confirm]);
+    }).text_color(c.orange));
+  return box;
+}
+
 function beadRail(ui, c) {
   const {node, matches, files, loading, error, opening, reader} = ui.beadPanel;
   const bead = ui.remote?.area_revision && ui.remote.nodes.find(n => n.id === node.id);
+  const held = bead && restrictedParent(new Map(ui.remote.nodes.map(n => [n.id,n])), bead.parent);
   const {kind, state, status} = displayStatus(node, ui.activity?.sessions, c);
   return v_flex().min_h(0).border_l_1().border_color(c.border).bg(c.surface)
     .when(ui.width > 580, d => d.w(340).flex_none()).when(ui.width <= 580, d => d.flex_1())
@@ -765,14 +804,18 @@ function beadRail(ui, c) {
       .child(button(c, "bead-close", "", () => { ui.beadPanel = null; }, false, "x")))
     .child(v_flex().id("selected-" + node.id).flex_1().min_h(0).overflow_y_scrollbar().gap(10).p(14)
       .child(div().child(node.title).font_semibold().text_size(16))
-      .when(!!bead?.request, d=>d.child(decisionPanel(ui,c,bead)))
-      .when(!!bead && bead.request?.state!=="pending",d=>d
+      .when(!!held, d=>d.child(div().text_color(c.muted).child("Read-only · "+restrictionText(held))))
+      .when(!!bead?.request && !held, d=>d.child(decisionPanel(ui,c,bead)))
+      .when(!!bead && !held && ui.remote.manual_actions && bead.request?.state!=="pending",d=>d.child(manualActions(ui,c,bead)))
+      .when(!!bead && !held && !ui.remote.manual_actions,d=>d.child(div().text_color(c.muted).child("Manual close and delete need an updated client and area server.")))
+      .when(!!bead && !ui.beadPanel.deletion && bead.request?.state!=="pending",d=>d
         .children((bead.note_backlinks||[]).map(note=>text("Linked from · "+note).text_color(c.muted)))
         .children(Object.entries(bead.repositories||{}).map(([r,m])=>text(r+" · "+m).text_color(c.muted)))
-        .children((bead.notes||[]).map(note=>text("Note · "+note).text_color(c.muted)))
+        .children((bead.notes||[]).map(note=>text("Note · "+note).text_color(c.muted))))
+      .when(!!bead && !held && !ui.beadPanel.deletion && bead.request?.state!=="pending",d=>d
         .when(!!bead.claimable,d=>d.child(button(c,"area-claim",bead.restart?"Restart":"Claim",cx=>ui.areaWrite(cx,bead.restart?"restart":"claim",["-bead",node.id,"-session","herdr:"+ui.originSpace]))))
         .when(bead.status==="in_progress",d=>d.child(button(c,"area-release","Release",cx=>ui.areaWrite(cx,"release",["-bead",node.id]))))
-        .when(bead.status==="review" || bead.status==="in_progress",d=>d.child(button(c,"area-review",bead.status==="review"?"Close as Done":"Send to Review",cx=>ui.areaWrite(cx,"status",["-bead",node.id,"-status",bead.status==="review"?"close":"done"]))))
+        .when((bead.status==="review" && !ui.remote.manual_actions) || bead.status==="in_progress",d=>d.child(button(c,"area-review",bead.status==="review"?"Close as Done":"Send to Review",cx=>ui.areaWrite(cx,"status",["-bead",node.id,"-status",bead.status==="review"?"close":"done"]))))
         .child(moveTargets(ui,c,bead))
         .when(!!ui.remote.base,d=>d.child(button(c,"area-manage","Edit in Amythest ↗",cx=>ui.openServerURL(node.href,cx))))
         .when(bead.status!=="in_progress",d=>d.child(button(c,"area-discard","Discard",cx=>ui.areaWrite(cx,"status",["-bead",node.id,"-status","discard"])))))
@@ -935,6 +978,45 @@ function projectBrowser(ui, c, data) {
 
 // Only explicit local matches open the native inspector. Server-supplied
 // terminal commands and paths are never used to jump to a session.
+function boardList(ui,c) {
+  const query=ui.boardSearch.value(), searching=!!query.trim();
+  const key=searching?"searchPage":"listPage", scroll=searching?ui.searchScroll:ui.listScroll;
+  const {rows,counts,current,pages,total}=boardRows(ui.remote,ui.serverView,{
+    query,page:ui[key],expanded:ui.areaExpand,direct:ui.directOnly,showDone:ui.showDone,sessions:ui.activity?.sessions,
+  });
+  const move=page=>{ui[key]=page;scroll.scroll_to_item(0);};
+  const tools=row().h(46).gap(8).px(14)
+    .child(icon("search",c.muted))
+    .child(Input.new(ui.boardSearch).min_w(0).flex_1().h(32).text_color(c.foreground))
+    .when(searching,d=>d.child(button(c,"clear-board-search","Clear",()=>ui.boardSearch.set_value(""))))
+    .child(text(total+" shown").text_color(c.muted))
+    .when(current>0,d=>d.child(button(c,"page-prev","Previous",()=>move(current-1))))
+    .when(pages>1,d=>d.child(text((current+1)+" / "+pages)))
+    .when(current+1<pages,d=>d.child(button(c,"page-next","Next",()=>move(current+1))));
+  const list=v_flex().id(searching?"board-matches":"board-rows").flex_1().min_h(0)
+    .overflow_y_scrollbar().track_scroll(scroll).px(14).pb(16);
+  let last="";
+  for (const {node,group,detail,parent} of rows) {
+    if (group!==last) {
+      const ink=group==="Working"?c.blue:group==="Waiting"||group==="Needs review"?c.orange:
+        group==="Ready"?c.graphInk:group==="Done"?c.mint:c.muted;
+      list.child(row().h(34).gap(8).text_color(ink).child(div().size(7).rounded_full().bg(ink))
+        .child(text(group).font_semibold()).child(text(String(counts.get(group))).text_size(12)));
+      last=group;
+    }
+    const hint=[parent,detail].filter(Boolean).join("   /   ");
+    list.child(row().id("list-"+node.id).gap(10).py(9).px(10).border_b_1().border_color(c.border)
+      .bg(ui.beadPanel?.node.id===node.id?c.selected:c.surface).cursor_pointer().hover(s=>s.bg(c.hover))
+      .tooltip(node.title+" · "+node.id).on_click((_,cx)=>ui.inspectServer(node,cx))
+      .child(v_flex().min_w(0).flex_1().gap(4).child(div().font_medium().child(node.title))
+        .when(!!hint,d=>d.child(div().text_color(c.muted).text_size(12).child(hint))))
+      .when(node.child,d=>d.child(button(c,"drill-"+node.id,"Open ›",cx=>ui.serverScope(node.id,cx))))
+      .when(!node.child && ui.width>820,d=>d.child(text(displayStatus(node,ui.activity?.sessions,c).state).text_size(12).text_color(c.muted))));
+  }
+  if (!total) list.child(div().p(16).text_color(c.muted).child(searching?"No matching beads.": "No visible beads. Search to include completed work."));
+  return v_flex().flex_1().min_h(0).min_w(0).child(tools).child(list);
+}
+
 function serverPanel(ui, c) {
   const data = ui.remote, scene = ui.serverView;
   const top = row().h(58).px(18).gap(10).border_b_1().border_color(c.border)
@@ -954,27 +1036,33 @@ function serverPanel(ui, c) {
   if (!data) return panel.child(text(ui.error || "Opening Strand…").m(22).text_color(ui.error ? c.orange : c.muted));
   if (!scene) return panel.child(projectBrowser(ui, c, data));
   const files = scene.results;
+  const list = ui.boardMode ? ui.boardMode==="list" : scene.preferList;
   if (data.area_revision && scene.parent) {
     const p=scene.parent;
-    if (p.level!=="area") panel.child(moveTargets(ui,c,p));
-    if (data.discarded?.length) {
+    const held=scene.restriction;
+    if (!held && p.level!=="area") panel.child(moveTargets(ui,c,p));
+    if (!held && data.discarded?.length) {
       panel.child(button(c,"area-discarded","Discarded · "+data.discarded.length,cx=>{ui.showDiscarded=!ui.showDiscarded;cx.notify()},!!ui.showDiscarded));
       if (ui.showDiscarded) panel.child(v_flex().id("discarded-list").max_h(180).overflow_y_scrollbar()
         .children(data.discarded.map(n=>button(c,"restore-"+n.id,"Restore "+n.title,cx=>ui.areaWrite(cx,"status",["-bead",n.id,"-status","restore"])))));
     }
     panel.child(row().h(42).px(14).gap(8)
+      .when(!!held,d=>d.child(text(restrictionText(held)).text_color(c.muted).flex_1().tooltip(restrictionText(held))))
+      .when(!held,d=>d
       .child(Input.new(ui.areaInput).flex_1().h(32).text_color(c.foreground))
       .children(childLevels(p.level).map(level => button(c,"new-"+level,"+ "+level,cx => {
         const name=ui.areaInput.value().trim();
         if (name) ui.areaWrite(cx,"new",["-level",level,"-title",name,"-parent",p.id]);
-      })))
+      }))))
       .when(p.level==="project",d=>d.child(button(c,"direct","No strand · "+data.nodes.filter(n=>n.parent===p.id && n.level==="task").length,cx=>{ui.directOnly=!ui.directOnly;ui.serverScope(ui.scope,cx)},!!ui.directOnly)))
-      .when(!!p.claimable,d=>d.child(button(c,"coordinate","Coordinate",cx=>ui.areaWrite(cx,"claim",["-bead",p.id,"-session","herdr:"+ui.originSpace]))))
-      .when(p.status==="in_progress",d=>d.child(button(c,"release-parent","Release",cx=>ui.areaWrite(cx,"release",["-bead",p.id])))));
+      .when(!held && !!p.claimable,d=>d.child(button(c,"coordinate","Coordinate",cx=>ui.areaWrite(cx,"claim",["-bead",p.id,"-session","herdr:"+ui.originSpace]))))
+      .when(!held && p.status==="in_progress",d=>d.child(button(c,"release-parent","Release",cx=>ui.areaWrite(cx,"release",["-bead",p.id])))));
   }
-  return panel.child(activityBar(ui, c)).child(row().h(48).px(16).gap(10).border_b_1().border_color(c.border)
+  return panel.child(activityBar(ui, c)).child(row().id("server-tools").overflow_x_scroll().h(48).px(16).gap(10).border_b_1().border_color(c.border)
     .child(button(c, "server-back", "← " + (ui.scope ? "Parent" : ui.hasAreas ? "Areas" : "Projects"), cx => ui.serverBack(cx)))
-    .child(text(scene.title).font_semibold().flex_1().min_w(0).text_size(15))
+    .child(text(scene.title).font_semibold().flex_1().min_w(80).text_size(15))
+    .child(button(c,"mode-list","List",()=>{ui.boardMode="list";},list))
+    .child(button(c,"mode-graph","Graph",()=>{ui.boardMode="graph";},!list))
     .when(!!scene.controller, d => d.child(button(c, "server-controller", "Controller · " + scene.controller.title, cx => {
       const {scope, id} = scene.controller;
       if (scope !== ui.scope) ui.serverScope(scope, cx);
@@ -984,8 +1072,8 @@ function serverPanel(ui, c) {
     .when(!!scene.goalURL, d => d.child(button(c, "group-goal", "Open goal ↗", cx => ui.openServerURL(scene.goalURL, cx), true)))
     .when(!!scene.linked, d => d.child(button(c, "linked", "Open " + scene.linked, cx => ui.readServer(cx, scene.linked), false, "graph")))
     .when(!!scene.board, d => d.child(button(c, "server-cards", scene.board + " cards", cx => ui.readServer(cx, scene.board))))
-    .when(!!scene.archived, d => d.child(button(c, "server-done", (ui.showDone ? "Hide " : "Show ") + scene.archived + " done",
-      cx => { ui.showDone = !ui.showDone; ui.serverScope(ui.scope, cx); }, !!ui.showDone)))
+    .when(!!scene.archived, d => d.child(button(c, "server-done", (scene.showDone ? "Hide " : "Show ") + scene.archived + " done",
+      cx => ui.toggleDone(cx), scene.showDone)))
     .when(scene.nodes.some(n => !n.child) || !!ui.currentBead(data.project), d => d.child(button(c, "canvases", "Canvas", cx => {
       if (ui.canvasPanel) ui.canvasPanel = null;
       else ui.openDrawingFor(cx, ui.beadPanel?.node.id || ui.currentBead(data.project));
@@ -997,7 +1085,7 @@ function serverPanel(ui, c) {
     .child(button(c,"server-expand",ui.areaExpand?"One level":"Expand all",cx=>{ui.areaExpand=!ui.areaExpand;ui.directOnly=false;ui.serverScope(ui.scope,cx)},!!ui.areaExpand))
     .when(!!data.base,d=>d.child(button(c, "server-web", "Open in Amythest ↗", cx => ui.openServerURL(scene.graphURL, cx)))))
     .child(h_flex().flex_1().min_h(0).items_stretch()
-      .when((!ui.activityKind && !ui.canvasPanel && !ui.beadPanel && !ui.routesPanel) || ui.width > 580, d => d.child(scene.nodes.length ? canvas(ui, c) :
+      .when((!ui.activityKind && !ui.canvasPanel && !ui.beadPanel && !ui.routesPanel) || ui.width > 580, d => d.child(list ? boardList(ui,c) : scene.nodes.length ? canvas(ui, c) :
         text(scene.archived ? "All cards are done." : "No beads in this Strand.").m(20).flex_1()))
       .when(!!ui.activityKind, d => d.child(activityRail(ui, c)))
       .when(!!ui.canvasPanel, d => d.child(drawingRail(ui, c)))
@@ -1007,10 +1095,10 @@ function serverPanel(ui, c) {
         .child(text("Outputs · " + files.length).font_semibold().text_size(15))
         .children(files.map((file, i) => outputRow(ui, c, file, "file-" + i))))))
     .child(row().h(44).px(16).gap(8).border_t_1().border_color(c.border)
-      .child(button(c, "out", "", () => ui.zoom(0.82), false, "minus"))
+      .when(!list,d=>d.child(button(c, "out", "", () => ui.zoom(0.82), false, "minus"))
       .child(button(c, "fit", "Fit", () => ui.fit(true)))
-      .child(button(c, "in", "", () => ui.zoom(1.22), false, "plus"))
-      .child(text(ui.error || "Select a bead to see its local sessions and artifacts.").text_color(c.muted)));
+      .child(button(c, "in", "", () => ui.zoom(1.22), false, "plus")))
+      .child(text(ui.error || (list?"⌘F searches this scope, including completed work.":"Select a bead to see its local sessions and artifacts.")).text_color(c.muted)));
 }
 
 export function render(ui, c) {
@@ -1020,8 +1108,12 @@ export function render(ui, c) {
     .on_size_change((s, cx) => { ui.width = s.width / ui.scale; cx.notify(); })
     .track_focus(ui.handle).on_key_down((e, cx) => {
       if (ui.page === "server") {
-        if (e.key !== "escape") return;
-        if (ui.workspacePanel) ui.workspaceBack(cx);
+        if (e.keystroke==="cmd-f" && ui.serverView && !ui.workspacePanel) {
+          ui.boardMode="list";
+          ui.boardSearch.focus();
+        } else if (e.key !== "escape") return;
+        else if (ui.beadPanel?.deletion) ui.beadPanel.deletion=null;
+        else if (ui.workspacePanel) ui.workspaceBack(cx);
         else if (ui.activityKind) ui.activityKind = null;
         else if (ui.beadPanel) ui.beadPanel = null;
         else if (ui.canvasPanel) ui.canvasPanel = null;

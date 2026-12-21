@@ -9,6 +9,11 @@ share a hierarchy. Independent Herdr workgraphs stay available in Local Beads. A
 require an explicitly configured local runner. A move can retain older
 aliases without rewriting links in notes or historical session records.
 
+The [2.1 review checklist](../examples/amy-21-review.html) covers the
+manual card actions, large boards and repository imports alongside the
+original 2.1 functionality. See the [test plan](strand-2.1-test-plan.md)
+for setup and automated checks.
+
 ## Why
 
 On the work machine, grouping beads into a few top-level epics still drew

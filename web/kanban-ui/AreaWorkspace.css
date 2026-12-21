@@ -4,6 +4,9 @@
 .area-link:hover { text-decoration:underline }
 .area-crumb:last-of-type button { font-weight:700; color:var(--text) }
 .area-create { margin-left:auto }
+.area-restriction { line-height:1.5; overflow-wrap:anywhere }
+.area-inspector .area-restriction { border-left:2px solid var(--accent); margin:14px 0; padding-left:12px; color:var(--text-soft) }
+.area-inspector .area-restriction button { display:block; padding-left:0 }
 .area-workspace .strand-toolbar { padding-bottom:10px }
 .area-workspace .quiet[aria-pressed=true] { border-color:var(--accent); color:var(--accent-text) }
 .area-workspace .strand-toolbar > span { margin-left:auto; color:var(--muted) }
@@ -16,6 +19,12 @@
 .area-columns [data-column=review] { --lamp:#e3b36a }
 .area-columns [data-column=done] { --lamp:#64c0a0 }
 .area-columns .card-open { gap:7px }
+.area-columns .card[data-dragging=true] { opacity:.55 }
+.area-workspace [data-drop=true] { outline:2px solid var(--accent-2); outline-offset:-2px; background:color-mix(in srgb,var(--accent) 12%,var(--panel)) }
+.area-columns .card[aria-busy=true] { border-style:dashed; border-color:var(--accent-2) }
+.area-columns .card[aria-busy=true] .area-kind,.area-columns .card[data-drop=true] .area-kind { color:var(--accent-text) }
+.area-column-picker { display:flex; gap:8px; align-items:center; color:var(--muted); flex-basis:100% }
+.area-column-picker select { flex:1 }
 .area-columns small, .area-counts { font-size:11px; color:var(--muted) }
 .area-counts { display:flex; gap:9px; border-top:1px solid var(--border); align-items:center; padding:4px 10px }
 .area-counts button { margin-left:auto }
@@ -29,6 +38,18 @@
 .area-inspector fieldset { padding:0; margin:0; border:0; min-width:0 }
 .area-inspector form :is(select,input,textarea) { flex:1 1 134px }
 .area-inspector form textarea { flex-basis:100%; resize:vertical }
+.area-link-picker { flex:1 1 100%; min-width:0; display:grid; gap:7px; font-size:13px }
+.area-link-picker small { display:block; color:var(--muted); font-size:12px; line-height:1.45 }
+.area-link-search { display:flex; gap:8px; min-width:0 }
+.area-link-search input { min-width:0 }
+.area-link-results { max-height:min(260px,33dvh); overflow:auto; border:1px solid var(--border-2); border-radius:8px; background:var(--input-bg) }
+.area-link-results :is([role=option],[role=status]),.area-link-results > button { padding:10px 12px }
+.area-link-results [role=option] { cursor:pointer; line-height:1.45; border-left:3px solid transparent }
+.area-link-results [role=option]+[role=option] { border-top:1px solid var(--border) }
+.area-link-results [role=option]:hover { background:var(--card-hover) }
+.area-link-results [aria-selected=true] { background:var(--panel); border-left-color:var(--accent); color:var(--accent-text) }
+.area-link-results .area-kind { float:right; margin:2px 0 0 8px }
+.area-link-results small { margin-top:3px; overflow-wrap:anywhere }
 .area-inspector .markdown-body { color:var(--text-soft); line-height:1.6 }
 .area-inspector .markdown-body pre { overflow:auto }
 .area-inspector .markdown-body img { max-width:100% }
@@ -47,3 +68,25 @@
 .area-decision textarea { width:100%; margin-top:6px; box-sizing:border-box; resize:vertical }
 .area-decision p,.area-decision small { color:var(--muted); margin:5px 0; font-size:12px }
 .area-decision a,.decision-tag { color:var(--accent-2); font-weight:600 }
+.area-receipt { margin-top:6px; font-size:12px }
+.area-receipt summary { cursor:pointer; color:var(--accent-text) }
+.area-receipt code { display:block; user-select:all; padding:8px; background:var(--input-bg); border-radius:6px }
+.area-inspector .delete-link { color:var(--danger-text); margin-left:auto }
+.area-inspector .area-delete { margin:14px 0; border-left:3px solid var(--danger); padding:0 0 0 14px; font-size:13px; line-height:1.5 }
+.area-delete h3 { margin:0 0 8px; font-size:17px; color:var(--danger-text) }
+.delete-holds { margin-bottom:14px }
+.delete-holds p { margin:4px 0 10px }
+.delete-holds small { color:var(--muted); font-size:12px }
+.area-delete label { display:flex; gap:8px; align-items:center; cursor:pointer }
+.area-delete label input { width:auto; accent-color:var(--danger) }
+.area-delete ul { margin:9px 0 16px; padding:0; list-style:none; max-height:210px; overflow:auto }
+.area-delete li { padding:7px 0; border-bottom:1px solid var(--border) }
+.area-delete code { display:block; color:var(--muted); font-size:11px }
+.area-delete select { width:100%; margin-top:6px }
+.area-delete .primary { background:var(--danger); color:var(--panel); border-color:var(--danger); box-shadow:none }
+.area-delete .primary:disabled { background:var(--panel-2); color:var(--muted); border-color:var(--border-2); cursor:not-allowed }
+.area-inspector .area-delete ~ fieldset { display:none }
+.area-inspector .area-actions small { color:var(--muted); flex-basis:100% }
+.area-inspector .manual-error { color:var(--danger-text); font-size:14px; margin-block:12px }
+.area-repository { margin:14px 0; padding:10px 0; border-block:1px solid var(--border); font-size:13px }
+.area-repository summary { color:var(--accent-text); cursor:pointer; padding:8px 0 }

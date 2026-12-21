@@ -101,3 +101,88 @@ func TestRepositoryHome(t *testing.T) {
 		t.Fatal("unlink lost work")
 	}
 }
+
+func TestImportLinkedRetry(t *testing.T) {
+	ctx, c, v, run := testCatalog(t)
+	src, err := migration.CreateProject(ctx, filepath.Join(t.TempDir(), "source"), "repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := "repo-1", "repo-2"
+	snap, err := src.ImportAreaRows(ctx, []migration.AreaRow{
+		{Node: strand.Node{ID: first, Title: "Design", Type: "task", Status: "open", Labels: []string{"api", "app"}, Acceptance: "Reviewed"}, Metadata: []byte("{}")},
+		{Node: strand.Node{ID: second, Title: "Ship", Type: "task", Status: "open", Dependencies: []strand.Dependency{{Target: first, Type: "blocks"}}}, Metadata: []byte("{}")},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := run(Change{Action: "new", Level: "area", Title: "Build"})
+	p := run(Change{Action: "new", Level: "project", Parent: a, Title: "Desktop"})
+	q := run(Change{Action: "new", Level: "project", Parent: a, Title: "Mobile"})
+	for _, project := range []string{p, q} {
+		run(Change{Action: "link", Bead: project, Target: snap.ProjectID, Kind: "import"})
+	}
+	lost := errors.New("lost reply")
+	attempt := 0
+	publish := func(tasks []store.SelectedTask) (map[string]string, error) {
+		attempt++
+		in := Change{Action: "select", Kind: "import", Target: snap.ProjectID, Bead: p, Revision: v.Revision}
+		if attempt > 1 {
+			in.Bead = q
+		}
+		for _, task := range tasks {
+			n := task.Node
+			in.Sources = append(in.Sources, SourceTask{ID: n.ID, Title: n.Title, Forwarded: task.Destination, Status: n.Status, Priority: n.Priority, Acceptance: n.Acceptance, Labels: n.Labels, Dependencies: n.Dependencies, Comments: task.Comments})
+		}
+		next, err := c.Apply(ctx, "user", in)
+		if err != nil {
+			return nil, err
+		}
+		*v = next
+		if attempt == 1 {
+			in.Revision = v.Revision
+			in.Sources[0].Title = "Changed while disconnected"
+			if _, err = c.Apply(ctx, "user", in); !errors.Is(err, ErrInvalid) {
+				t.Fatal("accepted changed retry", err)
+			}
+			return nil, lost
+		}
+		return v.Aliases, nil
+	}
+	ids := []string{first, second}
+	for _, one := range ids {
+		if err = src.SelectTasks(ctx, snap.Revision, snap.ProjectID, []string{one}, true, publish); err == nil || attempt != 0 {
+			t.Fatal("split link", err)
+		}
+	}
+	if err = src.SelectTasks(ctx, snap.Revision, snap.ProjectID, ids, true, publish); !errors.Is(err, lost) {
+		t.Fatal(err)
+	}
+	rev := v.Revision
+	for range 2 {
+		snap, err = src.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = src.SelectTasks(ctx, snap.Revision, snap.ProjectID, ids, true, publish); err != nil {
+			t.Fatal(err)
+		}
+		if len(v.Nodes) != 5 || v.Revision != rev || v.Find(second).Column != "blocked" || v.Find(first).Acceptance != "Reviewed" || len(v.Find(first).Labels) != 2 {
+			t.Fatal("duplicate or lost task history")
+		}
+	}
+	snap, err = src.Read(ctx)
+	if err != nil || snap.Nodes[0].Status != "deferred" || snap.Nodes[1].Status != "deferred" {
+		t.Fatal("incomplete forwarding", err)
+	}
+	run(Change{Action: "link", Bead: first, Target: "another", Kind: "reference"})
+	run(Change{Action: "link", Bead: second, Target: "another", Kind: "repository"})
+	run(Change{Action: "unlink", Bead: p, Target: snap.ProjectID, Kind: "repository"})
+	if len(v.RepositoryBeads["another"]) != 2 || len(v.Find(first).Repositories) != 2 || len(v.Repositories[snap.ProjectID]) != 1 {
+		t.Fatal("many-to-many links lost")
+	}
+	run(Change{Action: "close", Bead: first})
+	if !v.Find(second).Claimable {
+		t.Fatal("dependent still waiting")
+	}
+}

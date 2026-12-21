@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { beadFiles, serverScene, serverActivity, liveDrawings, countCache, sameSource, limiter } from "./server.js";
+import { beadFiles, boardRows, serverScene, serverActivity, liveDrawings, countCache, sameSource, limiter } from "./server.js";
 
 const size = {width: 1200, height: 740};
 const data = {
@@ -182,4 +182,24 @@ test("Area projects, direct tasks, moves and discarded work share the web fixtur
   assert.deepEqual(ids("s"),["t","x"]);
   task.parent="p";
   assert.deepEqual(ids("p",true),["s","t","x","y"]);
+});
+
+test("hundreds of completed cards are searchable without expanding the graph",()=>{
+  const cards={base:data.base,project:"Operations",nodes:[
+    ...Array.from({length:600},(_,i)=>({id:"closed-"+i,title:"Archived task "+i,column:"done",card:{id:String(i)}})),
+    {id:"second",rank:3,title:"A task",column:"ready"},{id:"first",rank:1,title:"B task",column:"ready"},
+  ]};
+  const scene=serverScene(cards,"",size);
+  assert.ok(scene.preferList);
+  assert.equal(scene.archived,600);
+  assert.deepEqual(boardRows(cards,scene).rows.map(r=>r.node.id),["first","second"]);
+  assert.equal(boardRows(cards,scene,{query:"archived 599"}).rows[0].node.id,"closed-599");
+  const page=boardRows(cards,scene,{showDone:true,page:9});
+  assert.equal(page.rows.length,60);
+  assert.equal(page.pages,11);
+  assert.equal(page.counts.get("Done"),600);
+  const chain={base:data.base,project:"Linked",nodes:Array.from({length:15},(_,i)=>({
+    id:"task-"+i,title:"Task "+i,column:"ready",dependencies:i?[{type:"blocks",depends_on_id:"task-"+(i-1)}]:[],
+  }))};
+  assert.equal(serverScene(chain,"",size).preferList,false);
 });

@@ -189,6 +189,7 @@ func clearHint(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func fields(r issue, e Edit, create bool) (issue, []string, error) {
+	originalStatus := r.Status
 	var args []string
 	set := func(flag string, dst *string, v *string) {
 		if v != nil && *v != *dst {
@@ -232,6 +233,7 @@ func fields(r issue, e Edit, create bool) (issue, []string, error) {
 			fields = map[string]json.RawMessage{}
 		}
 		fields["amythest_imported_to"], _ = json.Marshal(e.forwarded)
+		fields["amythest_original_status"], _ = json.Marshal(originalStatus)
 		var err error
 		if r.Metadata, err = json.Marshal(fields); err != nil {
 			return r, nil, err
@@ -319,6 +321,12 @@ func (t *transaction) apply(v view, r issue, e Edit, claim bool) error {
 	state, err := t.authorize(v, next, after, e, claim)
 	if err != nil {
 		return err
+	}
+	// bd rejects --parent with an explicit ID. The typed dependency is
+	// equivalent, and lets bd create a new area child in a single command.
+	// Keep the original plan for verification and partial-write recovery.
+	if create && e.Area != nil && e.Parent != nil && e.Parent.Bead != "" && len(e.Add) == 0 {
+		args = append(args, "--deps=parent-child:"+e.Parent.Bead, "--no-inherit-labels")
 	}
 	if err = t.execute(v.rows, middle, after, args, change, batch); err != nil || state == nil {
 		return err

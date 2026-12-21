@@ -1,5 +1,5 @@
-import { atLevel, childLevels } from '../../herdr/mods/strand/levels.js'
-import { useEffect, useState, type FormEvent } from 'react'
+import { atLevel, childLevels, restrictedParent, restrictionText } from '../../herdr/mods/strand/levels.js'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { CommandBar } from '../src/CommandBar'
 import { api, API_BASE, boardNameFromPath, type Session } from './kanbanApi'
 import { BOARD_MOUNT, cardIdFromHash, NOTES_BASE, KANBAN_MOUNT } from './mount'
@@ -7,15 +7,17 @@ import { Markdown } from './MarkdownView'
 import { StrandGraph } from './StrandGraph'
 import { ancestors, projectBeads, type Bead } from './strandViews'
 import { workgraphScene } from './strandLayout'
+import { linkTargets, searchTargets, type LinkScope } from './areaLinkTargets'
 import './AreaWorkspace.css'
 
 type Level = 'area' | 'project' | 'strand' | 'task'
 type RequestRecord = {
-  id: string; session: string; question: string; options: string[]; report?: string
+  id: string; session: string; author?: string; question: string; options: string[]; report?: string
   state: 'pending'|'approved'|'changes'|'withdrawn'; choice?: number; note?: string
   seen_by?: string; seen_at?: string; by?: string; at?: string; received_at?: string
 }
 type Node = {
+  manual_reason?:string; origin?:string; original_id?:string
   requests?: RequestRecord[]
   id: string; title: string; level: Level; area: string; parent?: string; issue_type: string
   status: string; column: string; schedule?: string; active: number; blocked_count: number
@@ -25,8 +27,18 @@ type Node = {
   board?: string; card?: { id: string; dueDate?: string; comments?: { author: string; body: string; createdAt: string }[]
     attachments?: { id: string; filename: string }[] }
 }
-type View = { sources?:Record<string,{items?:Record<string,{title:string;destination?:string}>}>; nodes: Node[]; revision: string; aliases: Record<string, string>; repositories: Record<string, string[]>; changed?: string }
-type Change = { action: string; [key: string]: string | number | undefined }
+type Affected = { id:string; title:string }
+type Deletion = {
+  revision:string; cascade:boolean; items:Affected[]; moves?:Affected[]; destination?:Affected
+  links?:string[]; reason?:string; confirm?:string
+}
+type View = {
+  column_moves?:boolean
+  manual_actions?:boolean; deletion?:Deletion; repository_beads?:Record<string,string[]>
+  sources?:Record<string,{mode:string;items?:Record<string,{title:string;destination?:string;deleted?:boolean}>}>
+  nodes: Node[]; revision: string; aliases: Record<string, string>; repositories: Record<string, string[]>; changed?: string
+}
+type Change = { action: string; [key: string]: string | number | boolean | undefined }
 const url = API_BASE + '/strand/areas'
 const columns = ['open', 'working', 'blocked', 'review', 'done']
 
@@ -52,6 +64,9 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   const [data, setData] = useState<View>()
   const [saved, setSaved] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [dragged, setDragged] = useState('')
+  const [dropTarget, setDropTarget] = useState('')
+  const [saving, setSaving] = useState<Change>()
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [direct, setDirect] = useState(false)
@@ -95,22 +110,26 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   }
   async function write(change: Change) {
     if (!data || busy) return
-    setBusy(true); setError('')
+    setBusy(true); setSaving(change); setError('')
     try {
       const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf },
         body: JSON.stringify({...change, revision: data.revision}) })
-      if (!r.ok) throw new Error(await r.text() || 'Could not save the change.')
+      if (!r.ok) throw new Error((await r.text()).trim().replace(/^invalid area operation: /,'') || 'Could not save the change.')
       const next = await r.json() as View
+      if (change.action === 'preview-delete') return next.deletion
       setData(next)
+      if (change.action === 'delete') go(next.changed || '')
       if (change.action === 'edit' || change.action === 'comment') setSaved(x=>x+1)
       setCreating(false)
       if (change.action === 'new' || change.action === 'move') go(String(change.parent || ''), next.changed)
       if (change.status === 'discard' || change.status === 'restore') go(scopeID)
     } catch(e) { setError(e instanceof Error ? e.message : 'Refresh and check the change.') }
-    finally { setBusy(false) }
+    finally { setBusy(false); setSaving(undefined) }
   }
   const tree = projectBeads(nodes.map(asGraph), drafts)
   const path = (id: string) => ancestors(tree.nodes, id)
+  const restriction = (id?: string) => restrictedParent(byID, id)
+  const held = restriction(scopeID)
   const crumb = path(scopeID)
   const discarded = schedule === 'discarded'
   const visible = (n: Node) => (n.status === 'discarded') === discarded && !path(n.id).slice(0,-1).some(p => p.status === 'discarded')
@@ -120,7 +139,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   const group = nodes.filter(n => visible(n) && n.id !== scopeID && (!scopeID || path(n.id).some(p => p.id === scopeID)))
   const shown = discarded ? group : atLevel(nodes,scopeID,deep,direct)
   const list = shown.filter(n => (!schedule || discarded || n.schedule === schedule)
-    && (!search || [n.id, n.title, n.description, n.assignee, ...n.labels || []].join(' ').toLowerCase().includes(search)))
+    && (!search || [n.id, n.original_id, n.title, n.description, n.assignee, ...Object.keys(n.repositories || {}), ...n.labels || []].join(' ').toLowerCase().includes(search)))
   const level = childLevels(scope?.level || 'root')
   const scene = workgraphScene(tree, scopeID, '', (deep || direct ? list : group).map(n => tree.nodes.get(n.id)!), deep || direct)
   const sceneIDs = new Set(scene.beads.map(b => b.id))
@@ -141,11 +160,36 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
     const n = find(id)
     go(n && scope && n.area !== scope.area ? n.parent : scopeID, id)
   }
-  function drop(event: React.DragEvent, parent: Node) {
-    event.preventDefault()
-    const bead = event.dataTransfer.getData('application/x-amythest')
-    const child = find(bead)
-    if (child && childLevels(parent.level).includes(child.level) && child.parent !== parent.id) void write({action:'move', bead, parent:parent.id})
+  const moving = saving?.action === 'column' ? saving : undefined
+  const child = find(dragged)
+  const finishDrag = () => { setDragged(''); setDropTarget('') }
+  // Only a valid container intercepts a drop. A drop on another task
+  // bubbles to its column, just like a drop in the empty space below it.
+  function dropProps(parent?:Node, column?:string) {
+    if (!child || busy || restriction(child.parent)) return {}
+    if (parent) {
+      if (restriction(parent.id) || !childLevels(parent.level).includes(child.level) || child.parent === parent.id) return {}
+    } else if (!data?.column_moves || !column || column === child.column || column === 'discarded') return {}
+    const target = parent?.id || column!
+    return {
+      'data-drop':dropTarget===target,
+      onDragOver:(event:React.DragEvent) => {
+        event.preventDefault(); event.stopPropagation()
+        event.dataTransfer.dropEffect='move'
+        setDropTarget(target)
+      },
+      onDragLeave:(event:React.DragEvent) => {
+        if (!(event.relatedTarget instanceof Element && event.currentTarget.contains(event.relatedTarget))) {
+          setDropTarget(current=>current===target?'':current)
+        }
+      },
+      onDrop:(event:React.DragEvent) => {
+        event.preventDefault(); event.stopPropagation()
+        finishDrag()
+        if (event.dataTransfer.getData('application/x-amythest') !== child.id) return
+        void write(parent ? {action:'move',bead:child.id,parent:parent.id} : {action:'column',bead:child.id,status:column})
+      }
+    }
   }
   return <div className="strand-workspace area-workspace">
     <CommandBar active="Strand" base={NOTES_BASE} access={session.hasAccess} logout={logout}
@@ -153,20 +197,25 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
     <header className="strand-header">
       <button className="area-link" onClick={() => go()}>Areas</button>
       {crumb.map(n => <span key={n.id} className="area-crumb">/ <button className="area-link" onClick={() => go(n.id)}
-        onDragOver={e => e.preventDefault()} onDrop={e => drop(e,find(n.id)!)}>{n.title}</button></span>)}
+        {...dropProps(find(n.id))}>{n.title}</button></span>)}
       {scope && <button className="quiet" onClick={() => inspect(scope.id)}>Details</button>}
       <div className="area-create">
-        <button disabled={busy || !data} className="primary" onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : scope ? '+ New' : '+ New area'}</button>
+        <button disabled={busy || !data || !!held || !level.length} aria-describedby={held ? 'area-restriction' : undefined}
+          className="primary" onClick={() => setCreating(!creating)}>{creating && !held ? 'Cancel' : scope ? '+ New' : '+ New area'}</button>
       </div>
     </header>
-    {creating && <form className="strand-trail" onSubmit={e => {
+    {held && <div className="strand-notice area-restriction">
+      <span id="area-restriction">{restrictionText(held)}</span>
+      {selected?.id !== held.id && <button className="quiet" onClick={() => inspect(held.id)}>View {held.level}</button>}
+    </div>}
+    {creating && !held && level.length > 0 && <form className="strand-trail" onSubmit={e => {
       e.preventDefault(); const values = new FormData(e.currentTarget)
       void write({action:'new', title:String(values.get('title')),level:String(values.get('level')),parent:scopeID,status:String(values.get('status'))})
     }}>
       <select aria-label="Level" name="level">{level.map(l => <option key={l} value={l}>{title(l)}</option>)}</select>
       <input name="title" placeholder="Title" aria-label="Title" autoFocus required maxLength={500}/>
       <select name="status" aria-label="Scheduling state"><option value="ready">Ready</option><option value="triage">Triage</option><option value="backlog">Backlog</option></select>
-      <button className="primary" disabled={busy}>Create</button>
+      <button className="primary" disabled={busy}>{saving?.action === 'new' ? 'Creating…' : 'Create'}</button>
     </form>}
     <div className="strand-toolbar">
       <nav><button aria-pressed={!graph} onClick={() => go(scopeID,selected?.id,false)}>Board</button>
@@ -178,22 +227,26 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
       </select>
       {graph && <button className="quiet" onClick={() => {setZoom(0);setFit(fit+1)}}>Fit</button>}
       {!selected && <button className="quiet" onClick={refresh} disabled={busy}>Reload</button>}
-      <span role="status">{busy ? 'Saving…' : !data ? 'Loading…' : list.length + ' shown'}</span>
+      <span role="status">{moving ? 'Moving to '+title(String(moving.status))+'…' : saving?.action === 'new' ?
+        'Creating '+String(saving.level)+'…' : busy ? 'Saving…' : !data ? 'Loading…' : list.length + ' shown'}</span>
     </div>
-    {error && <div role="alert" className="error-banner">{error}<button onClick={refresh}>Refresh</button></div>}
+    {error && !selected && <div role="alert" className="error-banner">{error}<button onClick={refresh}>Refresh</button></div>}
     <div className="strand-content">
       <div className="strand-viewport" key={scopeID}>
         {graph ? <StrandGraph project={scopeID} zoom={zoom} onZoomChange={setZoom} fitRequest={fit} beads={scene.beads} scope={scopeID}
           drafts={drafts} tree={tree} selection={selected?.id || ''} onSelect={inspect} onDrill={id => go(id)}/> :
           <div className="board area-columns">{(discarded ? ['discarded'] : columns).map(col => {
-            const items = list.filter(n => n.column === col)
-            return <section className="column" key={col} data-column={col}>
+            const items = list.filter(n => (moving?.bead===n.id ? moving.status : n.column) === col)
+            return <section className="column" key={col} data-column={col} {...dropProps(undefined,col)}>
               <div className="column-header"><h2>{title(col)}</h2><span className="count">{items.length}</span></div>
               <div className="card-list">{items.map(n => <article className="card" key={n.id} data-selected={n.id===selected?.id}
-                draggable={!busy && n.level !== 'area'} onDragStart={e => e.dataTransfer.setData('application/x-amythest',n.id)}
-                onDragOver={e => e.preventDefault()} onDrop={e => drop(e,n)}>
+                aria-busy={moving?.bead===n.id} data-dragging={dragged===n.id}
+                draggable={!busy && !discarded && !restriction(n.parent) && (n.level!=='area' || !!data?.column_moves)}
+                onDragStart={e => { e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('application/x-amythest',n.id); setDragged(n.id) }}
+                onDragEnd={finishDrag} {...dropProps(n)}>
                 <button className="card-open" onClick={() => n.level === 'task' ? inspect(n.id) : go(n.id)}>
-                  <span className="area-kind">{n.level} {n.level === 'task' && n.schedule && ' · ' + n.schedule}{n.waiting && ' · Waiting for restart'}</span>
+                  <span className="area-kind">{moving?.bead===n.id ? 'Saving…' : dropTarget === n.id ? 'Move into '+n.level : <>
+                    {n.level}{n.level === 'area' && n.status === 'deferred' && ' · Archived'}{n.level === 'task' && n.schedule && ' · ' + n.schedule}{n.waiting && ' · Waiting for restart'}</>}</span>
                   <strong className="card-title">{n.title}</strong>
                   {n.requests?.at(-1)?.state === 'pending' && <span className="decision-tag">Needs a decision</span>}
                   {(deep || n.assignee) && <small>{[deep && find(n.parent)?.title,n.assignee].filter(Boolean).join(' · ')}</small>}
@@ -206,14 +259,19 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
             </section>
           })}</div>}
       </div>
-      {selected && data && <AreaInspector key={selected.id+saved} n={selected} data={data} path={id => path(id).map(n => n.title).join(' / ')}
+      {selected && data && <AreaInspector key={selected.id+":"+saved} error={error} n={selected} data={data} path={id => path(id).map(n => n.title).join(' / ')}
+        restriction={restriction} inspect={inspect} movingTo={moving?.bead===selected.id ? String(moving.status) : undefined}
         close={() => go(scopeID)} open={id => go(find(id)?.parent,id)} busy={busy} refresh={refresh} write={write} user={session.user}/>}
     </div>
   </div>
 }
 
-type InspectorProps = {refresh:()=>void; n: Node; data: View; busy: boolean; user: string; write: (change: Change) => Promise<void>; open: (id:string)=>void; close: ()=>void; path:(id:string)=>string}
-function AreaInspector({n,data,busy,user,write,close,open,path,refresh}:InspectorProps) {
+type InspectorProps = {
+  error:string; refresh:()=>void; n: Node; data: View; busy: boolean; user: string; movingTo?:string
+  write: (change: Change) => Promise<Deletion|undefined>; open: (id:string)=>void; close: ()=>void; path:(id:string)=>string
+  restriction:(id?:string)=>Node|undefined; inspect:(id:string)=>void
+}
+function AreaInspector({n,data,busy,user,write,close,open,path,refresh,error,restriction,inspect,movingTo}:InspectorProps) {
   const requests = n.requests || []
   const pending = requests.at(-1)?.state === 'pending'
   const [editing,setEditing] = useState(false)
@@ -223,36 +281,52 @@ function AreaInspector({n,data,busy,user,write,close,open,path,refresh}:Inspecto
   const text = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string> }
   const parent = data.nodes.find(p => p.id === n.parent)
   const links = n.dependencies?.filter(d => d.type !== 'parent-child')
-  const available = data.nodes.filter(p => childLevels(p.level).includes(n.level) && p.status !== 'discarded' && p.status !== 'closed')
+  const held = restriction(n.parent)
+  const available = held ? [] : data.nodes.filter(p => childLevels(p.level).includes(n.level) && !restriction(p.id))
   return <aside className="area-inspector">
     <header><span className="area-kind">{n.level} · {n.column}</span><button className="area-link" disabled={busy} onClick={refresh}>Reload</button><button className="icon-button" aria-label="Close details" onClick={close}>×</button></header>
     <h2>{n.title}</h2><code>{n.id}</code>
+    {held && <div className="area-restriction"><strong>Read-only</strong> · {restrictionText(held)}
+      <button className="area-link" onClick={() => inspect(held.id)}>View {held.level} details</button></div>}
+    {n.level === 'area' && n.status === 'deferred' && <p className="area-restriction">
+      This area is archived. Choosing Ready lifts the hold across the area. Individually deferred tasks stay deferred.
+    </p>}
+    {error && <div role="alert" className="manual-error">{error}</div>}
     {n.session && <p>{n.level === 'task' ? 'Claimed by ' : 'Coordinator · '}{n.session}</p>}
-    {requests.length > 0 && <fieldset disabled={busy}>
-      <Decision key={requests.at(-1)!.id} request={requests.at(-1)!} bead={n.id} write={write}/>
+    {requests.length > 0 && <fieldset disabled={busy || !!held}>
+      <Decision key={requests.at(-1)!.id} request={requests.at(-1)!} bead={n.id} write={write} user={user}/>
       {requests.length > 1 && <details><summary>Previous decisions · {requests.length - 1}</summary>
-        {requests.slice(0,-1).reverse().map(item => <Decision key={item.id} request={item} bead={n.id} write={write}/>)}</details>}
+        {requests.slice(0,-1).reverse().map(item => <Decision key={item.id} request={item} bead={n.id} write={write} user={user}/>)}</details>}
     </fieldset>}
+    {data.manual_actions && !held && !pending && n.status!=='discarded' &&
+      <ManualActions key={data.revision} n={n} data={data} write={write} busy={busy}/>}
+    {pending && <small>Resolve or withdraw the request before closing or deleting this bead.</small>}
     {pending && n.description && <Markdown text={n.description}/>}
     <fieldset disabled={busy || pending} hidden={pending}>
-      {n.status === 'discarded' ? <button className="quiet" onClick={() => status('restore')}>Restore</button> : <>
-        <div className="area-actions">
+      {n.status === 'discarded' ? !held && <button className="quiet" onClick={() => status('restore')}>Restore</button> : <>
+        {!held && <div className="area-actions">
+          {data.column_moves && n.status!=='deferred' && <label className="area-column-picker">Column
+            <select aria-label="Board column" value={movingTo || n.column} onChange={e=>send('column',{status:e.target.value})}>
+              {columns.map(col=><option key={col} value={col}>{title(col)}</option>)}
+            </select>
+            {movingTo && <span role="status">Saving…</span>}
+          </label>}
           {n.claimable && <button className="primary" onClick={() => send(n.waiting?'restart':'claim',{session:user})}>{n.waiting ? 'Restart' : n.level === 'task' ? 'Claim' : 'Coordinate'}</button>}
           {n.status === 'in_progress' && <button className="quiet" onClick={() => send('release')}>Release</button>}
-          {n.status === 'review' ? <button className="primary" onClick={() => status('close')}>Close as Done</button> :
-           ['open','in_progress'].includes(n.status) && n.column !== 'blocked' && <button className="quiet" onClick={() => status('done')}>Send to Review</button>}
-          {n.status !== 'in_progress' && <select aria-label="Set status" value="" onChange={e => status(e.target.value)}>
+          {n.status === 'review' && !data.manual_actions && <button className="primary" onClick={() => status('close')}>Close as Done</button>}
+          {['open','in_progress'].includes(n.status) && n.column !== 'blocked' && <button className="quiet" onClick={() => status('done')}>Send to Review</button>}
+          {n.status !== 'in_progress' && n.status !== 'closed' && <select aria-label="Set status" value="" onChange={e => status(e.target.value)}>
             <option value="" disabled>Set status</option>
             {['triage','backlog','ready','blocked','discard'].map(s => <option key={s} value={s}>{title(s)}</option>)}
           </select>}
           <button className="quiet" onClick={() => setEditing(!editing)}>{editing ? 'Cancel' : 'Edit'}</button>
-        </div>
-        {editing ? <form onSubmit={e => {const values=text(e);void write({action:'edit',bead:n.id,...values,priority:Number(values.priority)})}}>
+        </div>}
+        {editing && !held ? <form onSubmit={e => {const values=text(e);void write({action:'edit',bead:n.id,...values,priority:Number(values.priority)})}}>
           <input aria-label="Title" name="title" required defaultValue={n.title}/>
           <textarea aria-label="Description" name="description" defaultValue={n.description} rows={7}/>
           <select aria-label="Priority" name="priority" defaultValue={n.priority}>{[0,1,2,3].map(p=><option value={p} key={p}>P{p}</option>)}</select>
           <button className="primary">Save</button></form> : n.description && <Markdown text={n.description}/>}
-        {n.level !== 'area' && <><h3>Move</h3>
+        {!held && n.level !== 'area' && <><h3>Move</h3>
           {parent?.level === 'strand' && <button className="quiet" onClick={() => send('move',{parent:parent.parent!})}>Remove from strand</button>}
           <form onSubmit={e => send('move',text(e))}><select name="parent" aria-label="Move to" required defaultValue="">
             <option disabled value="">{n.level === 'task' ? 'Assign to strand or project' : 'Choose parent'}</option>
@@ -261,31 +335,49 @@ function AreaInspector({n,data,busy,user,write,close,open,path,refresh}:Inspecto
         <h3>Links</h3>
         {links?.map(d => <div key={d.depends_on_id}>{d.type==='blocks' ? 'Requires ' : 'Related '}
           <button className="area-link" onClick={() => open(d.depends_on_id)}>{path(d.depends_on_id) || d.depends_on_id}</button>{data.nodes.find(p => p.id===d.depends_on_id)?.status==='discarded' && ' · Discarded'}
-          <button className="area-link" onClick={() => send('unlink',{target:d.depends_on_id,kind:d.type})}>Remove</button></div>)}
+          {!held && <button className="area-link" onClick={() => send('unlink',{target:d.depends_on_id,kind:d.type})}>Remove</button>}</div>)}
         {n.backlinks?.map(id => <div key={id}>Linked from <button className="area-link" onClick={() => open(id)}>{path(id)}</button></div>)}
         {n.note_backlinks?.map(note => <div key={note}>Linked from <a href={NOTES_BASE+note.split('/').map(encodeURIComponent).join('/')}>{note}</a></div>)}
         {n.notes?.map(note => <div key={note}><a href={NOTES_BASE+note.split('/').map(encodeURIComponent).join('/')}>{note}</a>
-          <button className="area-link" onClick={() => send('unlink',{target:note,kind:'note'})}>Unlink</button></div>)}
-        {Object.entries(n.repositories || {}).map(([repo,mode]) => <div key={repo}>{repo} · {mode}
-          <button className="area-link" onClick={() => send('unlink',{target:repo,kind:'repository'})}>Unlink</button>
-          {Object.entries(data.sources?.[repo]?.items || {}).map(([id,item]) => <div key={id}>{item.destination ?
-           <button className="area-link" onClick={()=>open(data.aliases[id] || item.destination!)}>{id} · {path(data.aliases[id]||item.destination)}</button> :
-           <span>{item.title} · <code>{id}</code> · Edit in repository</span>}</div>)}
-          {data.repositories[repo]?.filter(id => id!==n.id).map(id => <button className="area-link" key={id} onClick={() => open(id)}>{path(id)}</button>)}</div>)}
-        <form onSubmit={e => send('link',text(e))}>
+          {!held && <button className="area-link" onClick={() => send('unlink',{target:note,kind:'note'})}>Unlink</button>}</div>)}
+        {Object.entries(n.repositories || {}).map(([repo,mode]) => {
+          const items = Object.entries(data.sources?.[repo]?.items || {}).filter(([,item])=>!item.deleted)
+          const others = new Set([...(data.repositories[repo]||[]), ...(data.repository_beads?.[repo]||[])])
+          others.delete(n.id)
+          for (const [id,item] of items) if (item.destination) others.delete(data.aliases[id]||item.destination)
+          return <section className="area-repository" key={repo}>
+            <strong>{repo}</strong> · {mode}
+            {n.origin === repo ? <p>Imported from <code>{n.original_id}</code>. The source retains its history.</p> :
+              !held && <button className="area-link" onClick={() => send('unlink',{target:repo,kind:'repository'})}>Unlink</button>}
+            <details><summary>Linked projects and beads</summary>
+              {items.map(([id,item]) => <div key={id}>{item.destination ?
+                <button className="area-link" onClick={()=>open(data.aliases[id] || item.destination!)}>{id} · {path(data.aliases[id]||item.destination)}</button> :
+                <span>{item.title} · <code>{id}</code> · Edit in repository</span>}</div>)}
+              {[...others].map(id => <div key={id}><button className="area-link" onClick={() => open(id)}>{path(id)}</button></div>)}
+              {!items.length && !others.size && <small>No other links yet.</small>}
+            </details>
+          </section>
+        })}
+        {!held && <form onSubmit={e => {const fields=text(e); if (fields.target) send('link',fields)}}>
           <select aria-label="Link type" name="kind" value={kind} onChange={e => setKind(e.target.value)}>
             <option value="blocks">Requires</option><option value="related">Related</option><option value="note">Note</option>
-            {n.level==='project' && <><option value="reference">Reference repository</option><option value="import">Import mapping</option></>}
+            {n.level!=='area' && <>
+              {data.sources && <option value="repository">Linked repository</option>}
+              <option value="reference">Reference repository</option><option value="import">Import mapping</option>
+            </>}
           </select>
-          {['blocks','related'].includes(kind) ? <select name="target" aria-label="Target bead" defaultValue="" required>
-            <option disabled value="">Choose bead</option>
-            {data.nodes.filter(p => p.id!==n.id).map(p => <option key={p.id} value={p.id}>{path(p.id)}</option>)}</select> :
-            <input name="target" placeholder={kind==='note'?'Note slug':'Repository ID'} required/>}
-          <button className="quiet">Link</button>
-        </form>
+          {['blocks','related'].includes(kind) ? <AreaLinkPicker key={kind+data.revision} n={n} data={data} requires={kind==='blocks'}/> :
+            kind==='repository' ? <select required name="target" aria-label="Repository" defaultValue="">
+              <option disabled value="">Choose repository</option>
+              {Object.entries(data.sources || {}).filter(([id])=>!n.repositories?.[id]).map(([id,repo])=>
+                <option key={id} value={id}>{id} · {repo.mode}</option>)}
+            </select> : <input name="target" placeholder={kind==='note'?'Note slug':'Repository ID'} required/>}
+          {['repository','reference','import'].includes(kind) && <small>Linking keeps one bead. Use amy strand select to transfer selected tasks from a checkout.</small>}
+          {!['blocks','related'].includes(kind) && <button className="quiet">Link</button>}
+        </form>}
         {n.card?.attachments?.map(a => <p key={a.id}><a href={API_BASE+'/boards/'+n.board+'/cards/'+n.card!.id+'/attachments/'+a.id}>{a.filename}</a></p>)}
         <div className="comments"><h3>Comments</h3>
-          <form onSubmit={e => send('comment',text(e))}><textarea placeholder="Add a comment" name="text" required/><button className="quiet">Post</button></form>
+          {!held && <form onSubmit={e => send('comment',text(e))}><textarea placeholder="Add a comment" name="text" required/><button className="quiet">Post</button></form>}
           {[...n.card?.comments || [],...n.comments?.map(c=>({author:c.author,createdAt:c.at,body:c.text})) || []].reverse().map((c,i) =>
             <article key={i}><strong>{c.author}</strong><time>{new Date(c.createdAt).toLocaleString()}</time><Markdown text={c.body}/></article>)}
         </div>
@@ -294,7 +386,146 @@ function AreaInspector({n,data,busy,user,write,close,open,path,refresh}:Inspecto
   </aside>
 }
 
-function Decision({request:q,bead,write}: {request: RequestRecord; bead:string; write: InspectorProps['write']}) {
+function AreaLinkPicker({n,data,requires}: Pick<InspectorProps,'n'|'data'> & {requires:boolean}) {
+  const index = useMemo(() => linkTargets(n,data.nodes,data.aliases,requires),[n,data,requires])
+  const [scope,setScope] = useState<LinkScope>(index.initial)
+  const [query,setQuery] = useState('')
+  const [selected,setSelected] = useState<typeof index.rows[number]>()
+  const [open,setOpen] = useState(false)
+  const [active,setActive] = useState(0)
+  const [limit,setLimit] = useState(20)
+  const input = useRef<HTMLInputElement>(null)
+  const results = useRef<HTMLDivElement>(null)
+  const listID = useId()
+  const matches = useMemo(() => searchTargets(index,scope,query),[index,scope,query])
+  const visible = matches.slice(0,limit)
+  const optionID = (i:number) => listID+'-'+i
+  useEffect(() => {
+    if (open) results.current?.scrollIntoView({block:'nearest'})
+  },[open,scope])
+  useEffect(() => {
+    if (open) results.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})
+  },[open,active,query])
+  function search(text:string, nextScope=scope) {
+    setSelected(undefined)
+    setQuery(text)
+    setScope(nextScope)
+    setActive(0)
+    setLimit(20)
+    input.current?.focus()
+    setOpen(true)
+  }
+  function choose(row:typeof index.rows[number]) {
+    setSelected(row)
+    setQuery(row.node.title)
+    setActive(0)
+    setOpen(false)
+  }
+  const detail = (row:typeof index.rows[number]) => [row.location, row.node.id].filter(Boolean).join(' · ')
+  return <>
+    <select aria-label="Search scope" value={scope} onChange={e => search(query,e.target.value as LinkScope)}>
+      {index.initial==='project' && <option value="project">This project</option>}
+      {index.initial!=='all' && <option value="area">This area</option>}
+      <option value="all">All areas</option>
+    </select>
+    <div className="area-link-picker" onBlur={e => {if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)}}>
+      <small id={listID+'-hint'}>{requires ? 'Choose the bead that must finish first.' : 'Related beads don’t block each other.'}</small>
+      <div className="area-link-search">
+        <input ref={input} type="search" role="combobox" aria-label="Search beads" placeholder="Search by title or ID"
+          aria-expanded={open} aria-controls={open ? listID : undefined} aria-autocomplete="list" autoComplete="off"
+          aria-describedby={listID+'-hint'} aria-activedescendant={open && visible[active] ? optionID(active) : undefined}
+          value={query} onChange={e => search(e.target.value)} onFocus={() => {if (!selected) setOpen(true)}}
+          onClick={() => setOpen(true)} onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key==='Enter') {
+              e.preventDefault()
+              if (open && visible[active]) choose(visible[active])
+            } else if (e.key==='Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              setOpen(false)
+            } else if (e.key==='ArrowDown' || e.key==='ArrowUp') {
+              e.preventDefault()
+              setOpen(true)
+              const next = open ? active+(e.key==='ArrowDown' ? 1 : -1) : 0
+              if (next>=0 && next<matches.length) {
+                if (next>=limit) setLimit(limit+20)
+                setActive(next)
+              }
+            }
+          }}/>
+        <input type="hidden" name="target" value={selected?.node.id || ''}/>
+        <button type="submit" className="quiet" disabled={!selected}>Link</button>
+      </div>
+      {selected && !open && <small>{detail(selected)}</small>}
+      {open && <div className="area-link-results" ref={results} onMouseDown={e => e.preventDefault()}>
+        <div role="listbox" id={listID} aria-label="Matching beads">
+          {visible.map((row,i) => <div key={row.node.id} id={optionID(i)} role="option" aria-selected={i===active}
+            onClick={()=>choose(row)}>
+            <span className="area-kind">{title(row.node.column)}</span>
+            <strong>{row.node.title}</strong><small>{detail(row)}</small>
+          </div>)}
+        </div>
+        {!matches.length && <div role="status">No matches {scope==='all' ? 'in any area' : 'in this '+scope}.
+          {scope!=='all' && <button className="area-link" type="button" onClick={()=>search(query,'all')}>Search all areas</button>}
+        </div>}
+        {matches.length>limit && <button type="button" className="area-link" onClick={()=>setLimit(limit+20)}>
+          Show more · {limit} of {matches.length}</button>}
+      </div>}
+    </div>
+  </>
+}
+
+function ManualActions({n,data,busy,write}:Pick<InspectorProps,'n'|'data'|'busy'|'write'>) {
+  const [plan,setPlan]=useState<Deletion>()
+  const [includeChildren,setIncludeChildren]=useState(false)
+  const closed=n.status==='closed'
+  async function preview(cascade=false,parent?:string) {
+    setIncludeChildren(cascade)
+    const next=await write({action:'preview-delete',bead:n.id,cascade,parent})
+    if (next?.revision===data.revision && next?.items[0]?.id===n.id) setPlan(next)
+    else setPlan(undefined)
+  }
+  if (!plan) return <fieldset disabled={busy} className="area-actions">
+    {n.manual_reason ? <small>{n.manual_reason}</small> :
+      <button className="quiet" onClick={()=>void write({action:closed?'reopen':'close',bead:n.id})}>
+        {closed?'Reopen bead':'Close bead'}</button>}
+    {n.level!=='area' && <button className="area-link delete-link" onClick={()=>void preview()}>Delete bead…</button>}
+  </fieldset>
+  const count=plan.items.length+' bead'+(plan.items.length===1?'':'s')
+  const rows=(items:Affected[])=><ul>{items.map(item=><li key={item.id}>{item.title}<code>{item.id}</code></li>)}</ul>
+  return <fieldset disabled={busy} className="area-delete" aria-label="Deletion preview">
+    <h3 aria-live="polite">{plan.reason ? 'Deletion blocked' : 'Delete '+count+'?'}</h3>
+    {plan.reason && <div role="alert" className="delete-holds">
+      {plan.reason.split('\n').map((reason,i)=><p key={i}>{reason}</p>)}
+      <small>Nothing has been deleted. Reload after resolving these items and preview again.</small>
+    </div>}
+    {n.level!=='task' && <label><input type="checkbox" checked={includeChildren}
+      onChange={e=>void preview(e.target.checked)}/>Cascade delete · include all descendants</label>}
+    {rows(plan.items)}
+    {!!plan.moves?.length && <>
+      <strong>Keep {plan.moves.length} direct {plan.moves.length===1?'child':'children'}</strong>
+      {n.level==='project' ? <select aria-label="Destination for children" value={plan.destination?.id || ''}
+        onChange={e=>void preview(false,e.target.value)}>
+        <option disabled value="">Move children to…</option>
+        {data.nodes.filter(x=>x.parent===n.parent && x.id!==n.id && x.level==='project' && !['closed','discarded','deferred'].includes(x.status))
+          .map(x=><option key={x.id} value={x.id}>{x.title} · {x.id}</option>)}
+      </select> : <p>Move to {plan.destination?.title}</p>}
+      {rows(plan.moves)}
+    </>}
+    {!!plan.links?.length && <><strong>Links that would be removed · {plan.links.length}</strong>
+      <ul>{plan.links.map((link,i)=><li key={i}>{link}</li>)}</ul></>}
+    {!plan.reason && <p>This cannot be undone. Outside beads and note text stay in place.</p>}
+    <div className="area-actions">
+      <button className="quiet" onClick={()=>setPlan(undefined)}>Cancel</button>
+      <button className="primary" disabled={!!plan.reason || !plan.confirm || plan.cascade!==includeChildren} onClick={()=>void write({
+        action:'delete',bead:n.id,cascade:plan.cascade,parent:plan.destination?.id,confirm:plan.confirm,
+      })}>Delete {count}</button>
+    </div>
+  </fieldset>
+}
+
+function Decision({request:q,bead,write,user}: {request: RequestRecord; bead:string; write: InspectorProps['write']; user:string}) {
   const [choice, select] = useState(0)
   const [note, setNote] = useState('')
   const pending = q.state === 'pending'
@@ -325,7 +556,16 @@ function Decision({request:q,bead,write}: {request: RequestRecord; bead:string; 
       <strong>{q.state==='approved'?'Approved · '+q.options[q.choice!-1]:q.state==='changes'?'Changes requested':'Withdrawn'}</strong>
       {q.note && <p>{q.note}</p>}
       <p>{q.by} · {time(q.at)}</p>
-      {q.state!=='withdrawn' && <p>{q.received_at?'Received · '+time(q.received_at):'Awaiting delivery'}</p>}
+      {q.state!=='withdrawn' && (q.received_at ? <p>Received · {time(q.received_at)}</p> : <>
+        <p>Awaiting delivery</p>
+        <small>The answer is saved. Moving to Done keeps it here. Deletion waits for {q.session} to collect it.</small>
+        {q.author===user && [bead,q.id,q.session].every(s=>/^[a-zA-Z0-9_./:@-]+$/.test(s)) &&
+          <details className="area-receipt">
+            <summary>How to collect in Terminal</summary>
+            <p>If you started this request yourself, run this once, then click Reload. If a program is waiting, let it collect the answer.</p>
+            <code>amy strand wait -bead {bead} -session {q.session} -request {q.id}</code>
+          </details>}
+      </>)}
     </div>}
   </section>
 }

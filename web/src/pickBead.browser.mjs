@@ -10,7 +10,9 @@ import { compileString } from 'sass-embedded'
 const { chromium } = createRequire(import.meta.url)(process.argv[2] || 'playwright-core')
 const [, , , executablePath, shots] = process.argv
 const { outputFiles: [{ text: script }] } = buildSync({
-  stdin: { resolveDir: import.meta.dirname, loader: 'ts', contents: `import { pickBead } from './pickBead.ts'; Object.assign(window, { pickBead })` },
+  stdin: { resolveDir: import.meta.dirname, loader: 'ts', contents: `import { pickBead } from './pickBead.ts'
+    import { linkNote } from './noteBeadDialog.ts'
+    Object.assign(window, { pickBead, linkNote })` },
   bundle: true, format: 'iife', write: false,
 })
 // Compile the shared styles as they appear in the Notes site.
@@ -43,9 +45,18 @@ try {
     if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: script })
     if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css', body: css })
     if (url.pathname === '/favicon.ico') return route.fulfill({ status: 404 })
-    assert.equal(url.pathname, api)
     assert.equal(req.method(), 'GET')
     assert.equal(await req.headerValue('cookie'), 'session=fixture')
+    if (url.pathname === '/notes/api/note') return route.fulfill({json:{slug:'daily',version:'a'.repeat(64),markdown:'',title:'Daily'}})
+    if (url.pathname === '/notes/kanban/api/session') return route.fulfill({json:{areas:true,csrf:'fixture'}})
+    if (url.pathname === api+'/areas') return route.fulfill({json:{revision:'demo',nodes:[
+      {id:'a',title:'Proof',level:'area',status:'deferred'},
+      {id:'p',title:'General',level:'project',parent:'a',status:'open'},
+      {id:'t',title:'Existing',level:'task',parent:'p',status:'open'},
+      {id:'r',title:'Robotics',level:'area',status:'open'},
+      {id:'q',title:'Lab',level:'project',parent:'r',status:'open'},
+    ]}})
+    assert.equal(url.pathname, api)
     const name = url.searchParams.get('project')
     requests.push(name)
     await gates.get(name)
@@ -195,6 +206,15 @@ try {
   await page.keyboard.press('Enter')
   assert.equal(await dialog.count(), 1)
   await page.keyboard.press('Escape'); await dismissed()
+  // A note can still link to archived work, but cannot create inside it.
+  await page.evaluate(() => { window.result = window.linkNote('/notes/', 'daily') })
+  await dialog.getByText('New bead', { exact:true }).click()
+  await dialog.getByLabel('Parent').waitFor()
+  assert.deepEqual(await dialog.locator('select[aria-label="Parent"] option').allTextContents(), ['New area','Robotics','Robotics / Lab'])
+  await dialog.getByText('Choose existing bead', { exact:true }).click()
+  await dialog.locator('select[aria-label="Bead"] option[value="t"]').waitFor({state:'attached'})
+  await page.keyboard.press('Escape')
+  assert.equal(await result(), false)
   assert.deepEqual(errors, [])
   console.log(`pickBead browser test passed (3,003 beads filtered in ${ms.toFixed(1)} ms)`)
 } finally {

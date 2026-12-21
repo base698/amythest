@@ -2,6 +2,8 @@ package area
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -11,30 +13,67 @@ import (
 )
 
 type Change struct {
-	Request     string      `json:"request,omitempty"`
-	Options     []string    `json:"options,omitempty"`
-	Choice      int         `json:"choice,omitempty"`
-	Report      string      `json:"report,omitempty"`
-	Source      *SourceTask `json:"source,omitempty"`
-	Revision    string      `json:"revision"`
-	Action      string      `json:"action"`
-	Bead        string      `json:"bead,omitempty"`
-	Level       string      `json:"level,omitempty"`
-	Parent      string      `json:"parent,omitempty"`
-	Title       string      `json:"title,omitempty"`
-	Description *string     `json:"description,omitempty"`
-	Priority    *int        `json:"priority,omitempty"`
-	Status      string      `json:"status,omitempty"`
-	Session     string      `json:"session,omitempty"`
-	Text        string      `json:"text,omitempty"`
-	Target      string      `json:"target,omitempty"`
-	Kind        string      `json:"kind,omitempty"`
+	Cascade     bool         `json:"cascade,omitempty"`
+	Confirm     string       `json:"confirm,omitempty"`
+	Sources     []SourceTask `json:"sources,omitempty"`
+	Request     string       `json:"request,omitempty"`
+	Options     []string     `json:"options,omitempty"`
+	Choice      int          `json:"choice,omitempty"`
+	Report      string       `json:"report,omitempty"`
+	Source      *SourceTask  `json:"source,omitempty"`
+	Revision    string       `json:"revision"`
+	Action      string       `json:"action"`
+	Bead        string       `json:"bead,omitempty"`
+	Level       string       `json:"level,omitempty"`
+	Parent      string       `json:"parent,omitempty"`
+	Title       string       `json:"title,omitempty"`
+	Description *string      `json:"description,omitempty"`
+	Priority    *int         `json:"priority,omitempty"`
+	Status      string       `json:"status,omitempty"`
+	Session     string       `json:"session,omitempty"`
+	Text        string       `json:"text,omitempty"`
+	Target      string       `json:"target,omitempty"`
+	Kind        string       `json:"kind,omitempty"`
 }
 
 func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, error) {
 	var zero View
 	if actor == "" || in.Revision == "" {
 		return zero, invalid("actor and revision required")
+	}
+	if strings.ContainsAny(in.Title, "\n\r\x00") || len(in.Title) > 500 || len(in.Text) > 32000 || in.Description != nil && len(*in.Description) > 64000 {
+		return zero, invalid("invalid title or text length")
+	}
+	if in.Priority != nil && (*in.Priority < 0 || *in.Priority > 3) {
+		return zero, invalid("priority must be 0 through 3")
+	}
+	// Initialization can take seconds. Never hold up other writers while
+	// waiting for it. Recheck the exact revision under the publication lock.
+	var blank emptyArea
+	if in.Action == "new" && in.Level == "area" && in.Parent == "" {
+		if strings.TrimSpace(in.Title) == "" || in.Bead != "" || in.Source != nil || len(in.Sources) != 0 {
+			return zero, invalid("new area requires a title and no existing bead")
+		}
+		if !slices.Contains([]string{"", "ready", "triage", "backlog"}, in.Status) {
+			return zero, invalid("choose triage, backlog or ready")
+		}
+		view, err := c.Read()
+		if err != nil {
+			return zero, err
+		}
+		if view.Revision != in.Revision {
+			return zero, store.ErrStale
+		}
+		for _, x := range view.Nodes {
+			if x.Level == "area" && strings.EqualFold(x.Title, strings.TrimSpace(in.Title)) {
+				return zero, invalid("area already exists")
+			}
+		}
+		blank, err = c.takeEmpty(ctx)
+		if err != nil {
+			return zero, err
+		}
+		defer os.RemoveAll(blank.dir)
 	}
 	lock, err := c.lock(ctx)
 	if err != nil {
@@ -49,21 +88,19 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 	if v.Revision != in.Revision {
 		return zero, store.ErrStale
 	}
-	if strings.ContainsAny(in.Title, "\n\r\x00") || len(in.Title) > 500 || len(in.Text) > 32000 || in.Description != nil && len(*in.Description) > 64000 {
-		return zero, invalid("invalid title or text length")
-	}
-	if in.Priority != nil && (*in.Priority < 0 || *in.Priority > 3) {
-		return zero, invalid("priority must be 0 through 3")
-	}
 	b, p := v.Find(in.Bead), v.Find(in.Parent)
 	if in.Action == "select" {
 		return c.selectTask(ctx, m, v, b, in)
 	}
-	if in.Source != nil {
+	if in.Source != nil || len(in.Sources) != 0 {
 		return zero, invalid("unexpected source")
+	}
+	if in.Action == "preview-delete" || in.Action == "delete" {
+		return c.deleteBeads(ctx, m, v, b, actor, in)
 	}
 	var g *generation
 	var s *store.Store
+	var column string
 	id := in.Bead
 	if in.Action == "new" {
 		in.Title = strings.TrimSpace(in.Title)
@@ -86,15 +123,13 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 			return zero, invalid("choose triage, backlog or ready")
 		}
 		if in.Level == "area" && in.Parent == "" {
-			for _, x := range v.Nodes {
-				if x.Level == "area" && strings.EqualFold(x.Title, in.Title) {
-					return zero, invalid("area already exists")
-				}
-			}
-			g, s, err = c.create(ctx, m)
+			g, s, err = c.create(ctx, m, blank)
 		} else {
-			if p == nil || !strand.CanNest(p.Level, in.Level) || !v.accepts(p) {
+			if p == nil || !strand.CanNest(p.Level, in.Level) {
 				return zero, invalid("invalid parent for this level")
+			}
+			if why := v.parentRestriction(p); why != "" {
+				return zero, invalid(why)
 			}
 			issue.Parent = &strand.BeadRef{Project: p.Area, Bead: p.ID}
 			g, s, err = c.stage(ctx, m, p.Area)
@@ -112,12 +147,22 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 			return zero, invalid("unknown bead")
 		}
 		id = b.ID
-		if !v.accepts(v.Find(b.Parent)) {
-			return zero, invalid("the parent is closed or discarded")
+		if why := v.parentRestriction(v.Find(b.Parent)); why != "" {
+			return zero, invalid(why)
+		}
+		if in.Action == "column" {
+			column = in.Status
+			in, err = columnAction(b, actor, column)
+			if err != nil {
+				return zero, err
+			}
 		}
 		edit, errPlan := v.plan(b, p, actor, in)
 		if errPlan != nil {
 			return zero, errPlan
+		}
+		if column == "blocked" && in.Action == "release" {
+			edit.Status = &column
 		}
 		if in.Action == "link" && (in.Kind == "reference" || in.Kind == "import") {
 			if m.Sources == nil {
@@ -148,7 +193,7 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 	g.Snapshot, err = s.Read(ctx)
 	// bd protects assignees of in-progress issues. End the claim first,
 	// then clear the assignee inside the unpublished generation.
-	if err == nil && b != nil && b.Status == "in_progress" && (in.Action == "release" || in.Action == "status") {
+	if err == nil && b != nil && b.Status == "in_progress" && (in.Action == "release" || in.Action == "status" || in.Action == "close") {
 		err = s.Update(ctx, g.Revision, strand.BeadRef{Project: b.Area, Bead: id}, store.Edit{Assignee: new(string)})
 		if err == nil {
 			g.Snapshot, err = s.Read(ctx)
@@ -157,16 +202,43 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 	if err != nil {
 		return zero, err
 	}
+	if column != "" {
+		// Never publish a partial transition if a roll-up or another hold
+		// would leave the card in a different column.
+		next, err := project(m, "")
+		if err != nil {
+			return zero, err
+		}
+		if n := next.Find(id); n == nil || n.Column != column {
+			return zero, invalid("a remaining hold or child status prevents this move")
+		}
+	}
 	return c.publish(m, id)
 }
 
-func (v View) accepts(b *Bead) bool {
+// Start recovery at the outermost restricted ancestor. A migrated archived
+// board has a deferred area even when its General project is open.
+func (v View) parentRestriction(b *Bead) string {
+	var held *Bead
 	for ; b != nil; b = v.Find(b.Parent) {
 		if b.Status == "closed" || b.Status == "discarded" || b.Status == "deferred" {
-			return false
+			held = b
 		}
 	}
-	return true
+	if held == nil {
+		return ""
+	}
+	switch held.Status {
+	case "closed":
+		return fmt.Sprintf("%s %q is closed. Reopen it first.", held.Level, held.Title)
+	case "discarded":
+		return fmt.Sprintf("%s %q is discarded. Restore it first.", held.Level, held.Title)
+	default:
+		if held.Level == "area" {
+			return fmt.Sprintf("area %q is archived. Set the area to Ready to resume work.", held.Title)
+		}
+		return fmt.Sprintf("%s %q is deferred. Set it to Ready to resume work.", held.Level, held.Title)
+	}
 }
 func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
 	f := b.AreaFields
@@ -204,8 +276,11 @@ func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
 			return e, invalid("supply title, description or priority")
 		}
 	case "move":
-		if p == nil || !strand.CanNest(p.Level, b.Level) || !v.accepts(p) || b.Parent == p.ID {
+		if p == nil || !strand.CanNest(p.Level, b.Level) || b.Parent == p.ID {
 			return e, invalid("choose another valid parent")
+		}
+		if why := v.parentRestriction(p); why != "" {
+			return e, invalid(why)
 		}
 		e.Parent = &strand.BeadRef{Project: p.Area, Bead: p.ID}
 	case "claim", "restart":
@@ -230,6 +305,23 @@ func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
 			return e, invalid("empty comment")
 		}
 		f.Comments = append(f.Comments, strand.AreaComment{Text: in.Text, Author: actor, At: time.Now().UTC().Format(time.RFC3339Nano)})
+	case "close", "reopen":
+		if why := v.manualReason(b, actor, in.Action); why != "" {
+			return e, invalid(why)
+		}
+		status := "closed"
+		if in.Action == "close" {
+			f.Previous = b.Status
+			f.Session = ""
+		} else {
+			status = "open"
+			if f.Previous == "triage" || f.Previous == "backlog" {
+				status = f.Previous
+			}
+			f.Previous = ""
+		}
+		f.Released = false
+		e.Status = &status
 	case "status":
 		status := in.Status
 		switch status {
@@ -287,15 +379,21 @@ func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
 		remove := in.Action == "unlink"
 		switch in.Kind {
 		case "reference", "import", "repository":
-			if b.Level != "project" {
-				return e, invalid("repositories link to projects")
+			if b.Level == "area" {
+				return e, invalid("choose a project, strand or task")
+			}
+			if target == b.Origin {
+				return e, invalid("the source of an import stays linked for history")
 			}
 			if remove {
 				delete(f.Repositories, target)
 				break
 			}
 			if in.Kind == "repository" {
-				return e, invalid("choose reference or import")
+				if v.modes[target] == "" {
+					return e, invalid("choose reference or import for the first association")
+				}
+				in.Kind = v.modes[target]
 			}
 			if mode := v.modes[target]; mode != "" && mode != in.Kind {
 				return e, invalid("repository already has a different mode")

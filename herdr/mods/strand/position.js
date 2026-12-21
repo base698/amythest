@@ -15,7 +15,8 @@ export function readPosition(storage, space) {
     const entry = JSON.parse(storage.getItem(keyOf(space)));
     if (!entry || (!validKey(entry.key) && !field(entry.local))) return null;
     return { key:entry.key, reopen:entry.reopen === true, local:field(entry.local), scope:field(entry.scope), bead:field(entry.bead),
-      activity:field(entry.activity), showDone:entry.showDone === true, view:viewport(entry.view) };
+      // Older positions saved false even when the filter had never been used.
+      activity:field(entry.activity), showDone:entry.showDone === true ? true : entry.hideDone === true ? false : undefined, view:viewport(entry.view) };
   } catch { return null; }
 }
 
@@ -29,7 +30,7 @@ export function writePosition(storage, space, entry) {
     }
     if (!validKey(entry.key) && !field(entry.local)) return;
     const json = JSON.stringify({key:entry.key, reopen:entry.reopen === true, local:field(entry.local), scope:field(entry.scope),
-      bead:field(entry.bead), activity:field(entry.activity), showDone:!!entry.showDone, view:viewport(entry.view)});
+      bead:field(entry.bead), activity:field(entry.activity), showDone:entry.showDone===true, hideDone:entry.showDone===false, view:viewport(entry.view)});
     if (old !== json) storage.setItem(key, json);
   } catch { /* Navigation works without persistent storage. */ }
 }

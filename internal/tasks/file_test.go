@@ -17,9 +17,7 @@ func TestHideFileFromTasksAddsFrontmatterPreservingBodyModeAndCRLF(t *testing.T)
 	root := tempVaultDir(t)
 	path := filepath.Join(root, "Project.md")
 	original := []byte("# Project\r\n\r\n- [ ] Ship release\r\n")
-	if err := os.WriteFile(path, original, 0o640); err != nil {
-		t.Fatal(err)
-	}
+	writeGroupReadableNote(t, path, original)
 	if err := HideFileFromTasks(root, "Project.md", FileVersion(original)); err != nil {
 		t.Fatal(err)
 	}
