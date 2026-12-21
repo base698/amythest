@@ -139,7 +139,7 @@ func (v View) ProjectedCard(n *Bead) board.Card {
 	case "in_progress", "triage", "backlog":
 		c.Status = board.Status(n.Status)
 	}
-	c.Blocked = n.Column == "blocked"
+	c.Blocked = n.hasBlockers()
 	for i, m := range n.Comments {
 		at, _ := time.Parse(time.RFC3339Nano, m.At)
 		c.Comments = append(c.Comments, board.Comment{ID: fmt.Sprintf("%s-%d", n.ID, i), Author: m.Author, Body: m.Text, CreatedAt: at})

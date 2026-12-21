@@ -23,17 +23,18 @@ type Bead struct {
 	NoteBacklinks []string `json:"note_backlinks,omitempty"`
 	strand.Node
 	strand.AreaFields
-	Area      string        `json:"area"`
-	Column    string        `json:"column"`
-	Schedule  string        `json:"schedule,omitempty"`
-	Active    int           `json:"active"`
-	Blocked   int           `json:"blocked_count"`
-	Waiting   bool          `json:"waiting,omitempty"`
-	Claimable bool          `json:"claimable"`
-	Holds     []strand.Hold `json:"holds,omitempty"`
-	Backlinks []string      `json:"backlinks,omitempty"`
-	Card      *board.Card   `json:"card,omitempty"`
-	Board     string        `json:"board,omitempty"`
+	Area       string        `json:"area"`
+	Column     string        `json:"column"`
+	Schedule   string        `json:"schedule,omitempty"`
+	Active     int           `json:"active"`
+	Blocked    int           `json:"blocked_count"`
+	Waiting    bool          `json:"waiting,omitempty"`
+	Claimable  bool          `json:"claimable"`
+	ReviewOnly bool          `json:"review_only,omitempty"`
+	Holds      []strand.Hold `json:"holds,omitempty"`
+	Backlinks  []string      `json:"backlinks,omitempty"`
+	Card       *board.Card   `json:"card,omitempty"`
+	Board      string        `json:"board,omitempty"`
 }
 
 type View struct {
@@ -196,6 +197,7 @@ func project(m *manifest, revision string) (View, error) {
 			r.Blocked = true
 		}
 		b.Claimable = len(b.Holds) == 0
+		b.ReviewOnly = v.reviewOnly(b, ready)
 		switch b.Status {
 		case "open":
 			b.Schedule = "ready"
@@ -207,7 +209,7 @@ func project(m *manifest, revision string) (View, error) {
 			b.Column = "discarded"
 		case b.Status == "closed":
 			b.Column = "done"
-		case r.Blocked:
+		case r.Blocked && !(b.Status == "review" && b.ReviewOnly):
 			b.Column = "blocked"
 		case b.Status == "review" || b.Status == "verify":
 			b.Column = "review"
@@ -233,7 +235,7 @@ func project(m *manifest, revision string) (View, error) {
 			if b.Column == "working" || b.Active > 0 || b.Status == "in_progress" {
 				p.Active++
 			}
-			if b.Column == "blocked" || b.Blocked > 0 {
+			if b.hasBlockers() || b.Blocked > 0 {
 				p.Blocked++
 			}
 		}

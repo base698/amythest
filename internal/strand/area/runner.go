@@ -40,7 +40,7 @@ func (s RunnerStore) AreaSnapshot(ctx context.Context) (store.Snapshot, map[stri
 				continue
 			}
 			snap.Nodes = append(snap.Nodes, &b.Node)
-			ready[b.ID] = strand.Readiness{Claimable: b.Claimable, Blocked: b.Column == "blocked", Holds: b.Holds}
+			ready[b.ID] = strand.Readiness{Claimable: b.Claimable, Blocked: b.hasBlockers(), Holds: b.Holds}
 		}
 		return snap, ready, nil
 	}

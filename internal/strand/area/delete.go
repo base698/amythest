@@ -55,8 +55,8 @@ func (v View) manualReason(b *Bead, actor, action string) string {
 	if b.Status == "closed" {
 		return "already closed"
 	}
-	if b.Column == "blocked" {
-		return "resolve blockers before closing"
+	if b.hasBlockers() {
+		return v.blockerReason(b)
 	}
 	if !b.Coordinator() {
 		return ""

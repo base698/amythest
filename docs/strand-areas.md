@@ -34,6 +34,13 @@ approval gate still applies. Discarded work disappears from counts and
 can be restored using the filter. Discarding a prerequisite leaves its
 dependents blocked.
 
+If work has already happened and all unfinished prerequisites are in
+Review with no other blockers, a task can also be sent to Review. It
+remains ineligible for claims and closure. The inspector names the
+prerequisites that must close first. Returning one to Open puts the
+dependent back in Blocked while retaining its Review submission. When
+the last prerequisite closes, the task still needs an explicit close.
+
 ## Focus, Browse and Find
 
 Run `amy` or `amy focus`. Focus shows every pending question and up to

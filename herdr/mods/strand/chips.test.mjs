@@ -843,6 +843,24 @@ test("the open sidebar and graph agree as a ready task starts and stops working"
   } finally { for (const k of ["spaces","panes","terminals","agents","links"]) delete server[k]; }
 });
 
+test("a task waiting on reviews can submit without claiming or closing", async () => {
+  const {ui,cx,screen} = await loaded();
+  const data = {...project("Alpha",null,0),area_revision:"rev",area_root:"a",manual_actions:true,nodes:[
+    {id:"a",type:"epic",level:"area",title:"Alpha"},
+    {id:"w",parent:"a",type:"task",level:"task",status:"open",blocked:true,column:"ready",title:"Compare",
+      review_only:true,manual_reason:"Waiting for prerequisites to close"},
+  ]};
+  ui.readServer(cx,"Alpha");
+  await reply(find("Alpha"),data);
+  ui.inspectServer(ui.serverView.nodes[0],cx);
+  const writes=[];
+  ui.areaWrite = (_,action,args)=>writes.push([action,...args]);
+  assert.match(screen(),/Waiting for prerequisites/);
+  assert.doesNotMatch(screen(),/Close bead|Claim/);
+  await tap(ui,cx,"area-review");
+  assert.deepEqual(writes,[["status","-bead","w","-status","done"]]);
+});
+
 test("area decisions separate acknowledgment, choice, approval and delivery", async () => {
   const {ui,cx,screen} = await loaded();
   const request = {id:"request", question:"Where to start?", options:["Lab","Staging"], session:"research",

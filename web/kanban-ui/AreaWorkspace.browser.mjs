@@ -78,8 +78,13 @@ try {
           writes.push(change)
           if (change.action==='link') (task.dependencies ||= []).push({type:change.kind,depends_on_id:change.target})
           if (change.action==='status') {
-            assert.equal(change.status,'ready')
-            Object.assign(task,{status:'open',column:'open'})
+            if (task.review_only) {
+              assert.equal(change.status,'done')
+              Object.assign(task,{status:'review',column:'review',schedule:''})
+            } else {
+              assert.equal(change.status,'ready')
+              Object.assign(task,{status:'open',column:'open'})
+            }
           }
           if (change.action==='new') {
             const parent=nodes.find(n=>n.id===change.parent)
@@ -343,6 +348,17 @@ try {
     await inspector.getByRole('button',{name:'Robotics / TRAC-E / Scan course / Check GPS'}).waitFor()
     await button('Edit').click()
     assert.ok(await button('Save').isDisabled())
+    Object.assign(edited,{review_only:true,manual_reason:'Waiting for prerequisites to close · GPS (review)',claimable:false,column:'blocked'})
+    await page.reload()
+    await inspector.getByText(/Waiting for prerequisites to close/).waitFor()
+    assert.equal(await button('Claim').count(),0)
+    assert.equal(await button('Close bead').count(),0)
+    await button('Send to Review').click()
+    await inspector.locator('.area-kind').filter({hasText:/task · review/i}).waitFor()
+    assert.equal(await button('Close bead').count(),0)
+    assert.equal(await picker.inputValue(),'review')
+    assert.deepEqual(await picker.locator('option:disabled').evaluateAll(options=>options.map(o=>o.value)),['working','done'])
+    assert.equal(writes.at(-1).status,'done')
     assert.deepEqual(errors,[])
     await page.close()
   }

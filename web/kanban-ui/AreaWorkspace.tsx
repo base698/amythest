@@ -18,7 +18,7 @@ type RequestRecord = {
 }
 type Node = {
   versions?: {content:string; discussion:string; relationships:string; workflow:string; tree:string}
-  manual_reason?:string; origin?:string; original_id?:string
+  manual_reason?:string; review_only?:boolean; origin?:string; original_id?:string
   requests?: RequestRecord[]
   id: string; title: string; level: Level; area: string; parent?: string; issue_type: string
   status: string; column: string; schedule?: string; active: number; blocked_count: number
@@ -272,6 +272,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
                   <span className="area-kind">{moving?.bead===n.id ? 'Saving…' : dropTarget === n.id ? 'Move into '+n.level : <>
                     {n.level}{n.level === 'area' && n.status === 'deferred' && ' · Archived'}{n.level === 'task' && n.schedule && ' · ' + n.schedule}{n.waiting && ' · Waiting for restart'}</>}</span>
                   <strong className="card-title">{n.title}</strong>
+                  {n.review_only && <small>{n.column === 'review' ? 'Waiting for prerequisites to close' : 'Can submit for review'}</small>}
                   {n.requests?.at(-1)?.state === 'pending' && <span className="decision-tag">Needs a decision</span>}
                   {(deep || n.assignee) && <small>{[deep && find(n.parent)?.title,n.assignee].filter(Boolean).join(' · ')}</small>}
                   {!!n.labels?.length && <span className="labels">{n.labels.map(l => <span key={l} className="label">{l}</span>)}</span>}
@@ -378,14 +379,14 @@ function AreaInspector({n,data,busy,posted,saving,user,write,close,open,path,ref
         {!held && <div className="area-actions">
           {data.column_moves && n.status!=='deferred' && <label className="area-column-picker">Column
             <select aria-label="Board column" value={movingTo || n.column} onChange={e=>send('column',{status:e.target.value})}>
-              {columns.map(col=><option key={col} value={col}>{title(col)}</option>)}
+              {columns.map(col=><option key={col} value={col} disabled={n.review_only && (col==='working' || col==='done')}>{title(col)}</option>)}
             </select>
             {movingTo && <span role="status">Saving…</span>}
           </label>}
           {n.claimable && <button className="primary" onClick={() => send(n.waiting?'restart':'claim',{session:user})}>{n.waiting ? 'Restart' : n.level === 'task' ? 'Claim' : 'Coordinate'}</button>}
           {n.status === 'in_progress' && <button className="quiet" onClick={() => send('release')}>Release</button>}
           {n.status === 'review' && !data.manual_actions && <button className="primary" onClick={() => status('close')}>Close as Done</button>}
-          {['open','in_progress'].includes(n.status) && n.column !== 'blocked' && <button className="quiet" onClick={() => status('done')}>Send to Review</button>}
+          {['open','in_progress'].includes(n.status) && (n.column !== 'blocked' || n.review_only) && <button className="quiet" onClick={() => status('done')}>Send to Review</button>}
           {n.status !== 'in_progress' && n.status !== 'closed' && <select aria-label="Set status" value="" onChange={e => status(e.target.value)}>
             <option value="" disabled>Set status</option>
             {['triage','backlog','ready','blocked','discard'].map(s => <option key={s} value={s}>{title(s)}</option>)}

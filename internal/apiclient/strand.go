@@ -30,6 +30,7 @@ type strandCardRef struct {
 type StrandNode struct {
 	RelationshipsVersion string              `json:"relationships_version,omitempty"`
 	ManualReason         string              `json:"manual_reason,omitempty"`
+	ReviewOnly           bool                `json:"review_only,omitempty"`
 	Rank                 int                 `json:"rank,omitempty"`
 	Request              *strand.AreaRequest `json:"request,omitempty"`
 	Restart              bool                `json:"restart,omitempty"`

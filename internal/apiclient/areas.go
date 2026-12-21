@@ -114,7 +114,7 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	flags.StringVar(&in.Title, "title", "", "bead title")
 	desc := flags.String("description", "", "bead description")
 	priority := flags.Int("priority", 2, "priority 0-3")
-	flags.StringVar(&in.Status, "status", "", "triage, backlog, ready, blocked, done, close, discard or restore")
+	flags.StringVar(&in.Status, "status", "", "triage, backlog, ready, blocked, done (submit for Review), close (finish after prerequisites close), discard or restore")
 	flags.StringVar(&in.Session, "session", "", "claiming session")
 	flags.StringVar(&in.Text, "text", "", "comment, question or response note")
 	flags.StringVar(&in.Request, "request", "", "exact request ID")
@@ -337,7 +337,7 @@ func projectAreas(view StrandView, data area.View, project, bead string) (Strand
 			}
 		}
 		x := StrandNode{RelationshipsVersion: n.Versions.Relationships, ManualReason: n.ManualReason, Rank: n.Priority, Request: n.LatestRequest(), ID: n.ID, Title: n.Title, Parent: n.Parent, Level: n.Level, Status: n.Status, Type: n.Type,
-			Column: col, Blocked: n.Column == "blocked", Dependencies: n.Dependencies, Session: n.Session, Notes: n.Notes,
+			Column: col, Blocked: n.Column == "blocked", ReviewOnly: n.ReviewOnly, Dependencies: n.Dependencies, Session: n.Session, Notes: n.Notes,
 			Restart: n.Waiting, Repositories: n.Repositories, NoteBacklinks: n.NoteBacklinks, Claimable: n.Claimable, Active: n.Active, BlockedCount: n.Blocked}
 		if bead == "" {
 			view.Nodes = append(view.Nodes, x)

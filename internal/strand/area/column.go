@@ -16,7 +16,7 @@ func columnAction(b *Bead, actor, column string) (Change, error) {
 	if b.Status == "discarded" || b.Status == "deferred" {
 		return change, invalid("restore or resume this bead first")
 	}
-	if b.Column == "blocked" && b.Status != "blocked" {
+	if b.Column == "blocked" && b.Status != "blocked" && !(column == "review" && b.ReviewOnly) {
 		return change, invalid("resolve the prerequisite or parent hold first")
 	}
 	if b.Column == "working" && b.Status != "in_progress" || b.Column == "done" && b.Status != "closed" {

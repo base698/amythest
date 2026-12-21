@@ -815,7 +815,7 @@ function beadRail(ui, c) {
       .when(!!bead && !held && !ui.beadPanel.deletion && bead.request?.state!=="pending",d=>d
         .when(!!bead.claimable,d=>d.child(button(c,"area-claim",bead.restart?"Restart":"Claim",cx=>ui.areaWrite(cx,bead.restart?"restart":"claim",["-bead",node.id,"-session","herdr:"+ui.originSpace]))))
         .when(bead.status==="in_progress",d=>d.child(button(c,"area-release","Release",cx=>ui.areaWrite(cx,"release",["-bead",node.id]))))
-        .when((bead.status==="review" && !ui.remote.manual_actions) || bead.status==="in_progress",d=>d.child(button(c,"area-review",bead.status==="review"?"Close as Done":"Send to Review",cx=>ui.areaWrite(cx,"status",["-bead",node.id,"-status",bead.status==="review"?"close":"done"]))))
+        .when((bead.status==="review" && !ui.remote.manual_actions && !bead.review_only) || bead.status==="in_progress" || (bead.status==="open" && bead.review_only),d=>d.child(button(c,"area-review",bead.status==="review"?"Close as Done":"Send to Review",cx=>ui.areaWrite(cx,"status",["-bead",node.id,"-status",bead.status==="review"?"close":"done"]))))
         .child(moveTargets(ui,c,bead))
         .when(!!ui.remote.base,d=>d.child(button(c,"area-manage","Edit in Amythest ↗",cx=>ui.openServerURL(node.href,cx))))
         .when(bead.status!=="in_progress",d=>d.child(button(c,"area-discard","Discard",cx=>ui.areaWrite(cx,"status",["-bead",node.id,"-status","discard"])))))

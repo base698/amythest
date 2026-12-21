@@ -336,6 +336,9 @@ func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
 			return e, invalid("bead is not waiting")
 		}
 		f.Released = false
+		if b.ReviewOnly {
+			return e, fmt.Errorf("%w. %s", store.ErrNotReady, v.blockerReason(b))
+		}
 		if !b.Claimable || strings.TrimSpace(in.Session) == "" || len(in.Session) > 256 {
 			return e, store.ErrNotReady
 		}
@@ -396,8 +399,14 @@ func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
 				status = "open"
 			}
 		case "done", "review", "close":
-			if b.Column == "blocked" || b.Status == "closed" || b.Status == "backlog" || b.Status == "triage" {
-				return e, store.ErrNotReady
+			if b.Status == "closed" {
+				return e, invalid("already closed")
+			}
+			if b.Status == "backlog" || b.Status == "triage" {
+				return e, invalid("set the bead to Ready before sending it to Review")
+			}
+			if b.hasBlockers() && (status == "close" || !b.ReviewOnly) {
+				return e, invalid(v.blockerReason(b))
 			}
 			if status == "close" {
 				if b.Status != "review" {
