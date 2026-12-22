@@ -60,6 +60,7 @@ type AreaRequest struct {
 	By         string   `json:"by,omitempty"`
 	At         string   `json:"at,omitempty"`
 	Note       string   `json:"note,omitempty"`
+	Receipt    string   `json:"receipt,omitempty"`
 	ReceivedAt string   `json:"received_at,omitempty"`
 }
 

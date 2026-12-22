@@ -14,6 +14,7 @@ import (
 )
 
 type Change struct {
+	Receipt     string       `json:"receipt,omitempty"`
 	PreferDelta bool         `json:"-"`
 	Expected    string       `json:"expected,omitempty"`
 	Cascade     bool         `json:"cascade,omitempty"`
@@ -258,6 +259,9 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 		m = merged
 	}
 	out, err := c.publish(m, id)
+	if err == nil && (in.Action == "decide" || in.Action == "withdraw" || in.Action == "receive") {
+		c.events.notify(in.Request)
+	}
 	if err == nil && cache != nil {
 		c.native.Store(g.ProjectID, cache)
 	}

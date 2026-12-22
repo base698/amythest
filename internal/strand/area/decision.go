@@ -52,6 +52,10 @@ func updateRequest(f *strand.AreaFields, b *Bead, actor string, in Change) error
 		if actor != q.Author || in.Session != q.Session || (q.State != "approved" && q.State != "changes") || q.ReceivedAt != "" {
 			return invalid("no response awaiting this session")
 		}
+		if in.Receipt != "" && !valid(in.Receipt, 64) {
+			return invalid("invalid delivery ID")
+		}
+		q.Receipt = in.Receipt
 		q.ReceivedAt = now
 		return nil
 	}

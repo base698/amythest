@@ -20,7 +20,7 @@ try {
     nodes.push(node('proof','Proof',undefined,'area',{...proof,status:'deferred'}),
       node('general','Proof · General','proof','project',proof),
       node('voices','Better voices','general','task',{...proof,status:'backlog',comments:[{author:'test',text:'Kept history',at:'2026-11-18'}]}))
-    const errors = [], writes = []
+    const errors = [], writes = [], watches = []
     const column_order = {}
     let finishMove, finishEdit
     page.setDefaultTimeout(4500)
@@ -29,6 +29,11 @@ try {
       const r = route.request(), path = new URL(r.url()).pathname
       if (path === '/kanban/api/session') return route.fulfill({json:{user:'test',areas:true,csrf:'fixture'}})
       if (path === '/kanban/api/strand/areas') {
+        const query = new URL(r.url()).searchParams
+        if (query.has('watch')) {
+          watches.push(Object.fromEntries(query))
+          return route.fulfill({json:{revision:'r'+writes.length,nodes:nodes.filter(n=>n.id===query.get('watch'))}})
+        }
         if (new URL(r.url()).searchParams.get('history')==='1') return route.fulfill({json:[
           {actor:'Reviewer',at:'2026-12-21T12:00:00Z',action:'edit',fields:{t:['content']}},
           {actor:'Other editor',at:'2026-12-21T11:00:00Z',action:'edit',fields:{x:['content']}},
@@ -194,7 +199,7 @@ try {
     assert.equal(writes.length,3)
     await approve.click()
     await page.getByText('Approved · Staging').waitFor()
-    await page.getByText('Awaiting delivery').waitFor()
+    await inspector.getByText('Awaiting delivery').waitFor()
     await page.getByText('How to collect in Terminal').click()
     assert.equal(await inspector.locator('.area-receipt code').textContent(),'amy strand wait -bead t -session demo -request req')
     await page.getByText('How to collect in Terminal').click()
@@ -211,8 +216,8 @@ try {
     if(process.env.AMY_REVIEW_SHOTS) await page.screenshot({path:process.env.AMY_REVIEW_SHOTS+'/holds-'+(mobile?'mobile':'desktop')+'.png'})
     await button('Cancel').click()
     t.requests[0].received_at='2026-12-21T13:40:17Z'
-    await button('Reload').click()
     await inspector.getByText(/Received ·/).waitFor()
+    assert.deepEqual(watches.at(-1),{watch:'t',request:'req',until:'receipt'})
     assert.equal(await inspector.locator('.area-receipt').count(),0)
     await button('Delete bead…').click()
     await button('Delete 1 bead').waitFor()
@@ -222,6 +227,12 @@ try {
     await button('Close bead').waitFor()
     assert.equal(t.requests[0].state,'approved')
     assert.equal(t.status,'open')
+    t.requests.push({id:'single',session:'demo',author:'test',question:'Proceed?',state:'pending',options:['Proceed']})
+    await button('Reload').click()
+    await button('Approve').waitFor()
+    assert.ok(await button('Approve').isEnabled())
+    assert.equal(writes.length,6)
+    t.requests.pop()
     await page.goto(base+'?tab=browse&area=p&bead=s')
     await button('Delete bead…').click()
     await button('Delete 1 bead').waitFor()

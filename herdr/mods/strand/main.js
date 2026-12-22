@@ -646,8 +646,31 @@ export default class Strand extends View {
     const panel = this.beadPanel = { node, loading: !!key, matches: [],
       files: beadFiles(remote, source) };
     if (source.request?.state === "pending") {
+      if (source.request.options.length === 1) panel.choice = 1;
       panel.response = InputState.new({placeholder:"Note or changes needed"});
       panel.response.on("change", (_,cx) => cx.notify());
+    }
+    const q = source.request;
+    if (remote.area_revision && (q?.state === "approved" || q?.state === "changes") && !q.received_at) {
+      const active = () => this.page === "server" && this.remote === remote && this.beadPanel === panel;
+      const listen = cx => {
+        if (!active()) return;
+        cx.spawn(async cx => {
+          try {
+            const result = await exec(home()+"/bin/amy",["strand","list",...(remote.viewer==="areas"?["-local"]:[]),
+              "-bead",node.id,"-request",q.id,"-wait-receipt"],{timeout:30000});
+            if (!active()) return;
+            const bead = !result.code && JSON.parse(result.stdout).bead;
+            if (bead?.id === node.id && bead.requests?.some(r => r.id===q.id && r.received_at)) {
+              if (!this.saving && !this.loading && !panel.deletion) {
+                return this.readServer(cx,remote.project,this.scope,null,{key,scope:this.scope,bead:node.id,showDone:this.showDone});
+              }
+            }
+          } catch { /* A disconnected viewer can retry without collecting the reply. */ }
+          if (active()) cx.timer.after(3000,listen);
+        });
+      };
+      listen(cx);
     }
     cx.notify();
     if (!key) return;

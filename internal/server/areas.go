@@ -62,7 +62,15 @@ func (s *Server) handleAreas(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.Method {
 	case http.MethodGet:
-		v, err = s.areas.Read()
+		q := r.URL.Query()
+		if request := q.Get("request"); request != "" {
+			v, err = s.areas.WatchRequest(r.Context(), q.Get("watch"), request, q.Get("until") == "receipt")
+			if r.Context().Err() != nil {
+				return // The viewer navigated away or stopped listening.
+			}
+		} else {
+			v, err = s.areas.Read()
+		}
 	case http.MethodPost:
 		if !s.requireKanbanSessionCSRF(w, r, "edit areas") {
 			return

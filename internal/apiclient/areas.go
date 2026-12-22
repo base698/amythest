@@ -2,6 +2,7 @@ package apiclient
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -19,14 +20,20 @@ import (
 )
 
 func Areas(ctx context.Context, cfg Config, change *area.Change) (area.View, error) {
-	return fetchAreas(ctx, cfg, change, "")
+	return fetchAreas(ctx, cfg, change, "", "", false)
 }
 
-func fetchAreas(ctx context.Context, cfg Config, change *area.Change, watch string) (area.View, error) {
+func fetchAreas(ctx context.Context, cfg Config, change *area.Change, watch, request string, untilReceipt bool) (area.View, error) {
 	var out area.View
 	path := "/kanban/api/strand/areas"
 	if watch != "" && change == nil {
 		path += "?watch=" + url.QueryEscape(watch)
+		if request != "" {
+			path += "&request=" + url.QueryEscape(request)
+			if untilReceipt {
+				path += "&until=receipt"
+			}
+		}
 	}
 	cfg.Timeout = max(cfg.Timeout, 2*time.Minute)
 	c, err := strandClient(cfg)
@@ -72,6 +79,8 @@ func LocalAreas(ctx context.Context, cfg Config, in *area.Change) (area.View, er
 const AreaUsage = `Strand 2.1 areas (amy strand or st server)
   amy strand list
   amy strand list -bead ID
+  amy strand ask -wait -bead ID -session SESSION -revision REV -text QUESTION -option CHOICE
+  amy strand wait -bead ID -session SESSION -request REQUEST
   amy strand new -compact -revision REV -level task -parent ID -title TITLE -status backlog
 
 Use the project or strand ID as the task parent. Read its current revision
@@ -104,6 +113,8 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	local := flags.Bool("local", false, "use the explicitly configured local area catalog")
 	flags.BoolVar(&in.Cascade, "cascade", false, "include descendants in the deletion preview")
 	flags.StringVar(&in.Confirm, "confirm", "", "confirmation from preview-delete")
+	wait := flags.Bool("wait", false, "ask and listen for the exact reply (two JSON lines: ticket then response)")
+	receipt := flags.Bool("wait-receipt", false, "list -bead ID -request ID after collection or one server wait interval")
 	compact := flags.Bool("compact", false, "print only revision and changed ID on success")
 	config := flags.String("config", "", "private cli.yaml")
 	flags.StringVar(&in.Expected, "expected", "", "optional content version for edit, discussion for comment, or parent relationships for new")
@@ -132,6 +143,12 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
+	if *wait && in.Action != "ask" {
+		return errors.New("-wait is only valid with ask")
+	}
+	if *receipt && (in.Action != "list" || in.Bead == "" || in.Request == "") {
+		return errors.New("-wait-receipt requires list -bead ID -request ID")
+	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected arguments. Use -bead ID and named flags")
 	}
@@ -158,14 +175,21 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	call := Areas
 	if *local {
 		call = LocalAreas
+	} else if *receipt {
+		call = func(ctx context.Context, cfg Config, incoming *area.Change) (area.View, error) {
+			return fetchAreas(ctx, cfg, incoming, in.Bead, in.Request, true)
+		}
 	}
-	if in.Action == "wait" {
+	listen := func() error {
 		if !*local {
 			call = func(ctx context.Context, cfg Config, incoming *area.Change) (area.View, error) {
-				return fetchAreas(ctx, cfg, incoming, in.Bead)
+				return fetchAreas(ctx, cfg, incoming, in.Bead, in.Request, false)
 			}
 		}
 		return waitForDecision(ctx, cfg, call, in, out)
+	}
+	if in.Action == "wait" {
+		return listen()
 	}
 	var v area.View
 	if in.Action == "select" {
@@ -237,7 +261,7 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	if v.Deletion != nil && *compact {
 		return json.NewEncoder(out).Encode(v.Deletion)
 	}
-	if change != nil && *compact {
+	if change != nil && (*compact || *wait) {
 		reply := map[string]string{"revision": v.Revision, "changed": v.Changed}
 		if in.Action == "ask" {
 			for _, b := range v.Nodes {
@@ -246,7 +270,14 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 				}
 			}
 		}
-		return json.NewEncoder(out).Encode(reply)
+		if err := json.NewEncoder(out).Encode(reply); err != nil {
+			return err
+		}
+		if *wait {
+			in.Bead, in.Request = v.Changed, reply["request"]
+			return listen()
+		}
+		return nil
 	}
 	return json.NewEncoder(out).Encode(v)
 }
@@ -362,56 +393,85 @@ func waitForDecision(ctx context.Context, cfg Config, call func(context.Context,
 	if in.Request == "" || in.Bead == "" || in.Session == "" {
 		return errors.New("wait requires -bead, -request and -session")
 	}
+	// This nonce belongs to one running listener. A lost POST response can
+	// be reconciled with the saved receipt without delivering to a second waiter.
+	receipt := rand.Text()
+	pause := func(d time.Duration) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(d):
+			return nil
+		}
+	}
 	for {
+		started := time.Now()
 		v, err := call(ctx, cfg, nil)
+		if retryWait(err) {
+			if err := pause(2 * time.Second); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil {
 			return err
 		}
 		id := in.Bead
-		if other := v.Aliases[id]; other != "" {
-			id = other
+		if alias := v.Aliases[id]; alias != "" {
+			id = alias
 		}
-		var q *strand.AreaRequest
-		for _, b := range v.Nodes {
-			if b.ID == id {
-				for i := range b.Requests {
-					if b.Requests[i].ID == in.Request {
-						q = &b.Requests[i]
-					}
-				}
-				break
-			}
-		}
+		q := decisionIn(v, id, in.Request)
 		if q == nil || q.Session != in.Session {
 			return errors.New("request not found for this bead and session")
 		}
 		switch q.State {
 		case "pending":
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(5 * time.Second):
-			}
-		case "changes", "approved":
-			if q.ReceivedAt != "" {
-				return errors.New("response already delivered, use list to inspect it")
-			}
-			got, err := call(ctx, cfg, &area.Change{Action: "receive", Bead: id, Revision: v.Revision, Request: q.ID, Session: q.Session})
-			if err != nil {
+			// Local catalogs and older servers do not support long polling.
+			if err := pause(time.Second - time.Since(started)); err != nil {
 				return err
 			}
-			for _, b := range got.Nodes {
-				if b.ID == id {
-					for _, answer := range b.Requests {
-						if answer.ID == q.ID && answer.ReceivedAt != "" {
-							return json.NewEncoder(out).Encode(map[string]any{"bead": id, "response": answer, "revision": got.Revision})
-						}
-					}
-				}
-			}
-			return errors.New("could not confirm receipt, refresh the bead")
+			continue
+		case "changes", "approved":
 		default:
 			return errors.New("request withdrawn")
 		}
+		if q.ReceivedAt != "" {
+			if q.Receipt != receipt {
+				return errors.New("response already delivered, use list to inspect it")
+			}
+		} else {
+			v, err = call(ctx, cfg, &area.Change{Action: "receive", Bead: id, Revision: v.Revision, Request: q.ID, Session: q.Session, Receipt: receipt})
+			// Recheck the exact immutable decision after a conflict. Never
+			// replay the write against an unseen revision.
+			if errors.Is(err, ErrConflict) || errors.Is(err, store.ErrStale) || retryWait(err) {
+				if err := pause(time.Second); err != nil {
+					return err
+				}
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			q = decisionIn(v, id, in.Request)
+			if q == nil || q.Session != in.Session || q.ReceivedAt == "" || (q.Receipt != "" && q.Receipt != receipt) {
+				return errors.New("could not confirm receipt, refresh the bead")
+			}
+		}
+		return json.NewEncoder(out).Encode(map[string]any{"bead": id, "response": q, "revision": v.Revision})
 	}
+}
+
+func retryWait(err error) bool {
+	var api *APIError
+	return errors.Is(err, ErrUnavailable) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) ||
+		(errors.As(err, &api) && (api.Status == http.StatusTooManyRequests || api.Status == http.StatusRequestTimeout))
+}
+
+func decisionIn(v area.View, id, request string) *strand.AreaRequest {
+	for _, b := range v.Nodes {
+		if b.ID == id {
+			return b.Request(request)
+		}
+	}
+	return nil
 }

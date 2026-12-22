@@ -95,3 +95,33 @@ func TestNativeDecision(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRequestSubscriptions(t *testing.T) {
+	var e requestEvents
+	a, stop := e.subscribe("first")
+	b, cancel := e.subscribe("second")
+	e.notify("first")
+	select {
+	case <-a:
+	default:
+		t.Fatal("missed notification")
+	}
+	select {
+	case <-b:
+		t.Fatal("unrelated request woke")
+	default:
+	}
+	late, finish := e.subscribe("first")
+	stop()
+	e.notify("first")
+	select {
+	case <-late:
+	default:
+		t.Fatal("earlier unsubscribe lost new listener")
+	}
+	cancel()
+	finish()
+	if len(e.waiting) != 0 {
+		t.Fatal("leaked subscriptions")
+	}
+}

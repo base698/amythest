@@ -38,6 +38,7 @@ type manifest struct {
 	Stores       []generation
 }
 type Catalog struct {
+	events   requestEvents
 	versions atomic.Pointer[versionIndex]
 	dir      string
 	spare    chan emptyArea

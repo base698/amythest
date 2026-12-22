@@ -54,6 +54,8 @@ globalThis.host = {
         let request;
         if (cmd === "search") {
           request = {op:"search",query:args.at(-1)};
+        } else if (cmd === "strand" && args[1] === "list") {
+          request = {op:"receipt",args};
         } else if (cmd === "workspace") {
           assert.deepEqual(args.slice(0,3), ["workspace","strand","-panel"]);
           request = {op:"workspace", ...(args.length > 3 ? {space:{machine:args[4],id:args[6]}} : {})};
@@ -892,7 +894,12 @@ test("area decisions separate acknowledgment, choice, approval and delivery", as
   assert.deepEqual(writes[2],["decide",...target,"-kind","changes","-text","Try again"]);
   Object.assign(ui.remote.nodes[1].request,{state:"approved",choice:2,by:"owner",at:"today"});
   assert.match(screen(),/Approved · Staging .*Awaiting delivery/);
-  ui.remote.nodes[1].request.received_at="now";
+  ui.inspectServer(ui.serverView.nodes[0],cx);
+  const watch = server.calls.find(c=>c.op==="receipt");
+  assert.deepEqual(watch.args,["strand","list","-bead","w","-request","request","-wait-receipt"]);
+  await reply(watch,{bead:{id:"w",requests:[{id:"request",received_at:"now"}]}});
+  Object.assign(request,{state:"approved",choice:2,by:"owner",at:"today",received_at:"now"});
+  await reply(find("Alpha"),data);
   assert.match(screen(),/Received · now/);
 });
 

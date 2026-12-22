@@ -745,7 +745,7 @@ function decisionPanel(ui, c, bead) {
   });
   const note = panel.response.value().trim();
   card.child(Input.new(panel.response).h(32).text_color(c.foreground));
-  if (panel.choice) card.child(button(c,"request-approve","Approve choice",
+  if (panel.choice) card.child(button(c,"request-approve",q.options.length===1 ? "Approve" : "Approve choice",
     cx=>ui.areaWrite(cx,"decide",[...args,"-kind","approve","-choice",String(panel.choice),"-text",note]),true));
   if (note) card.child(button(c,"request-changes","Request changes",
     cx=>ui.areaWrite(cx,"decide",[...args,"-kind","changes","-text",note])));

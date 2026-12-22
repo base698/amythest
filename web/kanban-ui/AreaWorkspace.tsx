@@ -45,6 +45,7 @@ type Change = { action: string; [key: string]: string | number | boolean | undef
 const url = API_BASE + '/strand/areas'
 const columns = ['open', 'working', 'blocked', 'review', 'done']
 const archivedArea = (n: Node) => n.level === 'area' && n.status === 'deferred'
+const awaitingReceipt = (q?:RequestRecord) => (q?.state === 'approved' || q?.state === 'changes') && !q.received_at
 const holdMessage = (n: Node) => archivedArea(n)
   ? n.title + ' is archived. Choose Revive area in its details to resume work.'
   : restrictionText(n)
@@ -113,6 +114,43 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   const find = (id = '') => byID.get(data?.aliases[id] || id)
   const board = boardNameFromPath(location.pathname)
   const selected = find(q.get('bead')?.replace(/^am-k_/, 'k_') || cardIdFromHash(location.hash))
+  const watch = selected?.id
+  const request = selected?.requests?.slice().reverse().find(awaitingReceipt)?.id
+  useEffect(() => {
+    if (!watch || !request || busy) return
+    const params = new URLSearchParams({watch,request,until:'receipt'})
+    let timer:number | undefined
+    let controller:AbortController | undefined
+    async function listen(signal:AbortSignal) {
+      try {
+        const packet = await api<View>(url+'?'+params, {signal})
+        const answer = packet.nodes.find(n=>n.id===watch)?.requests?.find(q=>q.id===request)
+        if (answer?.received_at && !signal.aborted) {
+          // A one-bead packet cannot advance the rest of the board's revision.
+          const updated = await api<View>(url,{signal})
+          setData(current=>current===data && !signal.aborted ? updated : current)
+          return
+        }
+      } catch (e) {
+        const status = (e as {status?:number}).status
+        if (status && status < 500 && status !== 429 && status !== 408) return
+      }
+      if (!signal.aborted) timer = window.setTimeout(()=>listen(signal),1500)
+    }
+    function stop() {
+      controller?.abort()
+      window.clearTimeout(timer)
+    }
+    function onVisibility() {
+      stop()
+      if (document.hidden) return
+      controller = new AbortController()
+      void listen(controller.signal)
+    }
+    onVisibility()
+    document.addEventListener('visibilitychange',onVisibility)
+    return () => { stop(); document.removeEventListener('visibilitychange',onVisibility) }
+  },[watch,request,busy,data])
   const legacy = board && nodes.find(n => n.board === board)
   const root = nodes.find(n => n.level==='area' && q.get('project') === 'Area · '+n.title)
   const requested = find(q.get('area') || '')
@@ -384,6 +422,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
                   <strong className="card-title">{n.title}</strong>
                   {n.review_only && <small>{n.column === 'review' ? 'Waiting for prerequisites to close' : 'Can submit for review'}</small>}
                   {n.requests?.at(-1)?.state === 'pending' && <span className="decision-tag">Needs a decision</span>}
+                  {awaitingReceipt(n.requests?.at(-1)) && <span className="decision-tag">Awaiting delivery</span>}
                   {(deep || n.assignee) && <small>{[deep && find(n.parent)?.title,n.assignee].filter(Boolean).join(' · ')}</small>}
                   {!!n.labels?.length && <span className="labels">{n.labels.map(l => <span key={l} className="label">{l}</span>)}</span>}
                   {n.card?.dueDate && <time>{n.card.dueDate}</time>}
@@ -747,7 +786,7 @@ function ManualActions({n,data,busy,write}:Pick<InspectorProps,'n'|'data'|'busy'
 }
 
 function Decision({request:q,bead,write,user}: {request: RequestRecord; bead:string; write: InspectorProps['write']; user:string}) {
-  const [choice, select] = useState(0)
+  const [choice, select] = useState(q.options.length===1 ? 1 : 0)
   const [note, setNote] = useState('')
   const pending = q.state === 'pending'
   const time = (value?:string) => value && new Date(value).toLocaleString()
@@ -769,7 +808,7 @@ function Decision({request:q,bead,write,user}: {request: RequestRecord; bead:str
       <textarea value={note} maxLength={2000} rows={2} aria-label="Decision note"
         placeholder="Add a note or describe the changes needed" onChange={e=>setNote(e.target.value)}/>
       <div className="area-actions">
-        <button className="primary" disabled={!choice} onClick={()=>reply('approve')}>Approve choice</button>
+        <button className="primary" disabled={!choice} onClick={()=>reply('approve')}>{q.options.length===1?'Approve':'Approve choice'}</button>
         <button className="quiet" disabled={!note.trim()} onClick={()=>reply('changes')}>Request changes</button>
       </div>
       <small>Only your submitted response goes to this session. The task stays open.</small>
@@ -783,7 +822,7 @@ function Decision({request:q,bead,write,user}: {request: RequestRecord; bead:str
         {q.author===user && [bead,q.id,q.session].every(s=>/^[a-zA-Z0-9_./:@-]+$/.test(s)) &&
           <details className="area-receipt">
             <summary>How to collect in Terminal</summary>
-            <p>If you started this request yourself, run this once, then click Reload. If a program is waiting, let it collect the answer.</p>
+            <p>If you started this request yourself, run this once. If a program is waiting, let it collect the answer. This card updates automatically.</p>
             <code>amy strand wait -bead {bead} -session {q.session} -request {q.id}</code>
           </details>}
       </>)}

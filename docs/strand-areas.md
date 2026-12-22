@@ -81,30 +81,51 @@ and request actions. Acknowledge records that you saw it. Only an
 explicit answer delivers a decision. The task stays in its previous
 work state. Existing human verification gates still apply.
 
-In Herdr, select a bead marked **Needs a decision**. Select an option
-and click **Approve choice**, or type feedback and click **Request changes**.
-The same controls appear on the web. In the terminal inspector, press
-**y** to acknowledge, **p** then a number and Enter to approve, or **g**
-to request changes. Open an attached report with **u**. Reload to see
-whether the session collected the response.
+In Herdr or on the web, open a bead marked **Needs a decision**.
+Review the question and any attached report. For a single option, click
+**Approve**. For multiple options, select one and click **Approve choice**.
+You can also type feedback and click **Request changes**. Leave the card
+open to see **Awaiting delivery** change to **Received** when the agent
+collects the response. The web card pauses checks in a hidden tab.
 
-For example, an agent can submit a question, save the returned request ID
-and wait for that exact response.
+In the terminal inspector, press **y** to acknowledge, **p** then a
+number and Enter to approve, or **g** to request changes. Open an
+attached report with **u**. Reload to see the receipt.
+
+An agent can submit a question and wait for that exact response in one call.
 
 ```sh
-request=$(amy strand ask -compact -bead "$id" -revision "$rev" -session "$session" \
+amy strand ask -wait -bead "$id" -revision "$rev" -session "$session" \
   -text 'Which signal should the lab collect first?' \
-  -option 'Service errors' -option 'Resource usage' | jq -r .request)
+  -option 'Service errors' -option 'Resource usage'
+```
+
+Save the first JSON line with the bead ID (`changed`), revision and
+`request` ID. The second line includes `bead`, `revision` and `response`.
+Continue only when `response.state` is `approved`, and use the selected
+option (`choice` starts at 1). A `changes` reply carries feedback in
+`note`. Withdrawal ends the wait without approval.
+
+The server wakes listeners for that request after committing the answer.
+A running waiter reconnects after a temporary outage. If it exited, use
+the original identity, session and request ID to collect the saved reply.
+You can also start with `ask -compact` and run the same wait separately.
+
+```sh
 amy strand wait -bead "$id" -session "$session" -request "$request"
 ```
 
-The waiter polls the selected bead every five seconds. Its receipt is a
-single revision-checked write by the original user or agent and session.
-If the waiter was offline, run the same command after reconnecting.
-A receipt records collection by the waiting client. It cannot prove a
+Only one listener can record the revision-checked receipt. A running
+listener can recognize its own receipt after a lost network response.
+The receipt records collection by the client. It cannot prove a
 downstream action succeeded. If delivery is uncertain, read
 `amy strand list -bead "$id"` and check `bead.requests` before retrying.
-An MCP agent may use `ask`, `receive` and `withdraw`. Agent tokens
+
+An MCP agent can use `strand_write` with `ask` followed by `strand_wait`
+with the same `bead`, `session` and `request`. Repeat the wait only if
+`response.state` is still `pending` after the 20-second interval.
+The tool collects a decided reply once. Explicit `receive` and
+`withdraw` are still available through `strand_write`. Agent tokens
 cannot acknowledge or approve. An answer never authorizes a new process,
 changes the runner policy or closes work. To replace a pending question,
 the sender uses `withdraw` with the session, request ID and latest revision,
@@ -358,7 +379,7 @@ Strand's forwarding markers.
 ## Agents and runner
 
 Browser sessions require CSRF protection for writes. The private
-`/mcp/strand` endpoint serves `strand_list` and `strand_write` only to existing
+`/mcp/strand` endpoint serves `strand_list`, `strand_wait` and `strand_write` only to existing
 agent identities explicitly listed in `AMYTHEST_STRAND_AREA_AGENTS`
 (comma-separated). This is an area-wide grant. Reader tokens, browser
 cookies and unlisted clients cannot use it. Granting a client access does
