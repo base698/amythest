@@ -260,7 +260,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case tea.KeyMsg:
-		if a.desk != nil && a.desk.a.busy && msg.String() != "ctrl+c" && msg.String() != "q" {
+		// Ctrl+F refreshes the catalog. The open search field must still
+		// receive a paste and Enter while that read is in flight.
+		if a.desk != nil && a.desk.a.busy && a.desk.modal != "find" && msg.String() != "ctrl+c" && msg.String() != "q" {
 			return a, nil
 		}
 		if a.status != "" {

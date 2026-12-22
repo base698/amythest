@@ -35,6 +35,8 @@ const deskHelp = `
   a Claim, restart or release     v Review or close
   t Triage     b Backlog       o Ready         z Discard or restore
 
+  Details       l toggle Markdown source and full URLs   ↑↓ scroll
+
   Pending decisions
   k or ↑ and j or ↓ scroll. Press y to acknowledge.
   Press p, select a number, then Enter to approve. Press g to request changes.
@@ -74,6 +76,7 @@ type workDesk struct {
 	hits                                                      []apiclient.SearchHit
 	warning                                                   string
 	trail                                                     []browsePos
+	source                                                    bool
 }
 
 func (w *workDesk) Title() string   { return "1 Focus   3 Browse   / Find   + Capture" }
@@ -85,6 +88,7 @@ func (w *workDesk) local() bool {
 func (w *workDesk) changeMode(mode string) {
 	w.mode, w.detail, w.modal, w.a.moving = mode, "", "", ""
 	w.cursor, w.scroll = 0, 0
+	w.source = false
 }
 func (w *workDesk) startFind() {
 	if w.mode != "Find" {
@@ -128,7 +132,7 @@ func (w *workDesk) rows() []deskRow {
 	var out []deskRow
 	find := w.mode == "Find"
 	query := strings.ToLower(w.query)
-	exact := w.resolve(w.query)
+	exact := w.resolve(query)
 	seen := map[string]bool{}
 	for _, b := range a.data.Nodes {
 		r := deskRow{bead: b.ID, title: b.Title}
@@ -136,11 +140,11 @@ func (w *workDesk) rows() []deskRow {
 			if query == "" {
 				continue
 			}
-			if b.ID != exact && !strings.Contains(strings.ToLower(b.Title+" "+b.ID+" "+b.Description), query) {
+			if !strings.EqualFold(b.ID, exact) && !strings.Contains(strings.ToLower(b.Title+" "+b.ID+" "+b.Description), query) {
 				continue
 			}
 			r.group = b.Level
-			if b.ID != exact {
+			if !strings.EqualFold(b.ID, exact) {
 				r.rank = 1
 			}
 		} else {
@@ -279,7 +283,7 @@ func (w *workDesk) Update(msg tea.Msg) (view, tea.Cmd) {
 		return w, w.tasks()
 	case tea.KeyMsg:
 		key := m.String()
-		if a.busy {
+		if a.busy && w.modal != "find" {
 			return w, nil
 		}
 		if a.prompt != "" {
@@ -464,7 +468,9 @@ func (w *workDesk) dialog(m tea.KeyMsg) tea.Cmd {
 		case "ctrl+u":
 			w.draft = ""
 		default:
-			if m.Type == tea.KeyRunes || m.Type == tea.KeySpace {
+			if m.Paste && a.byID[w.resolve(strings.ToLower(strings.TrimSpace(string(m.Runes))))] != nil {
+				w.draft = strings.TrimSpace(string(m.Runes))
+			} else if m.Type == tea.KeyRunes || m.Type == tea.KeySpace {
 				w.draft += string(m.Runes)
 			}
 		}
@@ -477,6 +483,7 @@ func (w *workDesk) inspect(m tea.KeyMsg, n *area.Bead) tea.Cmd {
 	switch key {
 	case "esc", "backspace", "left":
 		w.detail = ""
+		w.source = false
 		w.scroll = 0
 		return nil
 	case "j", "down":
@@ -484,6 +491,10 @@ func (w *workDesk) inspect(m tea.KeyMsg, n *area.Bead) tea.Cmd {
 		return nil
 	case "k", "up":
 		w.scroll = max(0, w.scroll-1)
+		return nil
+	case "l":
+		w.source = !w.source
+		w.scroll = 0
 		return nil
 	case "pgdown":
 		w.scroll += max(a.height-9, 1)
@@ -559,86 +570,6 @@ func deskText(s string) string {
 		return r
 	}, s)
 }
-func (w *workDesk) description(n *area.Bead, width int) []string {
-	var lines []string
-	add := func(s string) {
-		for _, part := range strings.Split(s, "\n") {
-			if part == "" {
-				continue
-			}
-			lines = append(lines, strings.Split(ansi.Hardwrap(deskText(part), max(width-3, 1), false), "\n")...)
-		}
-	}
-	if q := n.LatestRequest(); q != nil {
-		add("Decision · " + q.Session + " · " + q.State)
-		add(q.Question)
-		for i, s := range q.Options {
-			mark := "  "
-			if i+1 == q.Choice || w.modal == "approve" && i+1 == w.picked {
-				mark = "› "
-			}
-			add(fmt.Sprintf("%s%d  %s", mark, i+1, s))
-		}
-		if q.Report != "" {
-			add("u  Open full report ↗")
-		}
-		if q.SeenBy != "" {
-			add("Acknowledged by " + q.SeenBy + " · " + q.SeenAt)
-		}
-		if q.By != "" {
-			add(q.State + " · " + q.By + " · " + q.At)
-			add(q.Note)
-			if q.ReceivedAt != "" {
-				add("Received · " + q.ReceivedAt)
-			} else if q.State != "withdrawn" {
-				add("Awaiting delivery")
-			}
-		}
-	}
-	add(w.a.path(n))
-	add(n.ID + " · " + n.Column + " " + n.Schedule)
-	if n.Session != "" {
-		add("Session · " + n.Session)
-	}
-	for _, h := range n.Holds {
-		if h.Kind == "decision" {
-			continue
-		}
-		source := h.Source
-		if b := w.a.byID[w.resolve(source)]; b != nil {
-			source = b.Title
-		}
-		add("Hold · " + string(h.Kind) + " " + source + " " + h.Detail)
-	}
-	add(n.Description)
-	add(n.Acceptance)
-	for _, d := range n.Dependencies {
-		if d.Type == "parent-child" {
-			continue
-		}
-		name := d.Target
-		if b := w.a.byID[w.resolve(name)]; b != nil {
-			name = b.Title + " · " + b.ID
-		}
-		add(map[string]string{"blocks": "Requires", "related": "Related"}[d.Type] + " · " + name)
-	}
-	for _, note := range append(slices.Clone(n.Notes), n.NoteBacklinks...) {
-		add("Note · " + note)
-	}
-	if n.Card != nil {
-		for _, file := range n.Card.Attachments {
-			add("Attachment · " + file.Filename)
-		}
-		for _, c := range n.Card.Comments {
-			add(c.Author + " · " + c.Body)
-		}
-	}
-	for _, c := range n.Comments {
-		add(c.Author + " · " + c.Text)
-	}
-	return lines
-}
-
 func (w *workDesk) View(width, height int) string {
 	a := w.a
 	a.width, a.height = width, height
@@ -652,16 +583,19 @@ func (w *workDesk) View(width, height int) string {
 	help := "↑↓ select   Enter open   w web   r refresh   Esc back"
 	size := max(1, height-7)
 	if n := a.byID[w.detail]; n != nil {
-		head(n.Title)
 		body := w.description(n, width)
 		w.scroll = max(0, min(w.scroll, len(body)-size))
 		for _, s := range body[w.scroll:min(len(body), w.scroll+size)] {
-			line(s)
+			lines = append(lines, "  "+ansi.Truncate(s, max(1, width-2), ""))
 		}
 		if len(body) > size {
 			line(fmt.Sprintf("%d–%d of %d  ·  ↑↓ scroll", w.scroll+1, w.scroll+size, len(body)))
 		}
-		help = "Esc back · w web · c comment · m move · a claim/release · v review/close"
+		toggle := "l source"
+		if w.source {
+			toggle = "l formatted"
+		}
+		help = "Esc back · " + toggle + " · w web · c comment · m move · a claim/release · v review/close"
 		if q := n.LatestRequest(); q != nil && q.State == "pending" {
 			help = "p choose   g request changes   w web   Esc back"
 			if q.SeenAt == "" {

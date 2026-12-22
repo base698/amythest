@@ -310,7 +310,10 @@ export function boardRows(data, scene, {query="", expanded=false, direct=false, 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const raw = data.nodes, byID = new Map(raw.map(n => [n.id,n]));
   const visible = new Map(scene.nodes.map(n => [n.id,n]));
-  const level = atLevel(raw, scene.parent?.id || "", expanded || !!terms.length, direct);
+  // A full ID addresses one bead even outside the current branch. Keep all
+  // other queries scoped, and never expand the graph to surface hidden Done.
+  const exact = terms.length===1 && (byID.get(terms[0]) || raw.find(n=>n.id.toLowerCase()===terms[0]));
+  const level = exact ? [exact] : atLevel(raw, scene.parent?.id || "", expanded || !!terms.length, direct);
   const parents = new Set(raw.map(n => n.parent));
   const groups = ["Working","Needs review","Waiting","Ready","Open","Triage","Backlog","Done"];
   const counts = new Map(), rows = [];

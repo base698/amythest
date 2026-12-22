@@ -3,15 +3,17 @@ package tui
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"strings"
+	"testing"
+
 	"github.com/base698/amythest/internal/apiclient"
+	"github.com/base698/amythest/internal/kanban/board"
 	"github.com/base698/amythest/internal/strand"
 	"github.com/base698/amythest/internal/strand/area"
 	"github.com/base698/amythest/internal/tasks"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-	"os"
-	"strings"
-	"testing"
 )
 
 func deskFixture(t *testing.T) (*workDesk, area.View) {
@@ -132,5 +134,72 @@ func TestDeskOverview(t *testing.T) {
 	w.filter = 6
 	if len(w.rows()) != 12 {
 		t.Fatal(w.rows())
+	}
+}
+
+func TestDeskIDDuringRefresh(t *testing.T) {
+	w, v := deskFixture(t)
+	id := "a0000000000-aabbccddeeff1122"
+	v.Aliases[id] = "t"
+	w.query = "previous query"
+	app := &App{desk: w, stack: []view{w}}
+	app.Update(tea.KeyMsg{Type: tea.KeyCtrlF})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" " + strings.ToUpper(id) + "\n"), Paste: true})
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app.Update(areaResult{data: v})
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if w.detail != "t" {
+		t.Fatal("lost pasted ID during refresh", w.query, w.detail)
+	}
+}
+
+func TestDeskReader(t *testing.T) {
+	w, _ := deskFixture(t)
+	n := w.a.byID["t"]
+	w.detail = n.ID
+	n.Holds = []strand.Hold{{Kind: "stage", Detail: "review"}, {Kind: "prerequisite", Source: "x", Detail: "open"}}
+	n.Column, n.Status = "review", "review"
+	n.Description = "**Phone check**\n\nRead [Demo walkthrough](https://example.org/long-path) and follow these steps.\n\n1. Verify the balance\n2. Wait for expiry\n\n" + strings.Repeat("テスト text ", 32)
+	n.Acceptance = "Confirm the result."
+	n.Comments = []strand.AreaComment{{Author: "Team", Text: "**Verified** the request.\n\n\x1b]52;c;ignore\x07", At: "2026-12-21T12:00:00Z"}}
+	n.Card = &board.Card{Comments: []board.Comment{{Author: "Reviewer", Body: "From an imported card."}}}
+	for _, width := range []int{32, 68, 143, 144, 212} {
+		out := w.View(width, 180)
+		if strings.Contains(out, "\x1b]52") {
+			t.Fatal("terminal escape", out)
+		}
+		plain := ansi.Strip(out)
+		for _, text := range []string{"Phone check", "Demo walkthrough ↗", "Waiting for", "Acceptance", "Comments · 2", "Reviewer", "From an imported card.", "Team", "Verified the request."} {
+			if !strings.Contains(plain, text) {
+				t.Fatalf("missing %q at %d\n%s", text, width, plain)
+			}
+		}
+		for _, bad := range []string{"**", "https://", "Hold · stage"} {
+			if strings.Contains(plain, bad) {
+				t.Fatal(bad, plain)
+			}
+		}
+		if strings.Count(plain, n.Title) != 1 || strings.Contains(plain, "│") != (width >= 144) {
+			t.Fatal(plain)
+		}
+		for _, row := range strings.Split(out, "\n") {
+			if ansi.StringWidth(row) > width {
+				t.Fatalf("too wide at %d: %s", width, row)
+			}
+		}
+	}
+	pressDesk(w, "l")
+	if !strings.Contains(ansi.Strip(w.View(212, 90)), "[Demo walkthrough](https://example.org/long-path)") {
+		t.Fatal("source missing link")
+	}
+	pressDesk(w, "l")
+	w.View(52, 15)
+	w.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	if w.scroll == 0 {
+		t.Fatal("did not scroll")
+	}
+	pressDesk(w, "esc")
+	if w.scroll != 0 || w.detail != "" {
+		t.Fatal("did not return")
 	}
 }

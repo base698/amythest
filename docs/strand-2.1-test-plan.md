@@ -52,6 +52,11 @@ the agent. Use disposable tasks and notes for these checks.
 - For read-only visual checks, compare Platform with Done shown and hidden.
   For reproducible counts use the synthetic 72-task, 600-completed-task
   and 15-task chain tests. Current live counts can change.
+- To replay those cases on a copy of Test Area, save the output of
+  `amy strand -project 'Area · Test Area'` in a private temporary file.
+  Set `STRAND_TEST_AREA` to its path for the Node tests below, then
+  remove the file. The tests add tasks in memory under the first two
+  empty projects. They leave the server unchanged.
 
 ## Automated checks
 
@@ -61,7 +66,7 @@ the verbose output for skipped tests. The short suite alone omits them.
 
 ```sh
 go test -short ./...
-go test -count=1 -v ./internal/server -run TestFocusPriorityOnImportedCard
+go test -count=1 -v ./internal/server -run 'TestFocusPriorityOnImportedCard|TestAreaIDSearch'
 go test -count=1 -timeout 30m -v ./internal/strand/area
 npm run typecheck
 npm run test:web

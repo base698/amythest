@@ -6,8 +6,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -105,11 +107,49 @@ func (s *Server) GlobalSearch(ctx context.Context, who access.Identity, q string
 			})
 		}
 	}
+	// Area reads require the private login. A reader bearer may search
+	// publications as the owner but must never inherit the area catalog.
+	session, _ := ctx.Value(verifiedSessionKey{}).(auth.Session)
+	if s.areas != nil && session.User != "" && who == access.User(session.User) {
+		return s.search(q, o, slugs, records, s.areaIDSearch)
+	}
 	return s.search(q, o, slugs, records)
 }
 
-func (s *Server) search(q string, o search.Options, slugs map[string]bool, records func() ([]notelinks.Record, error)) ([]search.Hit, error) {
-	var sources []search.Source
+// Look up full native IDs and migrated aliases against the current generation.
+// Do not load a catalog for each keystroke of an ordinary text search.
+func (s *Server) areaIDSearch(q search.Query) ([]search.Candidate, error) {
+	if !q.Wants("bead") || len(q.Words) != 1 || !strings.ContainsAny(q.Words[0], "-_") {
+		return nil, nil
+	}
+	id := q.Words[0]
+	v, err := s.areas.Read()
+	if err != nil {
+		return nil, err
+	}
+	b := v.Find(id)
+	if b == nil {
+		return nil, nil
+	}
+	root := b
+	for root != nil && root.Parent != "" {
+		root = v.Find(root.Parent)
+	}
+	if root == nil {
+		return nil, nil
+	}
+	project := "Area · " + root.Title
+	if q.Project != "" && !strings.EqualFold(q.Project, root.Title) && !strings.EqualFold(q.Project, project) && q.Project != b.Area {
+		return nil, nil
+	}
+	link := url.Values{"tab": {"browse"}, "area": {b.Parent}, "bead": {b.ID}}
+	return []search.Candidate{{Hit: search.Hit{
+		Kind: "bead", ID: b.ID, Bead: b.ID, Title: b.Title, Project: project, ProjectID: b.Area,
+		URL: "?" + link.Encode(), Slug: b.ID, Archived: root.Status == "deferred" || b.Status == "discarded",
+	}, IDs: []string{id, b.ID}}}, nil
+}
+
+func (s *Server) search(q string, o search.Options, slugs map[string]bool, records func() ([]notelinks.Record, error), sources ...search.Source) ([]search.Hit, error) {
 	if s.db != nil {
 		sources = append(sources, search.Vault{Vault: s.vault.Load(), DB: s.db, Slugs: slugs}.Source())
 	}

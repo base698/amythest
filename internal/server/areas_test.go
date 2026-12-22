@@ -2,17 +2,21 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/base698/amythest/internal/kanban/auth"
 	"github.com/base698/amythest/internal/kanban/board"
 	"github.com/base698/amythest/internal/mcp"
+	"github.com/base698/amythest/internal/search"
 	"github.com/base698/amythest/internal/strand/area"
 )
 
@@ -53,7 +57,8 @@ func TestAreaSessionsAndRevisions(t *testing.T) {
 	}
 }
 
-func TestFocusPriorityOnImportedCard(t *testing.T) {
+func importedAreaCard(t *testing.T) (*area.Catalog, *area.Legacy, board.Card, board.BeadSource) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("real bd")
 	}
@@ -94,6 +99,49 @@ func TestFocusPriorityOnImportedCard(t *testing.T) {
 	if src.ID == "" || src.ID == card.ID || src.Revision == "" || src.Content == "" || src.Discussion == "" {
 		t.Fatal("missing source or precondition", src)
 	}
+	return c, boards, card, src
+}
+
+func TestAreaIDSearch(t *testing.T) {
+	c, _, card, src := importedAreaCard(t)
+	s := &Server{areas: c, owner: "test"}
+	s.cfg.AuthMode = "private"
+	ctx := withVerifiedSession(t.Context(), auth.Session{User: s.owner})
+	for _, tc := range []struct {
+		query string
+		want  bool
+	}{
+		{src.ID, true}, {strings.ToUpper(src.ID), true}, {"type:bead " + card.ID, true}, {"am-" + card.ID, true},
+		{"type:note " + src.ID, false}, {"project:elsewhere " + src.ID, false}, {src.ID + "0", false},
+	} {
+		req := httptest.NewRequestWithContext(ctx, "GET", "/api/search?q="+url.QueryEscape(tc.query), nil)
+		rec := httptest.NewRecorder()
+		s.handleSearch(rec, req)
+		var hits []search.Hit
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &hits) != nil || (len(hits) > 0) != tc.want {
+			t.Fatalf("%s: %d %s", tc.query, rec.Code, rec.Body.String())
+		}
+		if !tc.want {
+			continue
+		}
+		h := hits[0]
+		u, err := url.Parse(h.URL)
+		if err != nil || h.Bead != src.ID || h.Match != "id" || h.Kind != "bead" || h.Title != card.Title ||
+			u.Query().Get("tab") != "browse" || u.Query().Get("bead") != src.ID || u.Query().Get("area") == "" {
+			t.Fatalf("%s: %+v", tc.query, h)
+		}
+	}
+	for _, other := range []context.Context{t.Context(), withReaderCredential(t.Context())} {
+		rec := httptest.NewRecorder()
+		s.handleSearch(rec, httptest.NewRequestWithContext(other, "GET", "/api/search?q="+src.ID, nil))
+		if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != "[]" {
+			t.Fatalf("released area bead without a login: %s", rec.Body.String())
+		}
+	}
+}
+
+func TestFocusPriorityOnImportedCard(t *testing.T) {
+	c, boards, card, src := importedAreaCard(t)
 	s := &Server{areas: c}
 	sign := withSessionCSRF(t, s)
 	save := func(change area.Change, status int) board.Card {

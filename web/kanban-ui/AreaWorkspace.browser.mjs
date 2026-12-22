@@ -116,7 +116,7 @@ try {
           if (change.action === 'ack') task.requests[0].seen_by = 'owner'
           if (change.action === 'decide') Object.assign(task.requests[0],{state:'approved',by:'owner',choice:change.choice})
         }
-        return route.fulfill({json:{nodes,manual_actions:true,column_moves:true,column_order,aliases:{k_test:'t'},repositories:{},revision:'r'+writes.length,
+        return route.fulfill({json:{nodes,manual_actions:true,column_moves:true,column_order,aliases:{k_test:'t','a0000000000-0000000000000001':'t'},repositories:{},revision:'r'+writes.length,
           changed:writes.at(-1)?.action==='delete'?'p':writes.at(-1)?.action==='new'?'added':writes.at(-1)?.bead}})
       }
       if (r.resourceType()==='document') return route.fulfill({body:assets('index.html'),contentType:'text/html'})
@@ -138,6 +138,16 @@ try {
     assert.equal(await page.locator('.strand-node').count(),1)
     await button('Board').click()
     const hierarchy = page.getByLabel('Search this hierarchy',{exact:true})
+    await page.goto(base+'?tab=browse&area=general')
+    await hierarchy.fill(' A0000000000-0000000000000001 ')
+    await button('Open Calibrate IMU ↵').waitFor()
+    await hierarchy.press('Enter')
+    await inspector.getByText('Calibrate IMU',{exact:true}).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('area'),'p')
+    assert.equal(new URL(page.url()).searchParams.get('bead'),'t')
+    assert.equal(await hierarchy.inputValue(),'')
+    assert.equal(writes.length,0)
+    await page.goto(base+'?tab=browse')
     await hierarchy.fill('Better voices')
     assert.equal(await page.locator('.card-title').count(),0)
     await hierarchy.fill('')

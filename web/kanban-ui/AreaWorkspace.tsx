@@ -186,6 +186,16 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   const visible = (n: Node) => (n.status === 'discarded') === discarded && !path(n.id).slice(0,-1).some(p => p.status === 'discarded')
   const directCount = nodes.filter(n => n.parent === scopeID && n.level === 'task' && visible(n)).length
   const search = query.trim().toLowerCase()
+  // Exact IDs and legacy aliases are addresses, even from another project.
+  // Keep text filtering local and wait for an explicit jump before navigating.
+  const exact = search ? find(search) : undefined
+  function openExact() {
+    if (!exact) return
+    setQuery('')
+    setDirect(false)
+    setSchedule('')
+    go(exact.parent, exact.id)
+  }
   const deep = expanded || !!search || !!schedule
   const group = browsing.filter(n => visible(n) && n.id !== scopeID && (!scopeID || path(n.id).some(p => p.id === scopeID)))
   const shown = discarded ? group : atLevel(browsing,scopeID,deep,direct)
@@ -301,7 +311,9 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   return <div className="strand-workspace area-workspace">
     <CommandBar active="Strand" base={NOTES_BASE} access={session.hasAccess} logout={logout}
       search={<div className="home-search" role="search">
-        <input type="search" aria-label="Search this hierarchy" placeholder="Search this hierarchy" value={query} onChange={e => setQuery(e.target.value)}/>
+        <input type="search" aria-label="Search this hierarchy" placeholder="Search here or paste a bead ID" value={query}
+          onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) openExact() }}/>
       </div>}/>
     <header className="strand-header">
       <button className="area-link" onClick={() => go()}>Areas</button>
@@ -313,6 +325,10 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
           className="primary" onClick={() => setCreating(!creating)}>{creating && !held ? 'Cancel' : scope ? '+ New' : '+ New area'}</button>
       </div>
     </header>
+    {exact && <div className="strand-notice">
+      <button className="area-link" onClick={openExact}>Open {exact.title} ↵</button>
+      <span>{path(exact.parent || '').map(n => n.title).join(' / ')}</span>
+    </div>}
     {held && <div className="strand-notice area-restriction">
       <span id="area-restriction">{holdMessage(held)}</span>
       {selected?.id !== held.id && <button className="quiet" onClick={() => inspect(held.id)}>View {held.level}</button>}

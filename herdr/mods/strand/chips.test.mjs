@@ -1,5 +1,6 @@
 // Drive the real view and panel with a synthetic host and server.
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
@@ -22,7 +23,7 @@ function element() {
     if (name === "when") return (on, fn) => { if (on) fn(proxy); return proxy; };
     if (name === "child") return c => { el.children_.push(c); return proxy; };
     if (name === "children") return list => { el.children_.push(...list); return proxy; };
-    if (["id", "tooltip", "on_click", "on_size_change", "opacity"].includes(name)) return v => { el[name + "_"] = v; return proxy; };
+    if (["id", "tooltip", "on_click", "on_key_down", "on_size_change", "opacity"].includes(name)) return v => { el[name + "_"] = v; return proxy; };
     if (String(name).endsWith("_")) return undefined;
     return () => proxy;
   } });
@@ -51,7 +52,9 @@ globalThis.host = {
       if (bin === "/synthetic/bin/amy") {
         const [cmd] = args;
         let request;
-        if (cmd === "workspace") {
+        if (cmd === "search") {
+          request = {op:"search",query:args.at(-1)};
+        } else if (cmd === "workspace") {
           assert.deepEqual(args.slice(0,3), ["workspace","strand","-panel"]);
           request = {op:"workspace", ...(args.length > 3 ? {space:{machine:args[4],id:args[6]}} : {})};
         } else {
@@ -914,20 +917,47 @@ test("small areas keep completed prerequisites in the graph unless explicitly hi
   assert.equal(ui.scene.wires.length,1);
 });
 
-test("Platform list preserves selection and graph position while showing and searching Done",async()=>{
-  const data={...project("Alpha",null,0),area_root:"root",area_revision:"r",nodes:[
-    {id:"root",type:"epic",level:"area",title:"Platform"},
-    ...Array.from({length:72},(_,i)=>({id:"id-"+i,title:"Work "+i,type:"task",level:"task",parent:"root",
-      column:i<58?"done":i===71?"in_progress":"ready",blocked:i===70,claimable:i>=58&&i<70})),
-  ]};
-  const {ui,cx,screen}=await atStrand(data);
+// Optionally replay an actual "amy strand -project" response. Fixtures are
+// overlaid on empty projects in memory. No network or writes, even on failure.
+async function largeBoard(tasks, index=0) {
+  const data=process.env.STRAND_TEST_AREA ? JSON.parse(readFileSync(process.env.STRAND_TEST_AREA,"utf8")) :
+    {...project("Alpha",null,0),area_root:"root",area_revision:"r",nodes:[
+      {id:"root",type:"epic",level:"area",title:"Test Area"},
+      ...["Sparse","Chain"].map(id=>({id,title:id,type:"epic",level:"project",parent:"root"})),
+    ]};
+  const scope=data.nodes.filter(n=>n.level==="project" && n.parent===data.area_root &&
+    !data.nodes.some(child=>child.parent===n.id))[index];
+  assert.ok(scope,"Supply an area with two empty projects");
+  data.nodes.push(...tasks.map(t=>({...t,parent:scope.id,type:"task",level:"task"})));
+  const view=await atStrand(data);
+  view.ui.serverScope(scope.id,view.cx);
+  return view;
+}
+
+test("large boards: spot active work and find a hidden completed task by ID",async()=>{
+  const {ui,cx,screen}=await largeBoard(Array.from({length:72},(_,i)=>({
+    id:"id-"+i,title:"Work "+i,rank:i===69?0:2,
+    column:i<58?"done":i===71?"in_progress":"ready",blocked:i===70,claimable:i>=58&&i<70,
+  })));
   assert.match(screen(),/14 shown.*Working 1.*Work 71.*Waiting 1.*Work 70.*Ready 12/);
+  assert.equal(ids(ui,cx).filter(id=>id.startsWith("list-id-")).length,14);
+  assert.ok(screen().indexOf("Work 69")<screen().indexOf("Work 58"));
   const view={x:54,y:-40,z:.85};
   ui.view=view;
   await tap(ui,cx,"list-id-71");
   await tap(ui,cx,"server-done");
   assert.equal(ui.beadPanel.node.id,"id-71");
   assert.deepEqual(ui.view,view);
+  await tap(ui,cx,"server-done");
+  assert.equal(ui.beadPanel.node.id,"id-71");
+  ui.render(cx).on_key_down_({keystroke:"cmd-f"},cx);
+  ui.boardSearch.set_value("id-37");
+  await tap(ui,cx,"list-id-37");
+  assert.equal(ui.beadPanel.node.id,"id-37");
+  await tap(ui,cx,"clear-board-search");
+  assert.equal(ui.serverView.showDone,false);
+  assert.ok(!ids(ui,cx).includes("list-id-37"));
+  await tap(ui,cx,"server-done");
   await tap(ui,cx,"page-next");
   assert.equal(ui.listPage,1);
   ui.boardSearch.set_value("id-37");
@@ -945,41 +975,77 @@ test("Platform list preserves selection and graph position while showing and sea
   assert.deepEqual(ui.view,view);
 });
 
-test("a later page keeps a long completed title and selection across graph and list",async()=>{
+test("large boards: scale and navigation keep the full title and graph location",async()=>{
   const long="Document all acceptance checks for the release ".repeat(5)+"end of title";
-  const data={...project("Alpha",null,0),area_root:"root",area_revision:"r",nodes:[
-    {id:"root",type:"epic",level:"area",title:"Scale"},
-    ...Array.from({length:600},(_,i)=>({id:"closed-"+i,rank:i,title:i===85?long:"Task "+i,
-      type:"task",level:"task",parent:"root",column:"done",status:"closed"})),
-  ]};
-  const {ui,cx,screen}=await atStrand(data);
+  const {ui,cx,screen}=await largeBoard(Array.from({length:600},(_,i)=>({
+    id:"closed-"+i,rank:i,title:i===85?long:"Task "+i,column:"done",status:"closed",
+  })));
+  const view=ui.view={x:99,y:45,z:.76};
   await tap(ui,cx,"server-done");
   await tap(ui,cx,"page-next");
+  for(let page=0;page<10;page++) {
+    ui.listPage=page;
+    assert.equal(ids(ui,cx).filter(id=>id.startsWith("list-closed-")).length,60);
+  }
+  ui.listPage=1;
   assert.ok(screen().includes(long));
   await tap(ui,cx,"list-closed-85");
   await tap(ui,cx,"mode-graph");
   assert.equal(ui.beadPanel.node.id,"closed-85");
+  assert.deepEqual(ui.view,view);
   await tap(ui,cx,"mode-list");
   assert.equal(ui.listPage,1);
   assert.ok(ids(ui,cx).includes("list-closed-85"));
 });
 
-test("a real dependency chain starts on Graph with matching inspector IDs in List",async()=>{
-  const data={...project("Alpha",null,0),area_root:"root",area_revision:"r",nodes:[
-    {id:"root",type:"epic",level:"area",title:"Chain"},
-    ...Array.from({length:15},(_,i)=>({id:"t-"+i,title:"Task "+i,type:"task",level:"task",parent:"root",
-      column:"ready",dependencies:i?[{type:"blocks",depends_on_id:"t-"+(i-1)}]:[]})),
-  ]};
-  const {ui,cx}=await atStrand(data);
+test("large boards: follow a 15-task dependency chain in Graph and List",async()=>{
+  const {ui,cx}=await largeBoard(Array.from({length:15},(_,i)=>({
+    id:"t-"+i,title:"Task "+i,column:"ready",blocked:i>0,
+    dependencies:i?[{type:"blocks",depends_on_id:"t-"+(i-1)}]:[],
+  })),1);
   assert.ok(ids(ui,cx).includes("surface"));
   assert.equal(ui.scene.wires.length,14);
-  assert.deepEqual(ui.scene.wires[0],{from:"t-0",to:"t-1",handoff:false});
+  for(let i=0;i<14;i++) assert.deepEqual(ui.scene.wires[i],{from:"t-"+i,to:"t-"+(i+1),handoff:false});
   ui.inspectServer(ui.serverView.nodes.find(n=>n.id==="t-0"),cx);
   await tap(ui,cx,"mode-list");
   assert.equal(ui.beadPanel.node.id,"t-0");
   await tap(ui,cx,"list-t-1");
   await tap(ui,cx,"mode-graph");
   assert.equal(ui.beadPanel.node.id,"t-1");
+});
+
+test("open by ID finds an area from Browse, ignores stale replies and keeps Done hidden",async()=>{
+  const name="Area · Example", id="a0000000000-0123456789abcdef";
+  const result={endpoint:base.slice(0,-7),hits:[{kind:"bead",match:"id",bead:id,title:"Found",project:name,href:base+"/?bead="+id}]};
+  server.store=new Map();
+  const {ui,cx}=view();
+  await reply(find(""),{...list("a",[name]),area_revision:"r"});
+  await reply(find(name),project(name));
+  assert.ok(ids(ui,cx).includes("find-bead"));
+  ui.boardSearch.set_value(" "+id.toUpperCase()+" ");
+  await tap(ui,cx,"find-bead");
+  const pending=server.calls.find(c=>c.op==="search");
+  assert.equal(pending.query,id);
+  ui.boardSearch.set_value("another");
+  await reply(pending,result);
+  assert.equal(find(name),undefined);
+  ui.boardSearch.set_value(id);
+  await tap(ui,cx,"find-bead");
+  await reply(server.calls.find(c=>c.op==="search"),result);
+  await reply(find(name),{...project(name),area_revision:"r",area_root:"home",nodes:[
+    {id:"home",level:"area",type:"epic",title:"Example"},
+    {id:"branch",parent:"home",level:"project",type:"epic",title:"Branch"},
+    {id,title:"Found",level:"task",type:"task",parent:"branch",column:"done"},
+    ...Array.from({length:14},(_,i)=>({id:"item-"+i,parent:"branch",title:"Other",column:"ready"})),
+    {id:"elsewhere",parent:"home",level:"task",title:"Elsewhere",column:"ready"},
+  ]});
+  assert.equal(ui.scope,"branch");
+  assert.equal(ui.beadPanel.node.id,id);
+  assert.equal(ui.serverView.showDone,false);
+  ui.boardSearch.set_value("elsewhere");
+  ui.openBeadID(cx);
+  assert.equal(ui.beadPanel.node.id,"elsewhere");
+  assert.equal(ui.scope,"branch");
 });
 
 test("an archived area keeps its open General project readable without offering creation",async()=>{

@@ -899,6 +899,11 @@ function projectBrowser(ui, c, data) {
         ui.readServer(cx, last.name, last.saved.scope, last.saved.activity, last.saved), false, "graph")))
       .when(!!web, d => d.child(button(c, "strand-home", "Now ↗", cx => ui.openServerURL(web + "/strand/", cx)))
         .child(button(c, "strand-focus", "Focus ↗", cx => ui.openServerURL(web + "/strand/focus", cx)))));
+  if (data.area_revision && data.viewer==="amythest") body.child(row().h(42).gap(8)
+    .child(icon("search",c.muted))
+    .child(Input.new(ui.boardSearch).flex_1().min_w(0).h(32).text_color(c.foreground))
+    .child(text(ui.lookupMessage || "⌘F").text_color(c.muted))
+    .child(button(c,"find-bead","Open by ID",cx=>ui.openBeadID(cx))));
   if (data.area_revision) body.child(row().h(42).gap(8)
     .child(Input.new(ui.areaInput).flex_1().h(32).text_color(c.foreground))
     .child(button(c,"new-area","+ New area",cx=>{
@@ -989,7 +994,9 @@ function boardList(ui,c) {
     .child(icon("search",c.muted))
     .child(Input.new(ui.boardSearch).min_w(0).flex_1().h(32).text_color(c.foreground))
     .when(searching,d=>d.child(button(c,"clear-board-search","Clear",()=>ui.boardSearch.set_value(""))))
-    .child(text(total+" shown").text_color(c.muted))
+    .when(searching && !total && ui.remote.area_revision && ui.remote.viewer==="amythest",d=>
+      d.child(button(c,"find-bead","Open by ID",cx=>ui.openBeadID(cx))))
+    .child(text(ui.lookupMessage || total+" shown").text_color(c.muted))
     .when(current>0,d=>d.child(button(c,"page-prev","Previous",()=>move(current-1))))
     .when(pages>1,d=>d.child(text((current+1)+" / "+pages)))
     .when(current+1<pages,d=>d.child(button(c,"page-next","Next",()=>move(current+1))));
@@ -1108,8 +1115,8 @@ export function render(ui, c) {
     .on_size_change((s, cx) => { ui.width = s.width / ui.scale; cx.notify(); })
     .track_focus(ui.handle).on_key_down((e, cx) => {
       if (ui.page === "server") {
-        if (e.keystroke==="cmd-f" && ui.serverView && !ui.workspacePanel) {
-          ui.boardMode="list";
+        if (e.keystroke==="cmd-f" && (ui.serverView || (ui.remote?.area_revision && ui.remote.viewer==="amythest")) && !ui.workspacePanel) {
+          if (ui.serverView) ui.boardMode="list";
           ui.boardSearch.focus();
         } else if (e.key !== "escape") return;
         else if (ui.beadPanel?.deletion) ui.beadPanel.deletion=null;

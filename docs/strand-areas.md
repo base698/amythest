@@ -6,7 +6,9 @@ project to see its strands and direct tasks. **No strand** shows just the
 direct tasks. Assign a task to a strand, remove it from the strand, or move
 it to another project from the inspector. In the graph, **Expand all**
 shows every descendant. Search and scheduling filters also look below the
-current level.
+current level. Paste a full bead ID into Browse and press Enter to open
+the bead in its parent, even from another area. A signed-in global search
+also accepts a full ID or an old card alias.
 
 On the web board, drag a card up or down to the insertion line, or choose
 **Position** in its details. The order is shared across devices. It applies
@@ -62,6 +64,11 @@ a note task or a bead in the current scope. **/** searches from the
 workspace, and **Ctrl+F** opens Find from other primary views. An old ID
 matches the current bead. Esc returns to the previous list.
 **5** and **7** open configured Jira and Azure views. **?** lists keys.
+In the inspector, use the arrow keys or Page Up and Page Down to scroll.
+Press **l** to see the original Markdown and full URLs, then **l** again
+to return to the formatted view. Wide terminals show comments alongside
+the description.
+
 Use `amy legacy` to open the earlier client on a board-only installation.
 
 ## Decisions
@@ -282,7 +289,9 @@ Open Strand with ⇧⌘G. **List** groups work by status with active work
 first. Within a group, higher priority comes first. Large, sparsely linked
 levels default to List. **Graph** keeps the dependency view available.
 Use **⌘F** to find a title or ID, including completed work below this
-level. Clear search to return to your place. Area views with fewer than 12
+level. Clear search to return to your place. From the area picker or a
+board, paste a full ID and press Enter to open it across areas on the
+signed-in server. Area views with fewer than 12
 beads at the current level show completed work and its arrows by default.
 Larger views initially hide completed work. **Show done** and **Hide done**
 control both the list and graph. A project or strand row opens the inspector, and its

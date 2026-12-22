@@ -6,7 +6,7 @@ import { combine, wireInputs, fold, descendants, filter, boardScene, withStrands
   snapshot, branchActivity, wouldCycle, startSession, isTest, testBoard, controllingSession, ancestors, canControl, strandArtifactLink, W, H } from "./graph.js";
 import { readAmy, searchAmy, artifactHits } from "./client.js";
 import { palette } from "./draw.js";
-import { serverScene, serverActivity, withSessions, beadFiles, liveDrawings, handoffRoutes, strandGraph, countCache, sameSource, limiter } from "./server.js";
+import { boardRows, serverScene, serverActivity, withSessions, beadFiles, liveDrawings, handoffRoutes, strandGraph, countCache, sameSource, limiter } from "./server.js";
 import { render } from "./panels.js";
 import { areaURL, pairingPlace, pairingURL, samePairing } from "./workspace.js";
 import { projectPosition, readPosition, writePosition, restoredProject, readRemoteOnly, saveRemoteOnly } from "./position.js";
@@ -43,10 +43,12 @@ export default class Strand extends View {
     this.folded = new Set();
     this.loadId = this.queryId = 0;
     this.prompt = InputState.new({ placeholder: "Optional first message, sent when the session starts" });
-    this.boardSearch = InputState.new({placeholder:"Find a title or bead ID, including Done"});
+    this.boardSearch = InputState.new({placeholder:"Bead ID · Titles within a board"});
     this.listScroll = ScrollHandle.new();
     this.searchScroll = ScrollHandle.new();
+    this.boardSearch.on("submit",(_,cx)=>this.openBeadID(cx));
     this.boardSearch.on("change",(_,cx)=>{
+      this.lookupMessage="";
       this.searchPage=0;
       this.searchScroll.scroll_to_item(0);
       cx.notify();
@@ -425,7 +427,52 @@ export default class Strand extends View {
     cx.notify();
   }
 
+  openBeadID(cx) {
+    const remote=this.remote, query=this.boardSearch.value().trim().toLowerCase();
+    if (!query || !remote || this.saving) return;
+    const looksLikeID=/^[a-z0-9]+[-_][a-z0-9_-]+$/.test(query);
+    if (this.serverView) {
+      const {rows,total}=boardRows(remote,this.serverView,{query,direct:this.directOnly});
+      if (total===1 && (!looksLikeID || rows[0].node.id.toLowerCase()===query)) return this.inspectServer(rows[0].node,cx);
+    }
+    if (remote.viewer!=="amythest" || !remote.area_revision) return;
+    if (!looksLikeID) {
+      if (!this.serverView) { this.lookupMessage="Enter a full bead ID"; cx.notify(); }
+      return;
+    }
+    const current=()=>this.remote===remote && this.boardSearch.value().trim().toLowerCase()===query &&
+      this.page==="server" && !this.workspacePanel && !this.saving;
+    this.lookupMessage="Finding bead…";
+    cx.notify();
+    cx.spawn(async cx=>{
+      try {
+        const {endpoint,hits}=await searchAmy(exec,home(),query);
+        if (!current()) return;
+        const hit=hits.find(h=>h.kind==="bead" && h.match==="id" && h.bead && h.project?.startsWith("Area · "));
+        if (!hit || endpoint+"/kanban"!==remote.base) {
+          this.lookupMessage="No matching bead ID";
+          return;
+        }
+        const data=await this.call({op:"viewer",project:hit.project});
+        if (!current()) return;
+        if (!data.area_root || data.viewer!=="amythest" || data.project!==hit.project || !sameSource(remote,hit.project,data)) throw new Error();
+        const bead=data.nodes.find(n=>n.id===hit.bead);
+        if (!bead) throw new Error();
+        if (this.serverView) this.remember();
+        this.resetList();
+        this.directOnly=this.areaExpand=false;
+        this.showPairing(data,{scope:bead.parent || "",bead:bead.id},cx);
+        // Inspect a hidden completed bead without changing Show Done.
+        const row=boardRows(data,this.serverView,{query:bead.id}).rows[0];
+        if (row && !this.beadPanel) this.inspectServer(row.node,cx);
+      } catch {
+        if (current()) this.lookupMessage="Could not open that bead. Refresh and try again.";
+      } finally { cx.notify(); }
+    });
+  }
+
   resetList() {
+    this.lookupMessage="";
     this.boardSearch.set_value("");
     this.boardMode = "";
     this.listPage = this.searchPage = 0;
