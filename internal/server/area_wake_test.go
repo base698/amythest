@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -123,9 +124,15 @@ func TestAreaApprovalWake(t *testing.T) {
 		err := apiclient.RunAreas(ctx, []string{"ask", "-wait", "-bead", b, "-revision", v.Revision, "-session", "agent-A", "-text", "Proceed?", "-option", "Start"}, writer)
 		writer.CloseWithError(err)
 	}()
-	dec := json.NewDecoder(reader)
+	// Consume the whole ticket line, including its delimiter. If the other
+	// waiter wins, the original listener must produce no second line.
+	lines := bufio.NewReader(reader)
+	line, err := lines.ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
 	var ticket struct{ Request, Changed string }
-	if err := dec.Decode(&ticket); err != nil || ticket.Request == "" || ticket.Changed != b {
+	if err := json.Unmarshal(line, &ticket); err != nil || ticket.Request == "" || ticket.Changed != b {
 		t.Fatal(ticket, err)
 	}
 	await(ticket.Request)
@@ -141,13 +148,13 @@ func TestAreaApprovalWake(t *testing.T) {
 	default:
 	}
 	run(area.Change{Action: "decide", Bead: b, Request: ticket.Request, Kind: "approve", Choice: 1})
-	raw, firstErr := io.ReadAll(io.MultiReader(dec.Buffered(), reader))
+	raw, firstErr := io.ReadAll(lines)
 	second := <-rival
 	if firstErr != nil {
 		raw, firstErr, second = []byte(second.out), second.err, result{string(raw), firstErr}
 	}
 	if firstErr != nil || second.err == nil || !strings.Contains(second.err.Error(), "already delivered") || second.out != "" {
-		t.Fatal(firstErr, second)
+		t.Fatalf("winner error %v, second error %v, second output %q", firstErr, second.err, second.out)
 	}
 	var reply struct {
 		Bead     string
