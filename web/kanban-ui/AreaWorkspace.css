@@ -20,11 +20,20 @@
 .area-columns [data-column=done] { --lamp:#64c0a0 }
 .area-columns .card-open { gap:7px }
 .area-columns .card[data-dragging=true] { opacity:.55 }
+.area-columns .card[data-insert] { overflow:visible }
+.area-columns .card[data-insert]::after {
+  content:""; position:absolute; left:0; right:0; height:3px; border-radius:3px;
+  background:var(--accent-2); pointer-events:none; z-index:2
+}
+.area-columns .card[data-insert=before]::after { top:-7px }
+.area-columns .card[data-insert=after]::after { bottom:-7px }
 .area-workspace [data-drop=true] { outline:2px solid var(--accent-2); outline-offset:-2px; background:color-mix(in srgb,var(--accent) 12%,var(--panel)) }
 .area-columns .card[aria-busy=true] { border-style:dashed; border-color:var(--accent-2) }
 .area-columns .card[aria-busy=true] .area-kind,.area-columns .card[data-drop=true] .area-kind { color:var(--accent-text) }
 .area-column-picker { display:flex; gap:8px; align-items:center; color:var(--muted); flex-basis:100% }
 .area-column-picker select { flex:1 }
+.area-position { margin:14px 0; font-size:13px }
+.area-position select { min-width:80px; flex:none }
 .area-columns small, .area-counts { font-size:11px; color:var(--muted) }
 .area-counts { display:flex; gap:9px; border-top:1px solid var(--border); align-items:center; padding:4px 10px }
 .area-counts button { margin-left:auto }

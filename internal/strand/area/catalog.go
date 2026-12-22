@@ -30,7 +30,8 @@ type generation struct {
 	store.Snapshot
 }
 type manifest struct {
-	HistoryHead  string `json:"history_head,omitempty"`
+	ColumnOrder  map[string][]string `json:"column_order,omitempty"`
+	HistoryHead  string              `json:"history_head,omitempty"`
 	pending      *changeEvent
 	DeletedCards map[string]bool       `json:"deleted_cards,omitempty"`
 	Sources      map[string]Repository `json:"sources,omitempty"`
@@ -80,6 +81,7 @@ func (c *Catalog) publish(m *manifest, id string) (View, error) {
 	if id != "" && v.Find(id) == nil {
 		return View{}, store.ErrConflict
 	}
+	m.ColumnOrder = v.ColumnOrder
 	c.versionTree(m, &v)
 	if m.pending != nil {
 		head, err := c.writeEvent(m.pending, v, id)

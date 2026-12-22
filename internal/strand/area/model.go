@@ -38,6 +38,7 @@ type Bead struct {
 }
 
 type View struct {
+	ColumnOrder     map[string][]string   `json:"column_order"`
 	DeltaBase       string                `json:"delta_base,omitempty"`
 	Order           []string              `json:"order,omitempty"`
 	Tree            string                `json:"tree,omitempty"`
@@ -247,5 +248,6 @@ func project(m *manifest, revision string) (View, error) {
 		}
 		b.ManualReason = v.manualReason(b, "user", action)
 	}
+	v.projectColumnOrder(m.ColumnOrder)
 	return v, nil
 }

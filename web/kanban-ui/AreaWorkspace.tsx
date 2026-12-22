@@ -35,6 +35,7 @@ type Deletion = {
 }
 type View = {
   tree?:string; history_head?:string; delta_base?:string; order?:string[]
+  column_order?:Record<string,string[]>
   column_moves?:boolean
   manual_actions?:boolean; deletion?:Deletion; repository_beads?:Record<string,string[]>
   sources?:Record<string,{mode:string;items?:Record<string,{title:string;destination?:string;deleted?:boolean}>}>
@@ -46,6 +47,20 @@ const columns = ['open', 'working', 'blocked', 'review', 'done']
 
 const title = (s: string) => s[0].toUpperCase() + s.slice(1)
 const drafts = new Map()
+
+// Replace only the slots of visible siblings. Expanded and filtered boards
+// can interleave several parents, and the graph keeps its native traversal.
+function boardOrder(list:Node[], order:View['column_order']) {
+  if (!order) return list
+  const result = list.slice()
+  const index = new Map(list.map((n,i)=>[n.id,i]))
+  for (const ids of Object.values(order)) {
+    const visible = ids.filter(id=>index.has(id)).map(id=>index.get(id)!)
+    const slots = visible.slice().sort((a,b)=>a-b)
+    visible.forEach((at,i)=>{ result[slots[i]] = list[at] })
+  }
+  return result
+}
 
 export function areaRoute(location: Location) {
   const q = new URLSearchParams(location.search)
@@ -185,19 +200,30 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
     go(n && scope && n.area !== scope.area ? n.parent : scopeID, id)
   }
   const moving = saving?.action === 'column' ? saving : undefined
+  const cards = boardOrder(list, data?.column_order)
+  const peers = (n:Node) => cards.filter(other=>other.column===n.column && other.parent===n.parent)
   const child = find(dragged)
   const finishDrag = () => { setDragged(''); setDropTarget('') }
-  // Only a valid container intercepts a drop. A drop on another task
-  // bubbles to its column, just like a drop in the empty space below it.
+  const siblings = child && data?.column_order ? peers(child) : []
+  // The middle of a valid container still means "move into". Let its
+  // edges bubble to the column for insertion alongside it.
   function dropProps(parent?:Node, column?:string) {
     if (!child || busy || restriction(child.parent)) return {}
     if (parent) {
       if (restriction(parent.id) || !childLevels(parent.level).includes(child.level) || child.parent === parent.id) return {}
-    } else if (!data?.column_moves || !column || column === child.column || column === 'discarded') return {}
+    } else if (!column || column === 'discarded') return {}
+    else if (column === child.column) return siblings.length > 1 ? reorderProps(child) : {}
+    else if (!data?.column_moves) return {}
+    const edge = (event:React.DragEvent) => {
+      if (!parent || !siblings.includes(parent)) return false
+      const box = event.currentTarget.getBoundingClientRect()
+      return Math.abs((event.clientY-box.top)/box.height - .5) > .22
+    }
     const target = parent?.id || column!
     return {
       'data-drop':dropTarget===target,
       onDragOver:(event:React.DragEvent) => {
+        if (edge(event)) return
         event.preventDefault(); event.stopPropagation()
         event.dataTransfer.dropEffect='move'
         setDropTarget(target)
@@ -208,10 +234,55 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
         }
       },
       onDrop:(event:React.DragEvent) => {
+        if (edge(event)) return
         event.preventDefault(); event.stopPropagation()
         finishDrag()
         if (event.dataTransfer.getData('application/x-amythest') !== child.id) return
         void write(parent ? {action:'move',bead:child.id,parent:parent.id} : {action:'column',bead:child.id,status:column})
+      }
+    }
+  }
+  function reorderProps(source:Node) {
+    const from = siblings.indexOf(source)
+    function insertion(event:React.DragEvent) {
+      const hovered = (event.target as Element).closest<HTMLElement>('.card')
+      let index = 0
+      if (hovered) {
+        const at = siblings.findIndex(n=>n.id===hovered.dataset.bead)
+        if (at<0 || at===from) return
+        const box = hovered.getBoundingClientRect()
+        const offset = event.clientY - box.top - box.height/2
+        // At the midpoint, move in the direction of the drag.
+        index = at + Number(Math.abs(offset)<3 ? at>from : offset>0)
+      } else {
+        // Include the gaps, column header and empty space at the bottom.
+        const ids = new Set(siblings.map(n=>n.id))
+        for (const el of event.currentTarget.querySelectorAll<HTMLElement>('.card')) {
+          if (el.getBoundingClientRect().top > event.clientY) break
+          if (ids.has(el.dataset.bead!)) index++
+        }
+      }
+      if (index===from || index===from+1) return
+      return index<from ? {kind:'before',target:siblings[index].id} : {kind:'after',target:siblings[index-1].id}
+    }
+    return {
+      onDragOver:(event:React.DragEvent) => {
+        const at = insertion(event)
+        if (!at) { setDropTarget(''); return }
+        event.preventDefault()
+        event.dataTransfer.dropEffect='move'
+        setDropTarget(at.kind+':'+at.target)
+      },
+      onDragLeave:(event:React.DragEvent) => {
+        if (!(event.relatedTarget instanceof Element && event.currentTarget.contains(event.relatedTarget))) setDropTarget('')
+      },
+      onDrop:(event:React.DragEvent) => {
+        event.preventDefault()
+        const at = insertion(event)
+        finishDrag()
+        if (at && event.dataTransfer.getData('application/x-amythest') === source.id) {
+          void write({action:'reorder',bead:source.id,...at})
+        }
       }
     }
   }
@@ -260,10 +331,11 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
         {graph ? <StrandGraph project={scopeID} zoom={zoom} onZoomChange={setZoom} fitRequest={fit} beads={scene.beads} scope={scopeID}
           drafts={drafts} tree={tree} selection={selected?.id || ''} onSelect={inspect} onDrill={id => go(id)}/> :
           <div className="board area-columns">{(discarded ? ['discarded'] : columns).map(col => {
-            const items = list.filter(n => (moving?.bead===n.id ? moving.status : n.column) === col)
+            const items = cards.filter(n => (moving?.bead===n.id ? moving.status : n.column) === col)
             return <section className="column" key={col} data-column={col} {...dropProps(undefined,col)}>
               <div className="column-header"><h2>{title(col)}</h2><span className="count">{items.length}</span></div>
               <div className="card-list">{items.map(n => <article className="card" key={n.id} data-selected={n.id===selected?.id}
+                data-bead={n.id} data-insert={dropTarget==='before:'+n.id ? 'before' : dropTarget==='after:'+n.id ? 'after' : undefined}
                 aria-busy={moving?.bead===n.id} data-dragging={dragged===n.id}
                 draggable={!busy && !discarded && !restriction(n.parent) && (n.level!=='area' || !!data?.column_moves)}
                 onDragStart={e => { e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('application/x-amythest',n.id); setDragged(n.id) }}
@@ -285,6 +357,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
           })}</div>}
       </div>
       {selected && data && <AreaInspector key={selected.id+":"+saved} posted={posted} saving={saving?.action} error={error} n={selected} data={data} path={id => path(id).map(n => n.title).join(' / ')}
+        peers={!graph && !discarded && data.column_order && cards.includes(selected) ? peers(selected) : []}
         restriction={restriction} inspect={inspect} movingTo={moving?.bead===selected.id ? String(moving.status) : undefined}
         close={() => go(scopeID)} open={id => go(find(id)?.parent,id)} busy={busy} refresh={refresh} write={write} user={session.user}/>}
     </div>
@@ -292,6 +365,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
 }
 
 type InspectorProps = {
+  peers:Node[]
   posted:number; saving?:string
   error:string; refresh:()=>void; n: Node; data: View; busy: boolean; user: string; movingTo?:string
   write: (change: Change) => Promise<Deletion|undefined>; open: (id:string)=>void; close: ()=>void; path:(id:string)=>string
@@ -343,7 +417,7 @@ function BeadEditor({n,write,saving}:Pick<InspectorProps,'n'|'write'|'saving'>) 
   </form>
 }
 
-function AreaInspector({n,data,busy,posted,saving,user,write,close,open,path,refresh,error,restriction,inspect,movingTo}:InspectorProps) {
+function AreaInspector({n,data,busy,posted,saving,user,write,close,open,path,refresh,error,restriction,inspect,movingTo,peers}:InspectorProps) {
   const requests = n.requests || []
   const pending = requests.at(-1)?.state === 'pending'
   const [editing,setEditing] = useState(false)
@@ -354,6 +428,7 @@ function AreaInspector({n,data,busy,posted,saving,user,write,close,open,path,ref
   const parent = data.nodes.find(p => p.id === n.parent)
   const links = n.dependencies?.filter(d => d.type !== 'parent-child')
   const held = restriction(n.parent)
+  const position = peers.indexOf(n)
   const available = held ? [] : data.nodes.filter(p => childLevels(p.level).includes(n.level) && !restriction(p.id))
   return <aside className="area-inspector">
     <header><span className="area-kind">{n.level} · {n.column}</span><button className="area-link" disabled={busy} onClick={refresh}>Reload</button><button className="icon-button" aria-label="Close details" onClick={close}>×</button></header>
@@ -364,6 +439,14 @@ function AreaInspector({n,data,busy,posted,saving,user,write,close,open,path,ref
       This area is archived. Choosing Ready lifts the hold across the area. Individually deferred tasks stay deferred.
     </p>}
     {error && <div role="alert" className="manual-error">{error}</div>}
+    {!held && peers.length>1 && <label className="area-column-picker area-position">Position in {title(n.column)}
+      <select disabled={busy} value={position} onChange={e=>{
+        const index = Number(e.target.value)
+        send('reorder',{kind:index<position?'before':'after',target:peers[index].id})
+      }}>
+        {peers.map((p,i)=><option key={p.id} value={i}>{i+1} of {peers.length}</option>)}
+      </select>
+    </label>}
     {n.session && <p>{n.level === 'task' ? 'Claimed by ' : 'Coordinator · '}{n.session}</p>}
     {requests.length > 0 && <fieldset disabled={busy || !!held}>
       <Decision key={requests.at(-1)!.id} request={requests.at(-1)!} bead={n.id} write={write} user={user}/>

@@ -172,6 +172,9 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 		if why := v.parentRestriction(v.Find(b.Parent)); why != "" {
 			return zero, invalid(why)
 		}
+		if in.Action == "reorder" {
+			return c.reorder(m, v, b, actor, in)
+		}
 		if in.Action == "column" {
 			column = in.Status
 			in, err = columnAction(b, actor, column)

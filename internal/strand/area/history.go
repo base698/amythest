@@ -71,6 +71,9 @@ func (c *Catalog) writeEvent(e *changeEvent, v View, id string) (string, error) 
 	for key := range e.base {
 		e.Fields[key] = []string{"removed"}
 	}
+	if e.Action == "reorder" {
+		e.Fields[id] = []string{"position"}
+	}
 	data, err := json.Marshal(e.ChangeRecord)
 	if err != nil {
 		return "", err

@@ -8,10 +8,16 @@ it to another project from the inspector. In the graph, **Expand all**
 shows every descendant. Search and scheduling filters also look below the
 current level.
 
-On the web board, drag a card into a column or use **Column** in its
-details. Dropping on another task targets that column. Dropping directly
-on a valid parent assigns the bead there instead. A dashed card is still
-saving. A rejected move returns it to its previous column with a reason.
+On the web board, drag a card up or down to the insertion line, or choose
+**Position** in its details. The order is shared across devices. It applies
+to siblings in the same column and leaves priority, schedule and claims
+unchanged. When filtering, positions count visible siblings. Drop at a
+strand's top or bottom edge to reorder a task alongside it. Drop in the
+center to assign the task to that strand.
+
+To change columns, drag a card into another column or use **Column** in
+its details. Dropping on another task targets that column. A dashed card is
+still saving. A rejected move returns it to its previous column with a reason.
 
 **Working** claims eligible work for the signed-in user. **Blocked** adds
 a manual hold. Return a manually blocked or closed bead to **Open** before

@@ -21,6 +21,7 @@ try {
       node('general','Proof · General','proof','project',proof),
       node('voices','Better voices','general','task',{...proof,status:'backlog',comments:[{author:'test',text:'Kept history',at:'2026-11-18'}]}))
     const errors = [], writes = []
+    const column_order = {}
     let finishMove, finishEdit
     page.setDefaultTimeout(4500)
     page.on('pageerror', e => errors.push(e.message))
@@ -37,6 +38,17 @@ try {
           assert.equal(r.headers()['x-csrf-token'],'fixture')
           assert.equal(change.revision, 'r'+writes.length)
           const task = nodes.find(n => n.id===change.bead)
+          if (change.action==='reorder') {
+            assert.equal(r.headers()['x-strand-delta'],'1')
+            const key=task.column+'/'+task.parent
+            const order=column_order[key] ||= nodes.filter(n=>n.parent===task.parent && n.column===task.column).map(n=>n.id)
+            assert.ok(change.target!==task.id && order.includes(change.target))
+            order.splice(order.indexOf(task.id),1)
+            order.splice(order.indexOf(change.target)+Number(change.kind==='after'),0,task.id)
+            writes.push(change)
+            return route.fulfill({json:{manual_actions:true,column_moves:true,column_order,aliases:{},repositories:{},
+              nodes:[],order:nodes.map(n=>n.id),delta_base:change.revision,revision:'r'+writes.length,changed:task.id}})
+          }
           if (change.action==='edit') {
             assert.equal(r.headers()['x-strand-delta'],'1')
             assert.deepEqual(Object.keys(change).sort(),['action','bead','description','expected','revision'])
@@ -101,7 +113,7 @@ try {
           if (change.action === 'ack') task.requests[0].seen_by = 'owner'
           if (change.action === 'decide') Object.assign(task.requests[0],{state:'approved',by:'owner',choice:change.choice})
         }
-        return route.fulfill({json:{nodes,manual_actions:true,column_moves:true,aliases:{k_test:'t'},repositories:{},revision:'r'+writes.length,
+        return route.fulfill({json:{nodes,manual_actions:true,column_moves:true,column_order,aliases:{k_test:'t'},repositories:{},revision:'r'+writes.length,
           changed:writes.at(-1)?.action==='delete'?'p':writes.at(-1)?.action==='new'?'added':writes.at(-1)?.bead}})
       }
       if (r.resourceType()==='document') return route.fulfill({body:assets('index.html'),contentType:'text/html'})
@@ -359,6 +371,40 @@ try {
     assert.equal(await picker.inputValue(),'review')
     assert.deepEqual(await picker.locator('option:disabled').evaluateAll(options=>options.map(o=>o.value)),['working','done'])
     assert.equal(writes.at(-1).status,'done')
+    // A backlog card can move above a strand without being assigned to it.
+    nodes.push(node('order','Order','r','project'), node('plan','Plan','order','strand'),
+      node('one','First task','order','task'), node('two','Last task','order','task',{status:'backlog',schedule:'backlog'}))
+    await page.goto(base+'?tab=browse&area=order&bead=two')
+    const position = inspector.getByLabel('Position in Open')
+    const titles = () => column('open').locator('.card-title').allTextContents()
+    await position.waitFor()
+    assert.equal(await position.inputValue(),'2')
+    const count = writes.length
+    if (mobile) await position.selectOption({label:'1 of 3'})
+    else await card('Last task').locator('.card-open').dragTo(card('Plan'),{targetPosition:{x:30,y:6}})
+    await page.waitForFunction(()=>document.querySelector('.area-position select')?.value==='0')
+    assert.deepEqual(writes[count],{action:'reorder',bead:'two',kind:'before',target:'plan',revision:'r'+count})
+    assert.deepEqual(await titles(),['Last task','Plan','First task'])
+    await page.reload()
+    await position.waitFor()
+    assert.deepEqual(await titles(),['Last task','Plan','First task'])
+    if (mobile) await position.selectOption({label:'3 of 3'})
+    else await card('Last task').dragTo(card('First task'),{targetPosition:{x:30,y:65}})
+    await page.waitForFunction(()=>document.querySelector('.area-position select')?.value==='2')
+    assert.deepEqual(writes[count+1],{action:'reorder',bead:'two',kind:'after',target:'one',revision:'r'+(count+1)})
+    assert.deepEqual(await titles(),['Plan','First task','Last task'])
+    assert.equal(nodes.find(n=>n.id==='two').status,'backlog')
+    if (!mobile) {
+      await button('No strand · 2').click()
+      assert.deepEqual(await titles(),['First task','Last task'])
+      await card('Last task').dragTo(column('open').locator('.column-header'))
+      await page.waitForFunction(()=>document.querySelector('.area-position select')?.value==='0')
+      await button('No strand · 2').click()
+      assert.deepEqual(await titles(),['Plan','Last task','First task'])
+      await card('Last task').dragTo(card('Plan'))
+      await page.waitForURL('**/?tab=browse&area=plan&bead=two')
+      assert.deepEqual(writes[count+3],{action:'move',bead:'two',parent:'plan',revision:'r'+(count+3)})
+    }
     assert.deepEqual(errors,[])
     await page.close()
   }
