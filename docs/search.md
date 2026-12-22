@@ -45,7 +45,7 @@ Each result carries `match` so a client can say why it is there.
 | Parameter | In the query text | Meaning |
 |---|---|---|
 | `kind` | `type:bead` | one kind from the table above |
-| `project` | `project:TRAC-E` | Strand project (view name or ID) or Work project |
+| `project` | `project:Lab-Rover` | Strand project (view name or ID) or Work project |
 | `start_date`, `end_date` | `after:2026-12-01`, `before:2026-12-31` | inclusive absolute dates |
 | `include_archived=1` | | archived notes, done cards, archived beads |
 | `limit` | | page size, default 10, at most 50 |

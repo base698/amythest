@@ -171,7 +171,7 @@ ID and revision. The following commands are independent examples.
 
 ```sh
 amy strand new -revision "$rev" -level area -title Robotics
-amy strand new -revision "$rev" -level project -parent "$root" -title TRAC-E
+amy strand new -revision "$rev" -level project -parent "$root" -title Lab-Rover
 st server new -revision "$rev" -level strand -parent "$project" -title Gait
 st server new -revision "$rev" -level task -parent "$project" -title Calibrate -status backlog
 st server edit -revision "$rev" -bead "$id" -description "$detail" -priority 1
@@ -416,16 +416,18 @@ The test launcher records requests without starting agents.
    attachments, and the owner's Browse JSON. Use a consistent, private copy.
 2. With bd 1.4 available, run the importer against the copy. The destination
    must be new and outside the vault, served directories and other stores.
+   From a source checkout, substitute `go run ./cmd/strand-areas` for
+   `./strand-areas` in the command below.
 
    ```sh
-   go run ./cmd/strand-areas -source "$copy/kanban" -home "$copy/home.json" \
+   ./strand-areas -source "$copy/kanban" -home "$copy/home.json" \
      -out "$private/areas" -bases "$trusted_kanban_bases"
    ```
 
 3. Check inventory, aliases, scheduling, comments, attachment hashes and
-   prerequisites. The Robotics board is processed first. Browse links set
-   project membership. Unassigned cards go to a known primary project or a
-   General project. Completed cards stay Done. Archived boards stay held.
+   prerequisites. Browse links set project membership. Unassigned cards go
+   to a known primary project or a General project. Completed cards stay
+   Done. Archived boards stay held.
    The importer never guesses that a completed card should be Discarded.
 4. Pause writes and compare the source with the copy. If anything changed,
    repeat from a fresh snapshot. Set `AMYTHEST_STRAND_AREAS` to the absolute

@@ -56,19 +56,7 @@ func (c *Catalog) Import(ctx context.Context, source string, home Home, bases []
 	if len(home.Areas) == 0 {
 		return invalid("no source areas or boards")
 	}
-	// Rehearse Robotics first. No store becomes visible until all verify.
-	slices.SortStableFunc(home.Areas, func(a, b HomeArea) int {
-		if a.Board == b.Board {
-			return 0
-		}
-		if a.Board == "ratbot" {
-			return -1
-		}
-		if b.Board == "ratbot" {
-			return 1
-		}
-		return 0
-	})
+	// Keep the supplied area order. No store becomes visible until all verify.
 	m := new(manifest)
 	for _, a := range home.Areas {
 		b, found := available[a.Board]

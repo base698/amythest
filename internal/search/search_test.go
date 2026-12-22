@@ -128,12 +128,12 @@ func TestNameLookupThatMatchesNothingIsDropped(t *testing.T) {
 func TestStrandSourceUsesOnlyGivenRecords(t *testing.T) {
 	rec := func() ([]notelinks.Record, error) {
 		return []notelinks.Record{
-			{Item: notelinks.Item{Ref: notelinks.Ref{Kind: "bead", Project: "p1", Bead: "wg-1"}, Title: "Gait timing", URL: "kanban/_strand?bead=wg-1&project=TRAC-E&view=board"}, ID: "wg-1", Aliases: []string{"k_old"}, Text: "tune the servo cadence"},
+			{Item: notelinks.Item{Ref: notelinks.Ref{Kind: "bead", Project: "p1", Bead: "wg-1"}, Title: "Gait timing", URL: "kanban/_strand?bead=wg-1&project=Lab-Rover&view=board"}, ID: "wg-1", Aliases: []string{"k_old"}, Text: "tune the servo cadence"},
 			{Item: notelinks.Item{Ref: notelinks.Ref{Kind: "message", Conversation: "c", Message: "m"}, Title: "Chat", URL: "m"}, ID: "m", Text: "servo"},
 		}, nil
 	}
 	hits, err := Search("servo", Options{}, Strand(rec))
-	if err != nil || len(hits) != 1 || hits[0].Bead != "wg-1" || hits[0].Project != "TRAC-E" || hits[0].Match != MatchContent {
+	if err != nil || len(hits) != 1 || hits[0].Bead != "wg-1" || hits[0].Project != "Lab-Rover" || hits[0].Match != MatchContent {
 		t.Fatalf("%v %+v", err, hits)
 	}
 	if hits, _ := Search("k_old", Options{}, Strand(rec)); len(hits) != 1 || hits[0].Match != MatchID {
@@ -146,7 +146,7 @@ func TestStrandSourceUsesOnlyGivenRecords(t *testing.T) {
 
 func TestWorkSource(t *testing.T) {
 	src := Work(func(o work.SearchOptions) ([]work.SearchHit, error) {
-		return []work.SearchHit{{Document: work.Document{Key: "k1", Kind: "artifact", Title: "out/field-review.html", Body: "report", Run: "r1", Created: "2026-12-17T10:00:00Z"}, Project: "TRAC-E"}}, nil
+		return []work.SearchHit{{Document: work.Document{Key: "k1", Kind: "artifact", Title: "out/field-review.html", Body: "report", Run: "r1", Created: "2026-12-17T10:00:00Z"}, Project: "Lab-Rover"}}, nil
 	})
 	hits, err := Search("field-review.html", Options{}, src)
 	if err != nil || len(hits) != 1 || hits[0].Match != MatchFilename || hits[0].Run != "r1" || hits[0].WorkKind != "artifact" || hits[0].URL != "strand/focus?key=k1&run=r1" {

@@ -8,7 +8,7 @@ const slots = [
  { collector: 'pi', pane: 'p4', session_id: 's4', project: 'robot', tab: '4', status: 'gone', binding_version: 0 },
 ]
 const sessions = [{ session_id: 's1', collector: 'mac', agent: 'claude', provider_ref: 'uuid', title: 'Gait tuning', status: 'working', project: 'robot', source_project: 'robot', assigned: false, project_version: 0 }]
-const machines = [{ collector: 'mac', name: 'Justin Mac lifecycle collector', online: true, syncing: false }, { collector: 'pi', name: 'Pi', online: false, syncing: false }]
+const machines = [{ collector: 'mac', name: 'Studio Mac lifecycle collector', online: true, syncing: false }, { collector: 'pi', name: 'Pi', online: false, syncing: false }]
 test('tab picker defaults to the linked workspace and never guesses for unlinked boards', () => {
  assert.deepEqual(agentOptions(slots, sessions, machines, 'robot', false, '').map(o => o.tab), ['1', '10'])
  assert.deepEqual(agentOptions(slots, sessions, machines, '', false, ''), [])
@@ -17,7 +17,7 @@ test('tab picker defaults to the linked workspace and never guesses for unlinked
 test('tab search matches agent, title, machine and state, combining terms', () => {
  const [option] = agentOptions(slots, sessions, machines, 'robot', false, 'CLAUDE gait mac')
  assert.equal(option.slot.session_id, 's1')
- assert.equal(option.machine, 'Justin Mac')
+ assert.equal(option.machine, 'Studio Mac')
  assert.equal(option.title, 'Gait tuning')
  assert.deepEqual(agentOptions(slots, sessions, machines, 'robot', false, 'proof'), [])
  assert.equal(agentOptions(slots, sessions, machines, 'robot', true, 'proof idle')[0].slot.session_id, 's2')

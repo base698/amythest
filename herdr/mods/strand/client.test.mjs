@@ -71,14 +71,14 @@ test("search asks amy for the configured server and keeps the query one argument
   const exec = async (bin, args) => {
     assert.equal(bin, home + "/bin/amy");
     assert.deepEqual(args, ["search", "-json", "-limit", "30", "--", q]);
-    return ok({ endpoint: "https://netexplore.example/notes", hits: [
-      { kind: "bead", title: "Gait", href: "https://netexplore.example/notes/kanban/_strand?bead=wg-1" },
+    return ok({ endpoint: "https://demo.example/notes", hits: [
+      { kind: "bead", title: "Gait", href: "https://demo.example/notes/kanban/_strand?bead=wg-1" },
       { kind: "note", title: "Elsewhere", href: "https://evil.example/x" },
-      { kind: "note", title: "Sneaky", href: "https://netexplore.example/notesevil/x" },
+      { kind: "note", title: "Sneaky", href: "https://demo.example/notesevil/x" },
     ]});
   };
   const { endpoint, hits } = await searchAmy(exec, home, q);
-  assert.equal(endpoint, "https://netexplore.example/notes");
+  assert.equal(endpoint, "https://demo.example/notes");
   assert.deepEqual(hits.map(h => h.title), ["Gait"]);
 });
 

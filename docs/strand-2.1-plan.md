@@ -1,7 +1,6 @@
 # Amythest 2.1 plan: one hierarchy, boards as views
 
-Status as of 2026-12-19. Private areas are running on Netexplore. The
-release remains untagged. See [Strand areas](strand-areas.md) for the
+This design describes the goals for Amythest 2.1. See [Strand areas](strand-areas.md) for the
 commands, migration procedure, repository transfer limits and runner setup.
 
 The server-backed clients and explicitly configured local area catalogs
@@ -16,7 +15,7 @@ for setup and automated checks.
 
 ## Why
 
-On the work machine, grouping beads into a few top-level epics still drew
+Grouping beads into a few top-level epics still drew
 every bead under the scope as one flat graph. `levelOwner` in
 `web/kanban-ui/strandLayout.ts` draws one level at a time only when an
 ancestor carries Herdr workgraph session metadata. Every other project is
@@ -39,7 +38,7 @@ The split between boards, Browse areas and Beads also affects these workflows.
 | Level | Example | Is |
 | --- | --- | --- |
 | Area | Robotics | The claimable root bead of its own Beads store |
-| Project | Get TRAC-E operational | An epic under the area root |
+| Project | Get Lab-Rover operational | An epic under the area root |
 | Strand (= epic) | Brain, Gait | An epic inside the project |
 | Task | Calibrate IMU | A direct child of a project or a strand |
 
@@ -131,7 +130,7 @@ Prerequisites on beads left behind still block the moved bead (decided
   prerequisites take precedence and put it in Blocked. Show both active
   and blocked counts, counting each direct child once, including direct
   tasks. A parent rolls up to Done when all its children are Done or Discarded.
-  For example, if Brain is working and Gait is blocked, TRAC-E appears
+  For example, if Brain is working and Gait is blocked, Lab-Rover appears
   in Working with a **1 blocked** badge.
 - The board store stops taking writes. Labels, comments, attachments, due
   dates and archive history move onto beads. Old card IDs and `/kanban`
@@ -210,17 +209,15 @@ metadata, so this is real work, not a free side effect.
 ### 10. Migration and release
 
 - Browse areas become area stores.
-- Boards (Personal, Operations, School, Robotics/TRAC-E, …) become areas and
-  projects. The mapping is proposed and approved before it runs. TRAC-E goes
-  first.
+- Boards become areas and projects. Review the proposed mapping before
+  importing a private copy.
 - Keep Triage, Backlog and Ready distinct under Open. Map In progress to
   Working and Verify to Review. Check that no deferred work became claimable.
 - List each repository once with its linked projects and chosen mode.
   For imports, record the destination and old-to-new ID mapping. Check
   that opening a bead from either project reaches the same history.
 - Archived cards become Done or Discarded, also proposed for approval.
-- Update the docs, release 2.1, deploy to the personal server, then the work
-  machine.
+- Publish the documentation and matching server and client packages.
 
 ## Order
 

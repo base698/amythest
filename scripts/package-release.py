@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PROGRAMS = ("amythest", "amy", "amythest-collector", "strand", "strand-boards")
+PROGRAMS = ("amythest", "amy", "amythest-collector", "strand", "strand-boards", "strand-areas")
 TARGETS = ("darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64")
 
 
@@ -22,7 +22,7 @@ def output(*args):
 def payload(version):
     files = ["LICENSE", "NOTICE", "deploy/install-collector.py", "deploy/collector_migration.py",
              "scripts/install-herdr-strand.py",
-             "scripts/strand_canvas_notice.py", "docs/authentication.md", "docs/collector.md",
+             "scripts/strand_canvas_notice.py", "examples/amy-21-review.html", "docs/authentication.md", "docs/collector.md",
              f"docs/releases/v{version}.md"]
     for name in output("git", "ls-files", "herdr/mods/strand", "docs/strand*.md").splitlines():
         path = Path(name)

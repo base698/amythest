@@ -153,7 +153,7 @@ func TestNativeArea(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(Change{Action: "claim", Bead: a, Session: "manager"})
-	p := run(Change{Action: "new", Title: "TRAC-E", Level: "project", Parent: a})
+	p := run(Change{Action: "new", Title: "Lab-Rover", Level: "project", Parent: a})
 	s := run(Change{Action: "new", Title: "Gait", Level: "strand", Parent: p})
 	task := run(Change{Action: "new", Title: "Calibrate", Level: "task", Parent: p})
 	other := run(Change{Action: "new", Title: "Deferred", Level: "task", Parent: p, Status: "backlog"})

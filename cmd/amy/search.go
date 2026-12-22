@@ -21,7 +21,7 @@ import (
 //
 //	amy search gait timing            ranked results as text
 //	amy search -json -limit 20 gait   JSON for programs
-//	amy search type:bead project:TRAC-E servo
+//	amy search type:bead project:Lab-Rover servo
 func runSearch(args []string) {
 	if err := searchCommand(args, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)

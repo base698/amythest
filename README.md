@@ -226,7 +226,8 @@ On a [Strand 2.1 workspace](docs/strand-areas.md), `amy` opens Focus.
 Questions awaiting your decision come first. Tab filters the list.
 Browse and Find open the same inspector, with comments, dependencies,
 linked notes and the next actions. The [interactive guide](examples/amy-field-guide.html)
-includes a practice decision.
+includes a practice decision. See the [2.1 release notes](docs/releases/v2.1.0.md)
+for installation, upgrade and migration instructions.
 
 ```sh
 make install-amy          # builds and installs to ~/bin/amy
