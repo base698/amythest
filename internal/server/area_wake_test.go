@@ -55,7 +55,9 @@ func TestAreaApprovalWake(t *testing.T) {
 		s.handleAreas(w, r)
 	}))
 	defer srv.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	// The package deadline covers native store setup and writes under load.
+	// Keep separate short deadlines below for the actual notifications.
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	session, err := json.Marshal(map[string]any{"cookie": signed.Header.Get("Cookie"), "csrf": signed.Header.Get("X-CSRF-Token"), "base": srv.URL + "/kanban", "exp": time.Now().Add(time.Hour).Unix()})
 	if err != nil {

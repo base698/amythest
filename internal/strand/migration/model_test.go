@@ -21,7 +21,7 @@ func modelTime(text string) time.Time {
 }
 
 // modelBoards are out of order on purpose: boards by name, cards by column, and
-// Done before active. Every field of the first board and card is set.
+// Done before active. Every persisted field of the first board and card is set.
 func modelBoards() []board.Board {
 	made, done := modelTime("2026-08-01T10:00:00.123456789-07:00"), modelTime("2026-08-04T10:00:00.000000001Z")
 	plain := func(id string, status board.Status) board.Card {
@@ -94,8 +94,17 @@ func TestImportModel(t *testing.T) {
 	boards := modelBoards()
 	for _, v := range []any{boards[0], boards[0].Cards[0], boards[0].Cards[0].Comments[0], boards[0].Cards[0].Attachments[0], boards[0].Cards[0].Audit[0]} {
 		for i, r := 0, reflect.ValueOf(v); i < r.NumField(); i++ {
+			field := r.Type().Field(i)
+			// Legacy boards have no area revision. Bead is populated by
+			// the read projection only after the board has been imported.
+			if field.Type == reflect.TypeOf(board.BeadSource{}) && field.Name == "Bead" {
+				if field.Tag.Get("yaml") != "-" || !r.Field(i).IsZero() {
+					t.Error("a legacy board must not persist a bead snapshot")
+				}
+				continue
+			}
 			if r.Field(i).IsZero() {
-				t.Errorf("the fixture leaves %s.%s empty", r.Type(), r.Type().Field(i).Name)
+				t.Errorf("the fixture leaves %s.%s empty", r.Type(), field.Name)
 			}
 		}
 	}
