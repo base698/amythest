@@ -44,6 +44,10 @@ type View = {
 type Change = { action: string; [key: string]: string | number | boolean | undefined }
 const url = API_BASE + '/strand/areas'
 const columns = ['open', 'working', 'blocked', 'review', 'done']
+const archivedArea = (n: Node) => n.level === 'area' && n.status === 'deferred'
+const holdMessage = (n: Node) => archivedArea(n)
+  ? n.title + ' is archived. Choose Revive area in its details to resume work.'
+  : restrictionText(n)
 
 const title = (s: string) => s[0].toUpperCase() + s.slice(1)
 const drafts = new Map()
@@ -87,6 +91,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   const [saving, setSaving] = useState<Change>()
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState(false)
+  const [showArchive, setShowArchive] = useState(false)
   const [direct, setDirect] = useState(false)
   const [query, setQuery] = useState('')
   const [schedule, setSchedule] = useState('')
@@ -156,6 +161,8 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
         })
       }
       setData(next)
+      if (change.status === 'archive') { setShowArchive(true); go() }
+      if (change.status === 'ready' && archived.some(n => n.id === change.bead)) setShowArchive(false)
       if (change.action === 'delete') go(next.changed || '')
       if (change.action === 'edit') setSaved(x=>x+1)
       if (change.action === 'comment') setPosted(x=>x+1)
@@ -171,12 +178,17 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   const held = restriction(scopeID)
   const crumb = path(scopeID)
   const discarded = schedule === 'discarded'
+  // Keep the full tree for direct links and prerequisite lookups. At the
+  // workspace root, remove the entire archived subtree before any filtering.
+  const archived = nodes.filter(archivedArea)
+  const hidden = new Set(archived.map(n => n.area))
+  const browsing = scopeID ? nodes : nodes.filter(n => !hidden.has(n.area))
   const visible = (n: Node) => (n.status === 'discarded') === discarded && !path(n.id).slice(0,-1).some(p => p.status === 'discarded')
   const directCount = nodes.filter(n => n.parent === scopeID && n.level === 'task' && visible(n)).length
   const search = query.trim().toLowerCase()
   const deep = expanded || !!search || !!schedule
-  const group = nodes.filter(n => visible(n) && n.id !== scopeID && (!scopeID || path(n.id).some(p => p.id === scopeID)))
-  const shown = discarded ? group : atLevel(nodes,scopeID,deep,direct)
+  const group = browsing.filter(n => visible(n) && n.id !== scopeID && (!scopeID || path(n.id).some(p => p.id === scopeID)))
+  const shown = discarded ? group : atLevel(browsing,scopeID,deep,direct)
   const list = shown.filter(n => (!schedule || discarded || n.schedule === schedule)
     && (!search || [n.id, n.original_id, n.title, n.description, n.assignee, ...Object.keys(n.repositories || {}), ...n.labels || []].join(' ').toLowerCase().includes(search)))
   const level = childLevels(scope?.level || 'root')
@@ -300,7 +312,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
       </div>
     </header>
     {held && <div className="strand-notice area-restriction">
-      <span id="area-restriction">{restrictionText(held)}</span>
+      <span id="area-restriction">{holdMessage(held)}</span>
       {selected?.id !== held.id && <button className="quiet" onClick={() => inspect(held.id)}>View {held.level}</button>}
     </div>}
     {creating && !held && level.length > 0 && <form className="strand-trail" onSubmit={e => {
@@ -316,6 +328,8 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
       <nav><button aria-pressed={!graph} onClick={() => go(scopeID,selected?.id,false)}>Board</button>
         <button aria-pressed={graph} onClick={() => go(scopeID,selected?.id,true)}>Graph</button></nav>
       <button className="quiet" aria-pressed={expanded} onClick={() => { setDirect(false); setExpanded(!expanded) }}>{expanded ? 'One level' : 'Expand all'}</button>
+      {!scopeID && archived.length > 0 && <button className="quiet" aria-expanded={showArchive}
+        aria-controls="archived-areas" onClick={() => setShowArchive(!showArchive)}>Archived areas · {archived.length}</button>}
       {scope?.level === 'project' && <button className="quiet" aria-pressed={direct} onClick={() => {setExpanded(false); setDirect(!direct)}}>No strand · {directCount}</button>}
       <select aria-label="Filter work" value={schedule} onChange={e => setSchedule(e.target.value)}>
         <option value="">All work</option>{['triage','backlog','ready','discarded'].map(k => <option key={k} value={k}>{title(k)}</option>)}
@@ -325,6 +339,12 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
       <span role="status">{moving ? 'Moving to '+title(String(moving.status))+'…' : saving?.action === 'new' ?
         'Creating '+String(saving.level)+'…' : busy ? 'Saving…' : !data ? 'Loading…' : list.length + ' shown'}</span>
     </div>
+    {!scopeID && archived.length > 0 && <section id="archived-areas" aria-label="Archived areas" hidden={!showArchive}>
+      {archived.map(n => <div key={n.id}>
+        <button className="area-link" onClick={() => go(n.id)}>{n.title}</button>
+        <button className="quiet" aria-label={'Inspect ' + n.title} onClick={() => inspect(n.id)}>Inspect</button>
+      </div>)}
+    </section>}
     {error && !selected && <div role="alert" className="error-banner">{error}<button onClick={refresh}>Refresh</button></div>}
     <div className="strand-content">
       <div className="strand-viewport" key={scopeID}>
@@ -431,12 +451,12 @@ function AreaInspector({n,data,busy,posted,saving,user,write,close,open,path,ref
   const position = peers.indexOf(n)
   const available = held ? [] : data.nodes.filter(p => childLevels(p.level).includes(n.level) && !restriction(p.id))
   return <aside className="area-inspector">
-    <header><span className="area-kind">{n.level} · {n.column}</span><button className="area-link" disabled={busy} onClick={refresh}>Reload</button><button className="icon-button" aria-label="Close details" onClick={close}>×</button></header>
+    <header><span className="area-kind">{n.level} · {archivedArea(n) ? 'Archived' : n.column}</span><button className="area-link" disabled={busy} onClick={refresh}>Reload</button><button className="icon-button" aria-label="Close details" onClick={close}>×</button></header>
     <h2>{n.title}</h2><code>{n.id}</code>
-    {held && <div className="area-restriction"><strong>Read-only</strong> · {restrictionText(held)}
+    {held && <div className="area-restriction"><strong>Read-only</strong> · {holdMessage(held)}
       <button className="area-link" onClick={() => inspect(held.id)}>View {held.level} details</button></div>}
-    {n.level === 'area' && n.status === 'deferred' && <p className="area-restriction">
-      This area is archived. Choosing Ready lifts the hold across the area. Individually deferred tasks stay deferred.
+    {archivedArea(n) && <p className="area-restriction">
+      Revive this area to return it to Browse and resume work. Individually deferred tasks stay deferred.
     </p>}
     {error && <div role="alert" className="manual-error">{error}</div>}
     {!held && peers.length>1 && <label className="area-column-picker area-position">Position in {title(n.column)}
@@ -470,9 +490,11 @@ function AreaInspector({n,data,busy,posted,saving,user,write,close,open,path,ref
           {n.status === 'in_progress' && <button className="quiet" onClick={() => send('release')}>Release</button>}
           {n.status === 'review' && !data.manual_actions && <button className="primary" onClick={() => status('close')}>Close as Done</button>}
           {['open','in_progress'].includes(n.status) && (n.column !== 'blocked' || n.review_only) && <button className="quiet" onClick={() => status('done')}>Send to Review</button>}
-          {n.status !== 'in_progress' && n.status !== 'closed' && <select aria-label="Set status" value="" onChange={e => status(e.target.value)}>
+          {archivedArea(n) ? <button className="primary" onClick={() => status('ready')}>Revive area</button> :
+            n.status !== 'in_progress' && n.status !== 'closed' && <select aria-label="Set status" value="" onChange={e => status(e.target.value)}>
             <option value="" disabled>Set status</option>
             {['triage','backlog','ready','blocked','discard'].map(s => <option key={s} value={s}>{title(s)}</option>)}
+            {n.level === 'area' && n.status === 'open' && <option value="archive">Archive area</option>}
           </select>}
           <button className="quiet" onClick={() => setEditing(!editing)}>{editing ? 'Cancel' : 'Edit'}</button>
         </div>}

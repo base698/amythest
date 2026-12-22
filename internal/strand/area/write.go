@@ -379,6 +379,20 @@ func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
 	case "status":
 		status := in.Status
 		switch status {
+		case "archive":
+			if b.Level != "area" || b.Status != "open" {
+				return e, invalid("only an open area can be archived")
+			}
+			// Children become read-only until the area is revived. Do not
+			// strand a running session or an outstanding decision inside it.
+			for _, n := range v.Nodes {
+				if n.Area == b.Area {
+					if holds := workInFlightHolds(n); len(holds) > 0 {
+						return e, invalid(holds[0])
+					}
+				}
+			}
+			status = "deferred"
 		case "ready", "triage", "backlog", "blocked":
 			if b.Status == "in_progress" {
 				return e, invalid("release the claim first")

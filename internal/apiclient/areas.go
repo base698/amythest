@@ -114,7 +114,7 @@ func RunAreas(ctx context.Context, args []string, out io.Writer) error {
 	flags.StringVar(&in.Title, "title", "", "bead title")
 	desc := flags.String("description", "", "bead description")
 	priority := flags.Int("priority", 2, "priority 0-3")
-	flags.StringVar(&in.Status, "status", "", "triage, backlog, ready, blocked, done (submit for Review), close (finish after prerequisites close), discard or restore")
+	flags.StringVar(&in.Status, "status", "", "triage, backlog, ready (also revives an archived area), blocked, archive (open areas only), done (submit for Review), close (finish after prerequisites close), discard or restore")
 	flags.StringVar(&in.Session, "session", "", "claiming session")
 	flags.StringVar(&in.Text, "text", "", "comment, question or response note")
 	flags.StringVar(&in.Request, "request", "", "exact request ID")
@@ -282,6 +282,11 @@ func projectAreas(view StrandView, data area.View, project, bead string) (Strand
 		}
 		name := areaPrefix + n.Title
 		if project == "" {
+			// Hide archived areas in the project picker. Explicit project
+			// requests and the full Strand catalog still resolve them.
+			if n.Status == "deferred" {
+				continue
+			}
 			view.Projects = append(view.Projects, name)
 			view.Areas = append(view.Areas, StrandArea{Name: n.Title, Projects: []string{name}, Items: []StrandAreaItem{}})
 		} else if project == name {

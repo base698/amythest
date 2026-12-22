@@ -69,7 +69,7 @@ func (v View) manualReason(b *Bead, actor, action string) string {
 	return ""
 }
 
-func deletionHolds(n *Bead) []string {
+func workInFlightHolds(n *Bead) []string {
 	var holds []string
 	if n.Status == "in_progress" || n.Session != "" {
 		holds = append(holds, fmt.Sprintf("Release the active claim on “%s” (%s).", n.Title, n.ID))
@@ -152,7 +152,7 @@ func (v View) preview(b *Bead, in Change) *Deletion {
 			d.Links = append(d.Links, fmt.Sprintf("%s (%s) %s %s (%s)", n.Title, n.ID, verb, other.Title, other.ID))
 		}
 		if affected {
-			reasons = append(reasons, deletionHolds(n)...)
+			reasons = append(reasons, workInFlightHolds(n)...)
 		}
 	}
 	d.Reason = strings.Join(reasons, "\n")

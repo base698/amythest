@@ -87,6 +87,35 @@ func TestCreateInArchivedArea(t *testing.T) {
 	if created := v.Find(v.Changed); created.Parent != project.ID || !created.Claimable || v.Find("k_demo").Status != "deferred" {
 		t.Fatal("resume must allow a direct task and preserve previously deferred tasks")
 	}
+	taskID := v.Changed
+	apply := func(action, id, status, session string) {
+		t.Helper()
+		next, err := c.Apply(ctx, "user", Change{Revision: v.Revision, Action: action, Bead: id, Status: status, Session: session})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v = next
+	}
+	archive := func(id string) error {
+		_, err := c.Apply(ctx, "user", Change{Revision: v.Revision, Action: "status", Bead: id, Status: "archive"})
+		return err
+	}
+	if err := archive(project.ID); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("archived a non-area: %v", err)
+	}
+	apply("claim", taskID, "", "staff")
+	if err := archive(root.ID); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "claim") {
+		t.Fatalf("hid a live claim: %v", err)
+	}
+	apply("release", taskID, "", "")
+	apply("status", root.ID, "archive", "")
+	if v.Find(root.ID).Status != "deferred" || v.Find(taskID).Status != "open" || v.Find(taskID).Claimable {
+		t.Fatal("archive must hold the area without rewriting its tasks")
+	}
+	apply("status", root.ID, "ready", "")
+	if !v.Find(taskID).Claimable || v.Find("k_demo").Status != "deferred" {
+		t.Fatal("reviving an area must preserve independent task deferrals")
+	}
 }
 
 func TestNativeArea(t *testing.T) {

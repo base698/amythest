@@ -9,6 +9,10 @@
 .area-inspector .area-restriction button { display:block; padding-left:0 }
 .area-workspace .strand-toolbar { padding-bottom:10px }
 .area-workspace .quiet[aria-pressed=true] { border-color:var(--accent); color:var(--accent-text) }
+.area-workspace .quiet[aria-expanded=true] { border-color:var(--accent); color:var(--accent-text) }
+#archived-areas { max-height:25vh; overflow:auto; padding:0 16px 10px; flex-shrink:0 }
+#archived-areas > div { display:flex; align-items:center; gap:12px; padding:6px 0 }
+#archived-areas .area-link { font-weight:700 }
 .area-workspace .strand-toolbar > span { margin-left:auto; color:var(--muted) }
 .area-workspace .strand-viewport .area-columns { grid-auto-columns:minmax(232px,1fr); padding:14px }
 .area-columns .column { --lamp:var(--muted); padding:0 9px 10px; border-radius:8px }

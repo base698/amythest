@@ -216,12 +216,16 @@ The note page lists the beads that link to it.
 
 ## When New is unavailable
 
-Browse checks the project or strand and every parent above it. For example,
-an archived board becomes a deferred area even when its General project is
-open. Its existing work stays readable. Use **View area** to inspect the
-archive before deciding whether to resume. Choosing **Set status → Ready**
-removes the hold across that area. Tasks deferred individually stay deferred.
-For a quick test, use a separate open project instead.
+Browse checks every parent before allowing new work. To shelve an open area,
+choose **Inspect → Set status → Archive area**. Release active claims and
+resolve or collect outstanding decisions first. The area and its descendants
+leave the main board, graph and hierarchy search. Direct links still work.
+
+From **Areas → Archived areas**, select a name to browse its work or use
+**Inspect → Revive area** to resume. The same controls work for areas imported
+from archived boards. Only the area's status changes. Individually deferred
+tasks stay deferred. The corresponding CLI status values are `archive` and
+`ready`. Archived areas use the existing `deferred` storage state.
 
 If a parent is closed, reopen it. If it is discarded, restore it. A project
 that appears in Done because all its tasks are finished can still accept a
