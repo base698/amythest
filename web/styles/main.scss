@@ -166,15 +166,6 @@ a {
   &:hover { color: var(--accent); text-decoration: none; }
 }
 
-#darkmode-toggle {
-  border: none;
-  background: none;
-  color: var(--fg-muted);
-  font-size: 1.2rem;
-  cursor: pointer;
-  &:hover { color: var(--accent); }
-}
-
 .explorer {
   font-size: 0.85rem;
 
@@ -1199,41 +1190,6 @@ input.task-toggle:disabled { cursor: wait; opacity: 0.6; }
   .share-title-label, .share-description-label { margin: 1rem 0; }
   .share-status { margin-top: 1rem; min-height: 1.4em; }
   #share-timer { font-variant-numeric: tabular-nums; }
-}
-
-// Theme picker row at the bottom of the sidebar drawer.
-.theme-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 1rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--border);
-
-  label {
-    font-size: 0.7rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--fg-muted);
-  }
-
-  select {
-    flex: 1;
-    min-width: 0;
-    font: inherit;
-    font-size: 0.8rem;
-    color: var(--fg);
-    background: var(--bg-alt);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.25rem 0.4rem;
-
-    &:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 1px;
-    }
-  }
 }
 
 // 3D model embeds (web/src/stl.ts). The container is styled whether or not

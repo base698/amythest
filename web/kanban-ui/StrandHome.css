@@ -9,10 +9,13 @@
   font: 16px/1.48 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
   overflow-wrap: anywhere;
 }
-[data-theme=dark] .strand-home {
+[data-theme=dark] .strand-home, [data-palette] .strand-home {
   --ink: var(--text); --secondary: var(--muted); --rule: var(--border-2); --sheet: var(--panel);
   --paper: var(--bg); --violet: var(--accent-text); --sea: #5dccba; --warm: #ffb89b;
   --active: var(--glow); --tint: var(--panel-2);
+}
+[data-theme=light][data-palette] .strand-home {
+  --sea: #147a73; --warm: #924326;
 }
 .strand-home :is(h1,h2,h3,p) { margin: 0; letter-spacing: normal; text-transform: none }
 .strand-home :is(a,button) { color: var(--violet); font: inherit; cursor: pointer; text-underline-offset: 3px }

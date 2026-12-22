@@ -54,6 +54,9 @@ func TestThemeNamesOrder(t *testing.T) {
 		"hotrod":   {},
 		"Bad Name": {},
 	}}}
+	if css := themesCSS(s.cfg.Themes); !strings.Contains(css, "--amy-palettes: default omarchy hotrod zebra;") {
+		t.Fatal(css)
+	}
 	got := strings.Join(s.themeNames(), ",")
 	if got != "default,omarchy,hotrod,zebra" {
 		t.Fatalf("names = %s", got)

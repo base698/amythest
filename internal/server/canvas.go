@@ -81,6 +81,7 @@ func (s *Server) handleCanvasPage(w http.ResponseWriter, r *http.Request) {
 <meta name="robots" content="noindex">
 <title>Canvas</title>
 <link rel="stylesheet" href="%[1]sstatic/canvas-ui/main.css">
+<link rel="stylesheet" href="%[1]sgen/themes.css">
 </head><body>
 <div id="canvas-root" data-base="%[2]s" data-id="%[3]s" data-access="%[4]t" data-strand="%[5]t"></div>
 <script type="module" src="%[1]sstatic/canvas-ui/main.js"></script>

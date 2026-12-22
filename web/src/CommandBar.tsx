@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { paletteNames, setupDarkmode } from './darkmode'
 import '../styles/commandBar.css'
 
 type Props = {
@@ -15,6 +16,8 @@ type Props = {
 // returning to an editor both work. Notes renders this bar in base.html.
 export function CommandBar({ base, active, search, access, logout, onFocus, changeTab }: Props) {
   const home = base
+  const [palettes] = useState(paletteNames)
+  useLayoutEffect(setupDarkmode, [])
   useEffect(() => {
     const previous = document.title
     document.title = active + ' — Amythest'
@@ -36,12 +39,18 @@ export function CommandBar({ base, active, search, access, logout, onFocus, chan
       <a href={base + 'canvas/'} aria-current={active === 'Canvas' ? 'page' : undefined}>Canvas</a>
     </nav>
     {search}
-    {(access || logout) && <>
-      <button className="amy-settings" type="button" aria-label="Settings" popoverTarget="amy-menu"><span>Settings</span></button>
-      <div id="amy-menu" popover="auto">
-        {access && <a href={base + 'settings/access'}>Access</a>}
-        {logout && <button type="button" onClick={logout}>Sign out</button>}
+    <button className="amy-settings" type="button" aria-label="Settings" popoverTarget="amy-menu"><span>Settings</span></button>
+    <div id="amy-menu" popover="auto">
+      <div className="amy-appearance">
+        <label>Mode<select id="theme-mode">
+          <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+        </select></label>
+        <label>Theme<select id="theme-select">
+          {palettes.map(name => <option key={name} value={name}>{name === 'default' ? 'Default' : name === 'omarchy' ? 'Omarchy' : name}</option>)}
+        </select></label>
       </div>
-    </>}
+      {access && <a href={base + 'settings/access'}>Access</a>}
+      {logout && <button type="button" onClick={logout}>Sign out</button>}
+    </div>
   </div></header>
 }

@@ -51,10 +51,12 @@ var themeTokens = map[string][]string{ // token → extra kanban vars
 var safeCSSValue = regexp.MustCompile(`^[#a-zA-Z0-9(),.%/'" -]+$`)
 
 // themeNames lists the picker's options: built-ins, then customs sorted.
-func (s *Server) themeNames() []string {
+func (s *Server) themeNames() []string { return themeNames(s.cfg.Themes) }
+
+func themeNames(themes map[string]config.WebTheme) []string {
 	names := append([]string{}, builtinPalettes...)
 	var custom []string
-	for name := range s.cfg.Themes {
+	for name := range themes {
 		if name != "default" && name != "omarchy" && validThemeName(name) {
 			custom = append(custom, name)
 		}
@@ -81,6 +83,9 @@ func themesCSS(themes map[string]config.WebTheme) string {
 	sort.Strings(names)
 	var b strings.Builder
 	b.WriteString("/* generated from amythest.yaml themes: */\n")
+	// The static React apps get the same ordered list as the Notes template.
+	// validThemeName only permits single tokens, with no whitespace.
+	fmt.Fprintf(&b, ":root { --amy-palettes: %s; }\n", strings.Join(themeNames(themes), " "))
 	for _, name := range names {
 		t := themes[name]
 		light, dark := t.Light, t.Dark

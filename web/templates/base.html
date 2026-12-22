@@ -11,10 +11,13 @@
   <script>
     // Set theme + palette before first paint to avoid a flash.
     (function () {
-      var t = localStorage.getItem("theme");
-      if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      var t, p;
+      try {
+        t = localStorage.getItem("theme");
+        p = localStorage.getItem("palette");
+      } catch {}
+      if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
       document.documentElement.dataset.theme = t;
-      var p = localStorage.getItem("palette");
       if (p && p !== "default") document.documentElement.dataset.palette = p;
     })();
   </script>
@@ -35,17 +38,24 @@
     <button id="search-open" type="button" class="amy-search" aria-label="Search Amythest">
       <span>Search Amythest</span><kbd>⌘K</kbd>
     </button>
-    {{if .HasAccess}}
     <button type="button" class="amy-settings" aria-label="Settings" popovertarget="amy-menu"><span>Settings</span></button>
-    <div id="amy-menu" popover="auto"><a data-no-spa href="{{.Base}}settings/access">Access</a></div>
-    {{end}}
+    <div id="amy-menu" popover="auto">
+      <div class="amy-appearance">
+        <label>Mode<select id="theme-mode">
+          <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+        </select></label>
+        <label>Theme<select id="theme-select">
+          {{range .Themes}}<option value="{{.}}">{{if eq . "default"}}Default{{else if eq . "omarchy"}}Omarchy{{else}}{{.}}{{end}}</option>{{end}}
+        </select></label>
+      </div>
+      {{if .HasAccess}}<a data-no-spa href="{{.Base}}settings/access">Access</a>{{end}}
+    </div>
   </div></header>
   <div class="page">
     <aside class="sidebar sidebar-left">
       <div class="site-header">
         <a class="site-title" href="{{.Base}}{{if .HasStrand}}notes{{end}}">{{if eq .SiteName "Amythest"}}Notes{{else}}{{.SiteName}}{{end}}</a>
         <button id="sidebar-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">☰</button>
-        <button id="darkmode-toggle" type="button" aria-label="Toggle dark mode">◐</button>
       </div>
       <div class="sidebar-drawer">
       <nav class="site-nav" aria-label="Sections">
@@ -57,12 +67,6 @@
         <h2 class="panel-title">Explorer</h2>
         {{template "tree" .Tree}}
       </nav>
-      <div class="theme-row">
-        <label for="theme-select">Theme</label>
-        <select id="theme-select">
-          {{range .Themes}}<option value="{{.}}">{{.}}</option>{{end}}
-        </select>
-      </div>
       </div>
     </aside>
 

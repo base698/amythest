@@ -219,6 +219,7 @@ func TestNotesStrandNavigation(t *testing.T) {
 				`href="` + base + `strand/focus">Focus</a>`, `href="` + base + `notes" aria-current="page">Notes</a>`,
 				`href="` + base + `canvas/">Canvas</a>`, `popovertarget="amy-menu"`,
 				`href="` + base + `settings/access">Access</a>`, `id="search-open"`,
+				`id="theme-mode"`, `id="theme-select"`, `<option value="omarchy">`,
 			} {
 				if strings.Count(note, want) != 1 {
 					t.Errorf("expected one %s", want)
@@ -248,6 +249,10 @@ func TestNotesStrandNavigation(t *testing.T) {
 	s := hardenedServer(t, nil)
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/Note", nil))
+	menu, _, _ := strings.Cut(w.Body.String(), "</header>")
+	if !strings.Contains(menu, `id="theme-select"`) || strings.Contains(menu, "settings/access") {
+		t.Error("public Notes must have theme settings without account controls")
+	}
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), ">Strand</a>") || strings.Contains(w.Body.String(), ">Kanban</a>") {
 		t.Error("wrong navigation while boards are disabled")
 	}

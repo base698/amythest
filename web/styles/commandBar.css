@@ -5,14 +5,19 @@
   flex: none; font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
   border-bottom: 1px solid var(--rule); color: var(--ink); background: var(--sheet);
 }
-[data-theme=dark] .amy-nav, [data-appearance=dark] .amy-nav {
+[data-theme=dark] .amy-nav {
   --ink: #f2f1fb; --secondary: #b7b9cf; --rule: #363747; --sheet: #1c1c28;
   --paper: #13141e; --violet: #b7a6ff; --sea: #64d0be; --tint: #302b47;
+}
+[data-palette] .amy-nav {
+  --ink: var(--fg,var(--text)); --secondary: var(--fg-muted,var(--muted));
+  --rule: var(--border); --sheet: var(--bg-alt,var(--panel)); --paper: var(--bg);
+  --violet: var(--accent-text,var(--accent)); --tint: var(--accent-soft,var(--glow));
 }
 .amy-nav *, .amy-nav *::before { box-sizing: border-box }
 .amy-nav :is(a,button) { transition-property:color,background-color,border-color; font: inherit; text-decoration: none; color: var(--violet); cursor: pointer }
 .amy-nav button { padding: 0; background: none; border: 0; text-align: left }
-.amy-nav :is(a,button,input):focus-visible { outline: 3px solid #3985da; outline-offset: 2px }
+.amy-nav :is(a,button,input,select):focus-visible { outline: 3px solid #3985da; outline-offset: 2px }
 .amy-nav :is(.amy-bar,nav,.amy-brand,.amy-settings,.home-line) { display: flex; align-items: center; gap: 10px }
 .amy-nav .amy-bar { height: 76px; margin: auto; width: min(1160px,94%); gap: clamp(14px,2.35vw,36px) }
 .amy-nav .amy-brand {
@@ -22,7 +27,7 @@
   content: ""; width: 29px; height: 34px;
   background: center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 36'%3E%3Cg fill='none' stroke-width='3'%3E%3Cpath d='M7 5v5c0 8 18 8 18 16v5' stroke='%23634ace'/%3E%3Cpath d='M25 5v5c0 8-18 8-18 16v5' stroke='%23147a73'/%3E%3C/g%3E%3Cg fill='%23634ace'%3E%3Ccircle cx='7' cy='5' r='4'/%3E%3Ccircle cx='25' cy='31' r='4'/%3E%3C/g%3E%3Cg fill='%23147a73'%3E%3Ccircle cx='7' cy='31' r='4'/%3E%3Ccircle cx='25' cy='5' r='4'/%3E%3C/g%3E%3C/svg%3E");
 }
-:is([data-theme=dark],[data-appearance=dark]) .amy-brand::before { filter: brightness(1.6) }
+[data-theme=dark] .amy-brand::before { filter: brightness(1.6) }
 .amy-nav nav { height: 100%; flex: none }
 .amy-nav nav :is(button,a) {
   display: flex; align-items: center; height: 100%; padding: 3px 10px 0; color: var(--secondary);
@@ -39,10 +44,22 @@
 }
 .amy-nav .amy-settings:hover { color: var(--violet); text-decoration: none }
 .amy-nav #amy-menu {
-  position: absolute; inset: 62px max(3vw, (100% - 1160px)/2) auto auto; margin: 0; padding: 6px; width: 178px;
+  position: absolute; inset: 62px max(3vw, (100% - 1160px)/2) auto auto; margin: 0; padding: 6px; width: min(278px,94vw); max-height: calc(100dvh - 72px); overflow: auto;
   color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 12px 36px #18144321;
 }
 .amy-nav #amy-menu :is(a,button) { display: block; width: 100%; border-radius: 7px; padding: 10px 12px; color: var(--ink); text-align: left; font-size: 15px }
+[data-theme=dark] .amy-nav #amy-menu { color-scheme: dark }
+.amy-nav .amy-appearance { display: grid; gap: 10px; padding: 10px 12px }
+.amy-nav .amy-appearance:not(:last-child) { border-bottom: 1px solid var(--rule); margin-bottom: 4px; padding-bottom: 14px }
+.amy-nav .amy-appearance label {
+  display: grid; grid-template-columns: 64px minmax(0,1fr); align-items: center; gap: 8px;
+  font-size: 15px; font-weight: 550; color: var(--ink); margin: 0;
+}
+.amy-nav .amy-appearance select {
+  width: 100%; min-width: 0; min-height: 40px; padding: 7px 9px; border-radius: 8px;
+  font: inherit; font-size: 16px; font-weight: 400; color: var(--ink);
+  background: var(--paper); border: 1px solid var(--rule); cursor: pointer;
+}
 .amy-nav :is(.home-search,.amy-search) { margin-left: auto; position: relative; width: min(27%,300px); min-width: 0 }
 .amy-nav :is(.amy-search,.home-search input[type=search]) {
   padding: 9px 12px; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 9px; font: inherit; font-size: 15px; height: 41px;

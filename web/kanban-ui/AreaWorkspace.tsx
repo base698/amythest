@@ -300,7 +300,9 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   }
   return <div className="strand-workspace area-workspace">
     <CommandBar active="Strand" base={NOTES_BASE} access={session.hasAccess} logout={logout}
-      search={<input type="search" aria-label="Search this hierarchy" placeholder="Search this hierarchy" value={query} onChange={e => setQuery(e.target.value)}/>}/>
+      search={<div className="home-search" role="search">
+        <input type="search" aria-label="Search this hierarchy" placeholder="Search this hierarchy" value={query} onChange={e => setQuery(e.target.value)}/>
+      </div>}/>
     <header className="strand-header">
       <button className="area-link" onClick={() => go()}>Areas</button>
       {crumb.map(n => <span key={n.id} className="area-crumb">/ <button className="area-link" onClick={() => go(n.id)}

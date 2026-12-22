@@ -12,12 +12,6 @@
   min-height:100dvh; background:var(--bg); color:var(--text);
   font:16px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif;
 }
-[data-theme=light] .focus-shell {
-  --bg:#f3f4fb; --text:#202139; --text-soft:#373951; --muted:#5c6078; --muted-2:#626781;
-  --panel:white; --card:white; --input-bg:white; --panel-2:#f6f7fc; --card-hover:#f6f7fc; --chip:#f0f1f8;
-  --border:#dedfea; --border-2:#d7d9e7; --border-strong:#c7c9db; --glow:#ececfa;
-  --accent:#634ace; --accent-text:#533ba8; --accent-2:#826ad3; --accent-deep:#674cb4; --danger-text:#9a3028;
-}
 .focus-shell .focus-page { width:min(1160px,94%); margin:auto; padding:28px 0 48px; overflow-wrap:anywhere; }
 .focus-page:focus { outline:none; }
 .focus-page :is(h1,h2) { margin:0; letter-spacing:-.025em; line-height:1.22; }

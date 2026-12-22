@@ -5,10 +5,11 @@
 // go straight into panes, notes and messages. Agents push Mermaid, images and
 // text into the canvas inbox; this page places them, selects them so the person
 // sees what arrived, and saves. "Send to agent" wakes `amy canvas wait`.
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { StrictMode, useCallback, useEffect, useRef, useState } from "react"
 import { attachDrawing, findTargets, loadTargets, type Target } from "./beadPicker.ts"
 import { strandPath } from "../kanban-ui/strandViews.ts"
 import type { CanvasMeta } from "../kanban-ui/CardCanvasData.ts"
+import { setupDarkmode } from "../src/darkmode"
 import { CommandBar } from "../src/CommandBar"
 import { HomeSearch } from "../kanban-ui/HomeSearch"
 import { createRoot } from "react-dom/client"
@@ -22,7 +23,7 @@ const rootEl = document.getElementById("canvas-root")!
 const base = rootEl.dataset.base || "/"
 const canvasID = rootEl.dataset.id || ""
 const hasStrand = rootEl.dataset.strand === "true"
-rootEl.dataset.appearance = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+setupDarkmode()
 // Fonts are served from our own bundle (see web/build.mjs), never a CDN.
 ;(window as any).EXCALIDRAW_ASSET_PATH = `${location.origin}${base}static/canvas-ui/`
 
@@ -94,12 +95,6 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
     throw new HttpError(res.status, res.status === 401 ? "Sign in to use canvases" : msg, parsed)
   }
   return parsed as T
-}
-
-function prefersDark(): boolean {
-  const forced = document.documentElement.dataset.theme
-  if (forced) return forced === "dark"
-  return matchMedia("(prefers-color-scheme: dark)").matches
 }
 
 function slug(title: string): string {
@@ -323,7 +318,12 @@ function Editor({ id }: { id: string }) {
   const savingRef = useRef(false)
   const applyingRef = useRef(false)
   const timerRef = useRef<number | undefined>(undefined)
-  const dark = useMemo(prefersDark, [])
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark")
+  useEffect(() => {
+    const update = () => setDark(document.documentElement.dataset.theme === "dark")
+    document.addEventListener("themechange", update)
+    return () => document.removeEventListener("themechange", update)
+  }, [])
 
   const flash = (t: string) => {
     setToast(t)
@@ -344,7 +344,7 @@ function Editor({ id }: { id: string }) {
         document.title = `${meta.title} — Canvas`
         setInitial({
           elements: restored.elements,
-          appState: { ...restored.appState, theme: dark ? "dark" : "light" },
+          appState: { ...restored.appState, theme: document.documentElement.dataset.theme },
           files: restored.files,
           scrollToContent: true,
         })

@@ -1,61 +1,63 @@
-// Theme controls: the ◐ light/dark toggle and the palette <select>.
-// Both write <html> data attributes ([data-theme], [data-palette]) and
-// localStorage, and both fire "themechange" so mermaid/graph re-render.
-// Listeners are delegated from document so they survive SPA morphs; the
-// bound flag lives in module state because morphing strips DOM attributes.
-let bound = false
+// All three entry points use the same browser preferences. System mode is
+// the absence of an override, including for existing Notes readers.
+let refresh: (() => void) | undefined
 
-function announce() {
-  const root = document.documentElement
-  document.dispatchEvent(
-    new CustomEvent("themechange", {
-      detail: { theme: root.dataset.theme, palette: root.dataset.palette ?? "default" },
-    }),
-  )
+export function paletteNames() {
+  // Shipped alongside the matching CSS rules, including amythest.yaml palettes.
+  const names = typeof document !== 'undefined' && getComputedStyle(document.documentElement).getPropertyValue('--amy-palettes').trim()
+  return names ? names.split(/\s+/) : ['default', 'omarchy']
 }
 
-function applyPalette(name: string) {
-  const root = document.documentElement
-  if (name === "default") delete root.dataset.palette
-  else root.dataset.palette = name
-  localStorage.setItem("palette", name)
-  announce()
+function stored(key: string) {
+  try { return localStorage.getItem(key) } catch { return null }
 }
 
-// syncPicker re-applies the stored palette (localStorage is the source of
-// truth — a morph can strip the <html> attribute) and points the freshly
-// rendered select at it; a stored palette missing from the options
-// (config change) resets to default.
-function syncPicker() {
-  const select = document.getElementById("theme-select") as HTMLSelectElement | null
-  if (!select) return
-  const stored = localStorage.getItem("palette") ?? "default"
-  if ([...select.options].some((o) => o.value === stored)) {
-    if ((document.documentElement.dataset.palette ?? "default") !== stored) {
-      applyPalette(stored)
-    }
-    select.value = stored
-  } else {
-    applyPalette("default")
-    select.value = "default"
-  }
-}
-
+// Re-sync controls after Notes morphs or a React command bar mounts. Bind
+// once so changing screens never adds another listener.
 export function setupDarkmode() {
-  syncPicker()
-  if (bound) return
-  bound = true
-  document.addEventListener("click", (e) => {
-    if (!(e.target as Element).closest?.("#darkmode-toggle")) return
-    const root = document.documentElement
-    const next = root.dataset.theme === "dark" ? "light" : "dark"
-    root.dataset.theme = next
-    localStorage.setItem("theme", next)
-    announce()
+  if (refresh) return refresh()
+  const root = document.documentElement
+  const systemDark = matchMedia('(prefers-color-scheme: dark)')
+  let mode = stored('theme')
+  let palette = stored('palette') || 'default'
+
+  function sync() {
+    const override = mode === 'dark' || mode === 'light' ? mode : null
+    const theme = override ?? (systemDark.matches ? 'dark' : 'light')
+    const picker = document.querySelector<HTMLSelectElement>('#theme-select')
+    const appearance = document.querySelector<HTMLSelectElement>('#theme-mode')
+    if (appearance) appearance.value = override ?? 'system'
+    if (picker) {
+      if (![...picker.options].some(o => o.value === palette)) palette = 'default'
+      picker.value = palette
+    }
+    if (root.dataset.theme === theme && (root.dataset.palette || 'default') === palette) return
+    root.dataset.theme = theme
+    if (palette === 'default') delete root.dataset.palette
+    else root.dataset.palette = palette
+    document.dispatchEvent(new CustomEvent('themechange', { detail: { theme, palette } }))
+  }
+
+  refresh = sync
+  sync()
+  systemDark.addEventListener('change', sync)
+  window.addEventListener('storage', event => {
+    if (event.key !== null && event.key !== 'palette' && event.key !== 'theme') return
+    mode = stored('theme')
+    palette = stored('palette') || 'default'
+    sync()
   })
-  document.addEventListener("change", (e) => {
-    const select = (e.target as Element).closest?.("#theme-select") as HTMLSelectElement | null
-    if (!select) return
-    applyPalette(select.value)
+  document.addEventListener('change', event => {
+    const select = event.target
+    if (!(select instanceof HTMLSelectElement)) return
+    if (select.id === 'theme-mode') mode = select.value === 'system' ? null : select.value
+    else if (select.id === 'theme-select') palette = select.value
+    else return
+    try {
+      if (select.id === 'theme-select') localStorage.setItem('palette', palette)
+      else if (mode) localStorage.setItem('theme', mode)
+      else localStorage.removeItem('theme')
+    } catch { /* Preferences still work on the current page without storage. */ }
+    sync()
   })
 }
