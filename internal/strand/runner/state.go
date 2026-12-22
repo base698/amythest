@@ -402,11 +402,35 @@ func (r *Runner) Enqueue(ctx context.Context, ref strand.BeadRef, order Order) e
 			return err
 		}
 	}
+	if err := r.checkCoordinator(snap.Nodes, order.Parent); err != nil {
+		return err
+	}
 	if last := rec.last(); last != nil && last.Phase != Ended {
 		return fmt.Errorf("%w: run %s of %s hasn't ended", ErrBusy, last.Key, ref.Bead)
 	}
 	rec.Order = &order
 	return r.save(rec)
+}
+
+// A run remains in history after its coordinator releases the bead. Verify
+// the current claim both before replacing an order and on the snapshot
+// fenced by LaunchArea. Reporting a finished turn alone keeps the claim.
+func (r *Runner) checkCoordinator(nodes []*strand.Node, parent RunRef) error {
+	if _, area := r.Store.(areaStore); !area || parent == (RunRef{}) {
+		return nil
+	}
+	rec, err := r.load(parent.Bead)
+	if err != nil {
+		return err
+	}
+	if last := rec.last(); last != nil && last.Key == parent.Key {
+		for _, node := range nodes {
+			if node.ID == parent.Bead.Bead && rec.holds(node) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%w: coordinator %s no longer owns this delegation, queue a new order", ErrBusy, parent.Bead.Bead)
 }
 
 // Report records what an agent's hooks saw: the provider's session ID, the

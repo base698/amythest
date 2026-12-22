@@ -203,3 +203,26 @@ test("hundreds of completed cards are searchable without expanding the graph",()
   }))};
   assert.equal(serverScene(chain,"",size).preferList,false);
 });
+
+test("area handoffs distinguish the claim, pending decision, restart, review and completion", () => {
+  const lab = {base:data.base, project:"Area · Lab", area_root:"a", nodes:[
+    {id:"a", type:"epic", level:"area", title:"Lab"},
+    {id:"p", parent:"a", type:"epic", level:"project", title:"Demo", column:"in_progress", area_session:"strand-run:project"},
+    {id:"w", parent:"p", type:"task", level:"task", title:"Direct", column:"in_progress", area_session:"strand-run:direct"},
+    {id:"m", parent:"p", type:"task", level:"task", title:"Manual", column:"ready", claimable:true, restart:true},
+    {id:"d", parent:"p", type:"task", level:"task", title:"Approval", column:"ready", blocked:true, request:{state:"pending",question:"Deploy?"}},
+  ]};
+  const rows = (parent, showDone=false) => boardRows(lab,serverScene(lab,parent,size),{showDone}).rows;
+  assert.equal(rows("")[0].detail,"strand-run:project");
+  const row = id => rows("p").find(r=>r.node.id===id);
+  assert.equal(row("w").group,"Working");
+  assert.equal(row("w").detail,"strand-run:direct");
+  assert.equal(row("m").group,"Waiting");
+  assert.equal(row("m").detail,"Waiting for restart");
+  assert.equal(row("d").detail,"Deploy?");
+  Object.assign(lab.nodes[2],{column:"verify",area_session:""});
+  assert.equal(row("w").group,"Needs review");
+  lab.nodes[2].column="done";
+  assert.equal(row("w"),undefined);
+  assert.equal(rows("p",true).find(r=>r.node.id==="w").group,"Done");
+});

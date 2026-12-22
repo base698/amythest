@@ -40,7 +40,14 @@ func (s RunnerStore) AreaSnapshot(ctx context.Context) (store.Snapshot, map[stri
 				continue
 			}
 			snap.Nodes = append(snap.Nodes, &b.Node)
-			ready[b.ID] = strand.Readiness{Claimable: b.Claimable, Blocked: b.hasBlockers(), Holds: b.Holds}
+			r := strand.Readiness{Claimable: b.Claimable, Blocked: b.hasBlockers(), Holds: b.Holds}
+			// Release is an explicit stop. A pending order must not reclaim
+			// the bead on the next sweep. Manual Restart is still available.
+			if b.Released && r.Claimable {
+				r.Claimable = false
+				r.Holds = []strand.Hold{{Kind: strand.HoldStage, Detail: "released, use Restart to resume"}}
+			}
+			ready[b.ID] = r
 		}
 		return snap, ready, nil
 	}
@@ -61,6 +68,9 @@ func (s RunnerStore) Claim(ctx context.Context, revision string, ref strand.Bead
 	b := v.Find(ref.Bead)
 	if b == nil || b.ID != ref.Bead || b.Area != s.Project || ref.Project != s.Project {
 		return store.ErrProject
+	}
+	if b.Released {
+		return store.ErrNotReady
 	}
 	_, err = s.Catalog.Apply(ctx, "runner", Change{Action: "claim", Revision: revision, Bead: ref.Bead, Session: assignee})
 	return err

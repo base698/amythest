@@ -1028,3 +1028,19 @@ test("manual actions preview the exact server revision and cancel without writin
   await tap(ui,cx,"delete-confirm");
   assert.deepEqual(writes[2],["delete","-bead","p","-cascade","-confirm","two"]);
 });
+
+test("Restart claims a waiting task for the current Herdr space",async () => {
+  const {ui,cx,screen} = await loaded();
+  const data = {...project("Alpha",null,0),area_revision:"rev",area_root:"a",manual_actions:true,nodes:[
+    {id:"a",type:"epic",level:"area",title:"Alpha"},
+    {id:"w",parent:"a",type:"task",level:"task",status:"open",claimable:true,restart:true,column:"ready",title:"Manual"},
+  ]};
+  ui.readServer(cx,"Alpha");
+  await reply(find("Alpha"),data);
+  ui.inspectServer(ui.serverView.nodes[0],cx);
+  const writes=[];
+  ui.areaWrite = (_,action,args)=>writes.push([action,...args]);
+  assert.match(screen(),/Waiting for restart/);
+  await tap(ui,cx,"area-claim");
+  assert.deepEqual(writes,[["restart","-bead","w","-session","herdr:"+ui.originSpace]]);
+});

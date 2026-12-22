@@ -364,7 +364,21 @@ folder and launcher checks still apply. Queue an order with
 `st runner enqueue` and run the owner's sweep. A coordinator can delegate
 only to its direct children. A claim alone never supplies an executable.
 Unqueued work can be picked up by a person or a signed-in session. Released
-work and newly eligible dependents show a restart action.
+work and newly eligible dependents show a **Restart** action. Release stops
+automatic claims on that bead. Even a queued order waits for a manual
+restart. A coordinator that releases its own claim can no longer delegate,
+and its outstanding orders need a new order from the owner or current
+coordinator. Use `st runner inspect` to see which condition is waiting.
+
+`amy strand list -bead ID` shows the claim in `session`. Herdr displays
+the same identifier in the working row and offers Restart on waiting work.
+The provider session and turn outcome stay in runner history. Reporting
+success leaves the bead Working until it goes through Review and Done.
+Only Done releases dependent work.
+
+Run `go test -count=1 ./cmd/strand -run '^TestAreaRunnerHandoff$' -v`
+with bd installed to exercise the queue against a temporary local catalog.
+The test launcher records requests without starting agents.
 
 ## Migration and rollback
 

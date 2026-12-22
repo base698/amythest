@@ -304,6 +304,9 @@ func (r *Runner) plan(v *view, rec record, order *Order) (*Run, error) {
 			return nil, err
 		}
 	}
+	if err := r.checkCoordinator(v.Nodes, order.Parent); err != nil {
+		return nil, err
+	}
 	parents, err := r.ancestry(*order)
 	if err != nil {
 		return nil, err
