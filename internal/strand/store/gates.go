@@ -142,11 +142,14 @@ type Reviews struct {
 }
 
 func (s *Store) guarded(ctx context.Context, revision string, fn func(*transaction, view, *gates.State, *gates.Engine) error) error {
+	return s.guardedRead(ctx, revision, nil, fn)
+}
+func (s *Store) guardedRead(ctx context.Context, revision string, cache *LibraryReader, fn func(*transaction, view, *gates.State, *gates.Engine) error) error {
 	return s.locked(ctx, func(t *transaction) error {
 		if err := t.clean(); err != nil {
 			return err
 		}
-		v, err := t.read("")
+		v, err := cache.read(t)
 		if err != nil {
 			return err
 		}
@@ -176,9 +179,12 @@ func (s *Store) Reviews(ctx context.Context) (Reviews, error) {
 // ReviewedSnapshot checks enrollment and Read under the same lock as the
 // native read. Do not expose the raw snapshot directly to a client.
 func (s *Store) ReviewedSnapshot(ctx context.Context) (Snapshot, Reviews, error) {
+	return s.reviewed(ctx, nil)
+}
+func (s *Store) reviewed(ctx context.Context, cache *LibraryReader) (Snapshot, Reviews, error) {
 	var snapshot Snapshot
 	var out Reviews
-	err := s.guarded(ctx, "", func(t *transaction, v view, state *gates.State, e *gates.Engine) error {
+	err := s.guardedRead(ctx, "", cache, func(t *transaction, v view, state *gates.State, e *gates.Engine) error {
 		if len(v.Nodes) == 0 {
 			return access.ErrUnknown
 		}

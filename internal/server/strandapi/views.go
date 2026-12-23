@@ -75,6 +75,18 @@ func (s *Handler) MountViews(raw string) {
 			return
 		}
 		q := r.URL.Query()
+		op := "metadata"
+		if alias := q.Get("project"); alias != "" && !q.Has("bindings") && !q.Has("canvases") {
+			switch {
+			case boards[alias] != "":
+				op = "board"
+			case library != nil && library.Roots[alias] != "":
+				op = "library"
+			default:
+				op = "snapshot"
+			}
+		}
+		reads[op].Add(1)
 		switch {
 		case q.Has("canvases"):
 			// A board projection can read its own live drawings. The

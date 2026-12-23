@@ -72,6 +72,19 @@ func (s *Store) check() (project, error) {
 // Open verifies the local identity before any issue command. It never
 // initializes a missing database, follows a redirect or recovers implicitly.
 func Open(ctx context.Context, repo string) (*Store, error) {
+	s, err := checkedStore(repo)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.locked(ctx, (*transaction).validateContext); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// checkedStore checks local files only. Callers must validate bd context
+// under strand.lock before issuing any issue command.
+func checkedStore(repo string) (*Store, error) {
 	if repo == "" {
 		return nil, ErrProject
 	}
@@ -92,29 +105,27 @@ func Open(ctx context.Context, repo string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.locked(ctx, func(t *transaction) error {
-		var info struct {
-			ID       string `json:"project_id"`
-			Backend  string `json:"backend"`
-			Mode     string `json:"dolt_mode"`
-			Database string `json:"database"`
-			Dir      string `json:"beads_dir"`
-			Redirect bool   `json:"is_redirected"`
-			Version  string `json:"bd_version"`
-		}
-		if err := t.query(&info, "context"); err != nil {
-			return err
-		}
-		if info.Redirect || info.Dir != s.path("") || info.ID != s.project.ID || info.Database != s.project.Database ||
-			info.Mode != s.project.Mode || info.Backend != s.project.Backend || !strings.HasPrefix(info.Version, "1.4.") {
-			return fmt.Errorf("%w: bd 1.4 context mismatch", ErrProject)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
 	return s, nil
+}
+
+func (t *transaction) validateContext() error {
+	var info struct {
+		ID       string `json:"project_id"`
+		Backend  string `json:"backend"`
+		Mode     string `json:"dolt_mode"`
+		Database string `json:"database"`
+		Dir      string `json:"beads_dir"`
+		Redirect bool   `json:"is_redirected"`
+		Version  string `json:"bd_version"`
+	}
+	if err := t.query(&info, "context"); err != nil {
+		return err
+	}
+	if info.Redirect || info.Dir != t.path("") || info.ID != t.project.ID || info.Database != t.project.Database ||
+		info.Mode != t.project.Mode || info.Backend != t.project.Backend || !strings.HasPrefix(info.Version, "1.4.") {
+		return fmt.Errorf("%w: bd 1.4 context mismatch", ErrProject)
+	}
+	return nil
 }
 
 type transaction struct {
@@ -137,6 +148,7 @@ func (s *Store) locked(ctx context.Context, fn func(*transaction) error) error {
 		return err
 	}
 	defer f.Close()
+	waitStart := time.Now()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -153,6 +165,11 @@ func (s *Store) locked(ctx context.Context, fn func(*transaction) error) error {
 			return ctx.Err()
 		case <-time.After(20 * time.Millisecond):
 		}
+	}
+	lockWait.observe(waitStart)
+	// Project identity or routing may have changed while waiting, even on a cache hit.
+	if _, err := s.check(); err != nil {
+		return err
 	}
 	home, err := os.MkdirTemp("", "strand-bd-")
 	if err != nil {

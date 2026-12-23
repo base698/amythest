@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/base698/amythest/internal/strand/access"
 	"github.com/base698/amythest/internal/strand/gates"
@@ -22,6 +23,7 @@ const RoutesPath = "/kanban/api/strand/routes"
 type Library struct {
 	Project EditProject
 	Roots   map[string]string
+	reader  *store.LibraryReader
 }
 
 func (s *Handler) ResolveLibrary(views map[string]string) (*Library, error) {
@@ -53,7 +55,7 @@ func (s *Handler) ResolveLibrary(views map[string]string) (*Library, error) {
 		roots[alias] = id
 		seen[id] = true
 	}
-	return &Library{p, roots}, nil
+	return &Library{p, roots, store.NewLibraryReader(p.Repo)}, nil
 }
 
 func liveStrand(ctx context.Context, db *store.Store, projectID, root string) (strandEditRead, error) {
@@ -62,11 +64,16 @@ func liveStrand(ctx context.Context, db *store.Store, projectID, root string) (s
 	if err != nil {
 		return empty, err
 	}
+	return projectRead(snap, reviews, projectID, root)
+}
+func projectRead(snap store.Snapshot, reviews store.Reviews, projectID, root string) (strandEditRead, error) {
+	var empty strandEditRead
 	if snap.ProjectID != projectID {
 		return empty, access.ErrForbidden
 	}
 	graph := snap.Graph
 	if root != "" {
+		var err error
 		graph, err = graph.Subtree(root)
 		if err != nil || len(graph.Nodes) == 0 || graph.Nodes[0].ID != root || graph.Nodes[0].Parent != "" || graph.Nodes[0].Type != "epic" {
 			return empty, store.ErrProject
@@ -82,11 +89,15 @@ func (l *Library) View(r *http.Request, alias string) (EditResponse, error) {
 		return empty, access.ErrForbidden
 	}
 	p := l.Project
-	db, err := store.Open(r.Context(), p.Repo)
+	if l.reader == nil || l.Roots[alias] == "" {
+		return empty, store.ErrProject
+	}
+	snap, reviews, err := l.reader.Read(r.Context(), p.Authority, access.Proof{Cookie: cookies[0].Value})
 	if err != nil {
 		return empty, err
 	}
-	v, err := liveStrand(r.Context(), db.ForRequest(p.Authority, access.Proof{Cookie: cookies[0].Value}), p.ID, l.Roots[alias])
+	defer observeProjection(time.Now())
+	v, err := projectRead(snap, reviews, p.ID, l.Roots[alias])
 	if err != nil {
 		return empty, err
 	}

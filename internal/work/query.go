@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// Unary + removes the outer TEXT affinity so SQLite can seek the JSON
+// expression index rather than sorting all events for every slot. Session IDs are strings.
+const slotOverviewSQL = `SELECT s.collector,s.pane,s.session_id,s.status,s.project,s.tab,s.last_output,s.inactivity,COALESCE(b.id,''),COALESCE(b.version,0),COALESCE(b.card_id,''),COALESCE(b.acked,0),(SELECT COALESCE(MAX(version),0) FROM bindings bv WHERE bv.collector=s.collector AND bv.pane=s.pane),
+ COALESCE((SELECT CASE WHEN json_extract(payload,'$.project')=s.project THEN json_extract(payload,'$.bead') END
+ FROM events INDEXED BY idx_seen_session WHERE kind='slot.seen' AND json_extract(payload,'$.session_id')=+s.session_id AND collector=s.collector
+ ORDER BY received DESC,seq DESC LIMIT 1),'')
+ FROM effective_slots s LEFT JOIN bindings b ON b.collector=s.collector AND b.pane=s.pane AND b.session_id=s.session_id AND b.active=1 WHERE (?='' OR b.card_id=?) AND (?='' OR s.project=?) ORDER BY s.collector,s.pane LIMIT 1000`
+
 // Snapshot is bounded and uses one read transaction so review watermarks describe
 // precisely the output displayed, even while a collector is delivering a batch.
 func (s *Store) Snapshot(card, project string) (CardData, error) {
@@ -94,11 +102,7 @@ func (s *Store) snapshot(card, project, run string, details bool, after, before 
 			return out, e
 		}
 	}
-	rows, e = tx.Query(`SELECT s.collector,s.pane,s.session_id,s.status,s.project,s.tab,s.last_output,s.inactivity,COALESCE(b.id,''),COALESCE(b.version,0),COALESCE(b.card_id,''),COALESCE(b.acked,0),(SELECT COALESCE(MAX(version),0) FROM bindings bv WHERE bv.collector=s.collector AND bv.pane=s.pane),
- COALESCE((SELECT CASE WHEN json_extract(payload,'$.project')=s.project THEN json_extract(payload,'$.bead') END
- FROM events WHERE kind='slot.seen' AND json_extract(payload,'$.session_id')=s.session_id AND collector=s.collector
- ORDER BY received DESC,seq DESC LIMIT 1),'')
- FROM effective_slots s LEFT JOIN bindings b ON b.collector=s.collector AND b.pane=s.pane AND b.session_id=s.session_id AND b.active=1 WHERE (?='' OR b.card_id=?) AND (?='' OR s.project=?) ORDER BY s.collector,s.pane LIMIT 1000`, card, card, project, project)
+	rows, e = tx.Query(slotOverviewSQL, card, card, project, project)
 	if e != nil {
 		return out, e
 	}

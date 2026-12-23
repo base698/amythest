@@ -29,6 +29,14 @@ func TestMetricsEndpoint(t *testing.T) {
 		`amythest_http_request_duration_seconds_bucket{method="GET",code="204",le="+Inf"} 1`,
 		"amythest_go_heap_alloc_bytes",
 		"amythest_vault_notes",
+		"amythest_strand_lock_wait_seconds_count",
+		"amythest_strand_snapshot_read_seconds_count",
+		"amythest_strand_projection_seconds_count",
+		"# TYPE amythest_strand_projection_seconds_count counter",
+		"# TYPE amythest_strand_snapshot_read_seconds_sum counter",
+		"amythest_strand_cache_hits_total",
+		"amythest_strand_cache_misses_total",
+		`amythest_strand_requests_total{operation="library"}`,
 	} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("metrics output missing %q", want)

@@ -570,6 +570,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 		assets = len(v.Assets)
 	}
 	s.metrics.WritePrometheus(w, notes, assets)
+	strandapi.WriteMetrics(w)
 }
 
 func (s *Server) writeJSON(w http.ResponseWriter, v any) {
