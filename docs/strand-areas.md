@@ -10,6 +10,11 @@ current level. Paste a full bead ID into Browse and press Enter to open
 the bead in its parent, even from another area. A signed-in global search
 also accepts a full ID or an old card alias.
 
+To reschedule a task, open it in **Browse**, select **Edit**, choose a
+**Due date** and save. **Clear** removes the date when you save. The same
+date appears in Now and Focus. In Focus, use **Edit card**. Changing the
+date preserves status, priority and dependencies.
+
 On the web board, drag a card up or down to the insertion line, or choose
 **Position** in its details. The order is shared across devices. It applies
 to siblings in the same column and leaves priority, schedule and claims
@@ -175,6 +180,8 @@ amy strand new -revision "$rev" -level project -parent "$root" -title Lab-Rover
 st server new -revision "$rev" -level strand -parent "$project" -title Gait
 st server new -revision "$rev" -level task -parent "$project" -title Calibrate -status backlog
 st server edit -revision "$rev" -bead "$id" -description "$detail" -priority 1
+amy strand edit -revision "$rev" -bead "$id" -due 2027-01-03
+amy strand edit -revision "$rev" -bead "$id" -due=
 st server move -revision "$rev" -bead "$id" -parent "$strand"
 st server move -revision "$rev" -bead "$id" -parent "$project"
 st server link -revision "$rev" -bead "$id" -kind blocks -target "$prerequisite"
@@ -196,7 +203,7 @@ as your draft. Omit `-expected` to require an exact catalog match.
 
 | Operation | Token from the reviewed bead |
 | --- | --- |
-| Edit title, description or priority | `versions.content` |
+| Edit title, description, due date or priority | `versions.content` |
 | Add a comment | `versions.discussion` |
 | Create a child | The parent's `versions.relationships` |
 

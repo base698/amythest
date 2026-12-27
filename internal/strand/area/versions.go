@@ -54,8 +54,13 @@ func (c *Catalog) versionTree(m *manifest, v *View) {
 			if entry.generation == "" || entry.generation != g.Path {
 				input := hashValue(g.ProjectID, n, g.Metadata[n.ID])
 				if entry.inputs != input {
+					content := hashValue("content", b.ID, b.Type, b.Title, b.Description, b.Acceptance, b.Priority, b.Labels, b.ExternalRef)
+					// Preserve existing tokens until a task overrides its imported date.
+					if b.DueDate != nil {
+						content = hashValue(content, *b.DueDate)
+					}
 					entry = versionEntry{inputs: input, versions: Versions{
-						Content:       hashValue("content", b.ID, b.Type, b.Title, b.Description, b.Acceptance, b.Priority, b.Labels, b.ExternalRef),
+						Content:       content,
 						Workflow:      hashValue("workflow", b.ID, b.Status, b.Assignee, b.Session, b.Previous, b.Released, b.Requests, b.Workgraph),
 						Relationships: hashValue("links", b.ID, b.Area, b.Level, b.Parent, n.Dependencies, b.Related, b.External, b.Notes, b.Repositories, b.Origin, b.OriginalID),
 						Discussion:    hashValue("discussion", b.ID, b.Comments),

@@ -3,6 +3,8 @@ package strand
 // AreaFields is the managed part of a native bead's metadata. The parent,
 // assignee, status and description remain ordinary Beads fields.
 type AreaFields struct {
+	// Nil keeps the original imported date. An explicit empty date clears it.
+	DueDate      *string           `json:"dueDate,omitempty"`
 	Requests     []AreaRequest     `json:"requests,omitempty"`
 	Origin       string            `json:"origin,omitempty"`
 	OriginalID   string            `json:"original_id,omitempty"`

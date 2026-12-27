@@ -71,7 +71,7 @@ func importedAreaCard(t *testing.T) (*area.Catalog, *area.Legacy, board.Card, bo
 		t.Fatal(err)
 	}
 	card, err := old.CreateCard("demo", board.CardInput{
-		Title: "Imported", Status: board.Triage, Priority: board.P1, Description: "Keep this", Labels: []string{"original"},
+		Title: "Imported", DueDate: "2026-12-25", Status: board.Triage, Priority: board.P1, Description: "Keep this", Labels: []string{"original"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +140,25 @@ func TestAreaIDSearch(t *testing.T) {
 	}
 }
 
+func TestEditImportedDueDate(t *testing.T) {
+	c, boards, card, src := importedAreaCard(t)
+	for _, due := range []string{"2027-01-03", ""} {
+		v, err := c.Apply(t.Context(), "test", area.Change{Action: "edit", Revision: src.Revision, Expected: src.Content, Bead: src.ID, DueDate: &due})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := v.Find(card.ID)
+		if n.Card.DueDate != due || n.Versions.Content == src.Content || n.Title != card.Title || n.Status != "triage" {
+			t.Fatalf("stale date or changed unrelated field: %+v", n)
+		}
+		b, err := boards.Load("demo")
+		if err != nil || len(b.Cards) != 1 || b.Cards[0].DueDate != due || b.Cards[0].ID != card.ID {
+			t.Fatal("wrong date after reload", b, err)
+		}
+		src = b.Cards[0].Bead
+	}
+}
+
 func TestFocusPriorityOnImportedCard(t *testing.T) {
 	c, boards, card, src := importedAreaCard(t)
 	s := &Server{areas: c}
@@ -168,7 +187,7 @@ func TestFocusPriorityOnImportedCard(t *testing.T) {
 	priority := 3
 	change := area.Change{Action: "edit", Revision: src.Revision, Expected: src.Content, Bead: src.ID, Priority: &priority}
 	saved := save(change, 200)
-	if saved.ID != card.ID || saved.Status != board.Triage || saved.Priority != board.P3 || saved.Description != card.Description ||
+	if saved.ID != card.ID || saved.Status != board.Triage || saved.DueDate != card.DueDate || saved.Priority != board.P3 || saved.Description != card.Description ||
 		len(saved.Labels) != 1 || saved.Labels[0] != "original" || saved.Bead.Content == src.Content || saved.Bead.Discussion != src.Discussion {
 		t.Fatal("wrong saved projection", saved)
 	}

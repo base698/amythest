@@ -20,6 +20,7 @@ type AreaRow struct {
 	strand.Node
 	Metadata json.RawMessage
 	Card     *board.Card
+	DueDate  string
 }
 
 func (p *Project) Prefix() string { return p.prefix }
@@ -47,6 +48,7 @@ func (p *Project) ImportAreaRows(ctx context.Context, rows []AreaRow, revision s
 		if err := json.Unmarshal(x.Metadata, &r.Metadata); err != nil {
 			return store.Snapshot{}, err
 		}
+		dueDate := x.DueDate
 		at := time.Now().UTC()
 		if c := x.Card; c != nil {
 			at = c.CreatedAt
@@ -54,16 +56,17 @@ func (p *Project) ImportAreaRows(ctx context.Context, rows []AreaRow, revision s
 			if c.DoneAt != nil && x.Status == "closed" {
 				r.ClosedAt = stamp(*c.DoneAt)
 			}
-			if c.DueDate != "" {
-				due, err := time.Parse(time.DateOnly, c.DueDate)
-				if err != nil {
-					return store.Snapshot{}, err
-				}
-				r.DueAt = &due
-			}
+			dueDate = c.DueDate
 			for _, m := range c.Comments {
 				r.Comments = append(r.Comments, beadComment{commentID(c.ID, m.ID), x.ID, m.Author, m.Body, *stamp(m.CreatedAt)})
 			}
+		}
+		if dueDate != "" {
+			due, err := time.Parse(time.DateOnly, dueDate)
+			if err != nil {
+				return store.Snapshot{}, err
+			}
+			r.DueAt = &due
 		}
 		if x.Parent != "" {
 			r.Dependencies = append(r.Dependencies, beadLink{x.ID, x.Parent, "parent-child", *stamp(at)})

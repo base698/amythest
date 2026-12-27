@@ -56,6 +56,15 @@ try {
           }
           if (change.action==='edit') {
             assert.equal(r.headers()['x-strand-delta'],'1')
+            if ('dueDate' in change) {
+              assert.deepEqual(Object.keys(change).sort(),['action','bead','dueDate','expected','revision'])
+              assert.equal(change.expected,task.versions.content)
+              task.dueDate=change.dueDate
+              task.versions.content='due'+writes.length
+              writes.push(change)
+              return route.fulfill({json:{manual_actions:true,column_moves:true,aliases:{},repositories:{},
+                nodes:[task],order:nodes.map(n=>n.id),delta_base:change.revision,revision:'r'+writes.length,changed:task.id}})
+            }
             assert.deepEqual(Object.keys(change).sort(),['action','bead','description','expected','revision'])
             assert.equal(change.expected,task.versions.content)
             if (change.expected==='before') {
@@ -381,6 +390,7 @@ try {
     // contents. Explicit reconciliation must never restore an old title.
     const edited=nodes.find(n=>n.id==='t')
     edited.versions={content:'before'}
+    edited.card={id:'original',dueDate:'2026-12-25'}
     await page.reload()
     await button('Edit').click()
     const body=inspector.getByLabel('Description',{exact:true})
@@ -405,6 +415,18 @@ try {
     await inspector.getByRole('button',{name:'Robotics / Lab-Rover / Scan course / Check GPS'}).waitFor()
     await button('Edit').click()
     assert.ok(await button('Save').isDisabled())
+    const due=inspector.getByLabel('Due date',{exact:true})
+    assert.equal(await due.inputValue(),'2026-12-25')
+    await due.fill('2027-01-03')
+    await button('Save').click()
+    await inspector.locator('time[datetime="2027-01-03"]').waitFor()
+    await button('Edit').click()
+    assert.equal(await due.inputValue(),'2027-01-03')
+    await button('Clear due date').click()
+    await button('Save').click()
+    await button('Edit').waitFor()
+    assert.equal(writes.at(-1).dueDate,'')
+    assert.equal(await inspector.locator('.area-due').count(),0)
     Object.assign(edited,{review_only:true,manual_reason:'Waiting for prerequisites to close · GPS (review)',claimable:false,column:'blocked'})
     await page.reload()
     await inspector.getByText(/Waiting for prerequisites to close/).waitFor()

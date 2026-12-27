@@ -32,6 +32,7 @@ type Change struct {
 	Parent      string       `json:"parent,omitempty"`
 	Title       string       `json:"title,omitempty"`
 	Description *string      `json:"description,omitempty"`
+	DueDate     *string      `json:"dueDate,omitempty"`
 	Priority    *int         `json:"priority,omitempty"`
 	Status      string       `json:"status,omitempty"`
 	Session     string       `json:"session,omitempty"`
@@ -50,6 +51,16 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 	}
 	if in.Priority != nil && (*in.Priority < 0 || *in.Priority > 3) {
 		return zero, invalid("priority must be 0 through 3")
+	}
+	if in.DueDate != nil {
+		if in.Action != "edit" && (in.Action != "new" || in.Level != "task") {
+			return zero, invalid("due dates are for tasks only")
+		}
+		if d := *in.DueDate; d != "" {
+			if date, err := time.Parse(time.DateOnly, d); err != nil || date.Year() == 0 {
+				return zero, invalid("use YYYY-MM-DD for the due date or clear it")
+			}
+		}
 	}
 	if in.Expected != "" {
 		reserved, err := c.reserveArea(ctx, in)
@@ -133,7 +144,7 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 		if in.Title == "" || in.Bead != "" {
 			return zero, invalid("new requires a title and no existing bead")
 		}
-		issue := store.NewIssue{Title: in.Title, Type: "epic", Priority: in.Priority, Area: &strand.AreaFields{Level: in.Level}}
+		issue := store.NewIssue{Title: in.Title, Type: "epic", Priority: in.Priority, Area: &strand.AreaFields{Level: in.Level, DueDate: in.DueDate}}
 		if in.Description != nil {
 			issue.Description = *in.Description
 		}
@@ -187,7 +198,10 @@ func (c *Catalog) Apply(ctx context.Context, actor string, in Change) (View, err
 		if errPlan != nil {
 			return zero, errPlan
 		}
-		if in.Action == "edit" && (edit.Title == nil || *edit.Title == b.Title) && (edit.Description == nil || *edit.Description == b.Description) && (edit.Priority == nil || *edit.Priority == b.Priority) {
+		if in.Action == "edit" && (edit.Title == nil || *edit.Title == b.Title) &&
+			(edit.Description == nil || *edit.Description == b.Description) &&
+			(edit.Priority == nil || *edit.Priority == b.Priority) &&
+			(in.DueDate == nil || *in.DueDate == b.date()) {
 			v.Changed = b.ID
 			return v, nil
 		}
@@ -327,8 +341,14 @@ func (v View) plan(b, p *Bead, actor string, in Change) (store.Edit, error) {
 		}
 		e.Description = in.Description
 		e.Priority = in.Priority
-		if e.Title == nil && e.Description == nil && e.Priority == nil {
-			return e, invalid("supply title, description or priority")
+		if in.DueDate != nil {
+			if b.Level != "task" {
+				return e, invalid("due dates are for tasks only")
+			}
+			f.DueDate = in.DueDate
+		}
+		if e.Title == nil && e.Description == nil && e.Priority == nil && in.DueDate == nil {
+			return e, invalid("supply title, description, priority or due date")
 		}
 	case "move":
 		if p == nil || !strand.CanNest(p.Level, b.Level) || b.Parent == p.ID {

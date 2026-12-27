@@ -37,6 +37,16 @@ type Bead struct {
 	Board      string        `json:"board,omitempty"`
 }
 
+func (b *Bead) date() string {
+	if b.DueDate != nil {
+		return *b.DueDate
+	}
+	if b.Card != nil {
+		return b.Card.DueDate
+	}
+	return ""
+}
+
 type View struct {
 	ColumnOrder     map[string][]string   `json:"column_order"`
 	DeltaBase       string                `json:"delta_base,omitempty"`
@@ -118,6 +128,7 @@ func project(m *manifest, revision string) (View, error) {
 				v.Aliases[b.OriginalID] = b.ID
 			}
 			if b.Card != nil {
+				b.Card.DueDate = b.date()
 				if v.Aliases[b.Card.ID] != "" || b.Card.ID == "" {
 					return View{}, store.ErrProject
 				}

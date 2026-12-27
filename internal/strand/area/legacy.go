@@ -127,6 +127,7 @@ func (v View) ProjectedCard(n *Bead) board.Card {
 	}
 	c.Bead = board.BeadSource{ID: n.ID, Revision: v.Revision, Content: n.Versions.Content, Discussion: n.Versions.Discussion}
 	c.Title, c.Description, c.Assignee = n.Title, n.Description, n.Assignee
+	c.DueDate = n.date()
 	c.Labels = n.Labels
 	c.Priority = board.Priority(fmt.Sprintf("p%d", n.Priority))
 	switch n.Status {

@@ -42,6 +42,7 @@ func (s *Store) Read(ctx context.Context) (Snapshot, error) {
 // parent projected from workgraph.parentId is not a removable native edge.
 type issue struct {
 	strand.Node
+	DueAt    string          `json:"due_at,omitempty"`
 	Metadata json.RawMessage `json:"metadata,omitempty"`
 }
 

@@ -22,7 +22,7 @@ type Node = {
   requests?: RequestRecord[]
   id: string; title: string; level: Level; area: string; parent?: string; issue_type: string
   status: string; column: string; schedule?: string; active: number; blocked_count: number
-  priority: number; description?: string; labels?: string[]; assignee?: string; claimable: boolean; waiting?: boolean
+  priority: number; dueDate?: string; description?: string; labels?: string[]; assignee?: string; claimable: boolean; waiting?: boolean
   session?: string; dependencies?: Bead['dependencies']; notes?: string[]; note_backlinks?: string[]; backlinks?: string[]
   repositories?: Record<string, string>; comments?: { author: string; at: string; text: string }[]
   board?: string; card?: { id: string; dueDate?: string; comments?: { author: string; body: string; createdAt: string }[]
@@ -425,7 +425,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
                   {awaitingReceipt(n.requests?.at(-1)) && <span className="decision-tag">Awaiting delivery</span>}
                   {(deep || n.assignee) && <small>{[deep && find(n.parent)?.title,n.assignee].filter(Boolean).join(' · ')}</small>}
                   {!!n.labels?.length && <span className="labels">{n.labels.map(l => <span key={l} className="label">{l}</span>)}</span>}
-                  {n.card?.dueDate && <time>{n.card.dueDate}</time>}
+                  {taskDue(n) && <time dateTime={taskDue(n)}>{taskDue(n)}</time>}
                 </button>
                 {n.level !== 'task' && <div className="area-counts"><span>{n.active} working</span>
                   <span data-held={n.blocked_count>0}>{n.blocked_count} blocked</span><button className="area-link" onClick={() => inspect(n.id)}>Inspect</button></div>}
@@ -448,19 +448,25 @@ type InspectorProps = {
   write: (change: Change) => Promise<Deletion|undefined>; open: (id:string)=>void; close: ()=>void; path:(id:string)=>string
   restriction:(id?:string)=>Node|undefined; inspect:(id:string)=>void
 }
+function taskDue(n: Node) {
+  return n.dueDate ?? n.card?.dueDate ?? ''
+}
+
 function BeadEditor({n,write,saving}:Pick<InspectorProps,'n'|'write'|'saving'>) {
   const [base,setBase] = useState(n)
-  const [draft,setDraft] = useState({title:n.title, description:n.description || '', priority:n.priority})
+  const [draft,setDraft] = useState({title:n.title, description:n.description || '', priority:n.priority, dueDate:taskDue(n)})
   const renamed = draft.title !== base.title
   const described = draft.description !== (base.description || '')
   const reprioritized = draft.priority !== base.priority
-  const modified = renamed || described || reprioritized
+  const rescheduled = draft.dueDate !== taskDue(base)
+  const modified = renamed || described || reprioritized || rescheduled
   const conflict = base.versions?.content !== n.versions?.content ||
-    base.title !== n.title || base.description !== n.description || base.priority !== n.priority
+    base.title !== n.title || base.description !== n.description || base.priority !== n.priority || taskDue(base) !== taskDue(n)
   function reconcile(keep:boolean) {
     setDraft({
       title:keep && renamed ? draft.title : n.title,
       description:keep && described ? draft.description : n.description || '',
+      dueDate:keep && rescheduled ? draft.dueDate : taskDue(n),
       priority:keep && reprioritized ? draft.priority : n.priority,
     })
     setBase(n)
@@ -471,11 +477,12 @@ function BeadEditor({n,write,saving}:Pick<InspectorProps,'n'|'write'|'saving'>) 
     void write({action:'edit',bead:n.id,expected:base.versions?.content,
       title:renamed ? draft.title : undefined,
       description:described ? draft.description : undefined,
+      dueDate:rescheduled ? draft.dueDate : undefined,
       priority:reprioritized ? draft.priority : undefined})
   }}>
     {conflict && <div className="area-restriction" role="alert">
       <strong>Another edit was saved. Your draft is below.</strong>
-      <p>Latest title · {n.title} · P{n.priority}</p>
+      <p>Latest title · {n.title} · P{n.priority}{n.level === 'task' && (taskDue(n) ? ' · Due ' + taskDue(n) : ' · No due date')}</p>
       <p className="area-latest">{n.description || 'No description'}</p>
       <button type="button" className="quiet" onClick={()=>reconcile(true)}>Keep my edits</button>
       <button type="button" className="quiet" onClick={()=>reconcile(false)}>Use latest</button>
@@ -484,6 +491,13 @@ function BeadEditor({n,write,saving}:Pick<InspectorProps,'n'|'write'|'saving'>) 
       onChange={e=>setDraft({...draft,title:e.target.value})}/>
     <textarea aria-label="Description" name="description" rows={7} value={draft.description}
       onChange={e=>setDraft({...draft,description:e.target.value})}/>
+    {n.level === 'task' && <div className="area-due">
+      <label htmlFor="bead-due">Due date</label>
+      <input id="bead-due" name="dueDate" type="date" max="9999-12-31" value={draft.dueDate}
+        onChange={e=>setDraft({...draft,dueDate:e.target.value})}/>
+      {draft.dueDate && <button type="button" className="area-link" aria-label="Clear due date"
+        onClick={()=>setDraft({...draft,dueDate:''})}>Clear</button>}
+    </div>}
     <select aria-label="Priority" name="priority" value={draft.priority}
       onChange={e=>setDraft({...draft,priority:Number(e.target.value)})}>
       {[0,1,2,3].map(p=><option value={p} key={p}>P{p}</option>)}
@@ -510,6 +524,7 @@ function AreaInspector({n,data,busy,posted,saving,user,write,close,open,path,ref
   return <aside className="area-inspector">
     <header><span className="area-kind">{n.level} · {archivedArea(n) ? 'Archived' : n.column}</span><button className="area-link" disabled={busy} onClick={refresh}>Reload</button><button className="icon-button" aria-label="Close details" onClick={close}>×</button></header>
     <h2>{n.title}</h2><code>{n.id}</code>
+    {!editing && taskDue(n) && <div className="area-due">Due <time dateTime={taskDue(n)}>{taskDue(n)}</time></div>}
     {held && <div className="area-restriction"><strong>Read-only</strong> · {holdMessage(held)}
       <button className="area-link" onClick={() => inspect(held.id)}>View {held.level} details</button></div>}
     {archivedArea(n) && <p className="area-restriction">

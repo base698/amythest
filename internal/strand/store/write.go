@@ -255,6 +255,15 @@ func fields(r issue, e Edit, create bool) (issue, []string, error) {
 		if !create && meta["amythest_area"] == nil {
 			return r, nil, ErrProject
 		}
+		// Keep the native Beads deadline in the same guarded write as the
+		// calendar date. Plain --due=YYYY-MM-DD depends on the host timezone.
+		if d := e.Area.DueDate; d != nil {
+			stamp := *d
+			if stamp != "" {
+				stamp += "T00:00:00Z"
+			}
+			set("due", &r.DueAt, &stamp)
+		}
 		meta["amythest_area"], err = json.Marshal(e.Area)
 		if err != nil {
 			return r, nil, err

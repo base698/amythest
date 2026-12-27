@@ -305,7 +305,10 @@ export function CardEditor({ card, board, boardTitle, error, workspace, busy, ag
                       <option value="p2">P2 · Normal</option><option value="p3">P3 · Low</option>
                     </select></label>
                   </div>
-                  {card?.bead ? <p className="hint">Edit the title, description and priority here. Open the board to change this bead’s status or links.</p> : <>
+                  {card?.bead ? <>
+                    <label>Due date<input type="date" max="9999-12-31" value={dueDate} onChange={event => setDraft({ ...draft, dueDate: event.target.value })} /></label>
+                    <p className="hint">Open the board to change this bead’s status or links.</p>
+                  </> : <>
                   <label>Assignee<select value={assigneeChoice} onChange={event => {
                     const value = event.target.value
                     setCustom(value === 'custom')

@@ -90,7 +90,7 @@ func (c *Catalog) transfer(ctx context.Context, m *manifest, v View, b, p *Bead)
 		if err != nil {
 			return View{}, err
 		}
-		rows = append(rows, migration.AreaRow{Node: x, Metadata: raw, Card: old.Card})
+		rows = append(rows, migration.AreaRow{Node: x, Metadata: raw, Card: old.Card, DueDate: old.date()})
 		marker := old.AreaFields
 		marker.MovedTo = x.ID
 		discarded := "discarded"

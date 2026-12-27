@@ -50,6 +50,8 @@
 .area-inspector h3 { margin:22px 0 9px; font-size:13px }
 .area-inspector fieldset { padding:0; margin:0; border:0; min-width:0 }
 .area-inspector form :is(select,input,textarea) { flex:1 1 134px }
+.area-inspector .area-due { display:flex; align-items:center; flex:1 1 100%; gap:8px; min-width:0; margin:6px 0; font-size:13px }
+.area-inspector .area-due input { min-width:0 }
 .area-inspector form textarea { flex-basis:100%; resize:vertical }
 .area-link-picker { flex:1 1 100%; min-width:0; display:grid; gap:7px; font-size:13px }
 .area-link-picker small { display:block; color:var(--muted); font-size:12px; line-height:1.45 }

@@ -21,11 +21,11 @@ export function cardDraft(card?: Card): CardDraft {
 export type CardPatch = Partial<Omit<CardDraft, 'labels'> & { labels: string[]; expectedDescription: string }>
 
 function beadEdit(card: Card, patch: CardPatch) {
-  const { title, description, priority, expectedDescription, ...other } = patch
-  if (Object.keys(other).length) throw new Error('Only title, description and priority can be edited here.')
+  const { title, description, dueDate, priority, expectedDescription, ...other } = patch
+  if (Object.keys(other).length) throw new Error('Only title, description, due date and priority can be edited here.')
   if (expectedDescription !== undefined && expectedDescription !== card.description) throw new Error('The description changed. Refresh and review this bead.')
   if (title !== undefined && !title.trim()) throw new Error('Enter a title.')
-  return { action: 'edit', title, description, priority: priority === undefined ? undefined : Number(priority.slice(1)) }
+  return { action: 'edit', title, description, dueDate, priority: priority === undefined ? undefined : Number(priority.slice(1)) }
 }
 
 // The boards endpoint only projects Strand data. Keep the exact version

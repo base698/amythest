@@ -59,7 +59,8 @@ try {
         } else {
           assert.equal(body.expected, card.bead.content)
           if (body.priority === 0) return route.fulfill({status:409})
-          assert.deepEqual(body,{action:'edit',priority:3,revision:'r1',bead:'area-k_fixture',expected:'c1'})
+          assert.deepEqual(body,{action:'edit',priority:3,dueDate:'2027-01-03',revision:'r1',bead:'area-k_fixture',expected:'c1'})
+          card.dueDate = body.dueDate
           card.priority = 'p3'
           card.bead.content = 'c2'
         }
@@ -116,6 +117,8 @@ try {
     await button('Edit card').click()
     const priority = page.getByLabel('Priority',{exact:true})
     await priority.selectOption('p3')
+    const due=page.getByLabel('Due date',{exact:true})
+    await due.fill('2027-01-03')
     await button('Save card').click()
     await button('Edit card').waitFor()
     assert.equal(card.priority,'p3')
@@ -126,6 +129,7 @@ try {
     await page.getByText('Saved after editing',{exact:true}).waitFor()
     await button('Edit card').click()
     assert.equal(await priority.inputValue(),'p3')
+    assert.equal(await due.inputValue(),'2027-01-03')
     await priority.selectOption('p0')
     await button('Save card').click()
     await page.locator('.card-editor').getByText(/This bead changed/).waitFor()
