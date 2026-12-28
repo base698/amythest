@@ -83,6 +83,22 @@ DEFINITE_REJECTIONS = {
 }
 
 
+async def retry_read(stage, operation, *args):
+    """Retry only replay-safe Telegram reads; never wrap reply delivery."""
+    for delay in (2, 4, 8, 16, 32, 60, None):
+        try:
+            return await operation(*args)
+        except errors.ServerError as exc:
+            request = getattr(exc, 'request', None)
+            rpc = type(request).__name__ if request is not None else 'unknown'
+            action = f'retry in {delay}s' if delay else 'retries exhausted'
+            print(f'Telegram {stage}: {type(exc).__name__} rpc={rpc}; {action}',
+                  file=sys.stderr, flush=True)
+            if delay is None:
+                raise
+            await asyncio.sleep(delay)
+
+
 class Connector:
     def __init__(self, client, gateway, journal, account, chats, all_chats=False, send=False, files_dir=None):
         self.client, self.gateway, self.journal = client, gateway, journal
@@ -229,6 +245,10 @@ class Connector:
             await asyncio.sleep(2)
 
     async def backfill(self, initial):
+        # Completed dialogs have checkpoints; partial scans re-spool by message ID.
+        await retry_read('backfill', self._scan, initial)
+
+    async def _scan(self, initial):
         async for dialog in self.client.iter_dialogs():
             if not self.accepts(dialog.id):
                 continue
@@ -278,6 +298,14 @@ def credentials(path, interactive):
     return int(value['api_id']), value['api_hash']
 
 
+async def identity(client):
+    # is_user_authorized maps even RPC 500s to False. get_me distinguishes them.
+    me = await retry_read('get_me', client.get_me)
+    if me is None:
+        raise ValueError('Telegram login required; run amy-telegram login in a terminal')
+    return me
+
+
 async def main(args):
     os.umask(0o077)
     state = Path(args.state)
@@ -307,9 +335,7 @@ async def main(args):
             print('Telegram session saved. Use amy-telegram chats to choose conversations.')
             return
         await client.connect()
-        if not await client.is_user_authorized():
-            raise ValueError('Telegram login required; run amy-telegram login in a terminal')
-        me = await client.get_me()
+        me = await identity(client)
         if me.bot:
             raise ValueError('A personal Telegram account is required, not a bot token')
         if args.command == 'chats':
@@ -325,7 +351,7 @@ async def main(args):
                               files_dir=state / 'incoming')
         async def incoming(event):
             try:
-                await connector.capture(event.message)
+                await retry_read('incoming', connector.capture, event.message)
             except Exception:
                 # Restart so backfill recovers anything that couldn't be spooled.
                 await client.disconnect()
@@ -333,7 +359,7 @@ async def main(args):
         client.add_event_handler(incoming, events.NewMessage)
         await connector.heartbeat()
         await connector.backfill(args.initial)
-        await client.catch_up()
+        await retry_read('catch_up', client.catch_up)
         worker = asyncio.create_task(connector.loop())
         recovery = asyncio.create_task(connector.recover_gaps(args.initial))
         try:
