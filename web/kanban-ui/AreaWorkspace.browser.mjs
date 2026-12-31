@@ -18,7 +18,7 @@ try {
     const nodes = fixture.nodes.map(n => node(n.id,n.title,n.parent,n.level,n))
     const proof = {area:'archived-db',column:'blocked'}
     nodes.push(node('proof','Proof',undefined,'area',{...proof,status:'deferred'}),
-      node('general','Proof · General','proof','project',proof),
+      node('general','Proof · General','proof','project',{...proof,remaining_tasks:1}),
       node('voices','Better voices','general','task',{...proof,status:'backlog',comments:[{author:'test',text:'Kept history',at:'2026-11-18'}]}))
     const errors = [], writes = [], watches = []
     const column_order = {}
@@ -142,6 +142,7 @@ try {
     const inspector=page.locator('.area-inspector')
     await page.goto(base+'?tab=browse')
     await page.getByText('Robotics',{exact:true}).waitFor()
+    await page.getByText('3 tasks remaining',{exact:true}).waitFor()
     const archive = button('Archived areas · 1')
     assert.equal(await archive.getAttribute('aria-expanded'),'false')
     assert.equal(await page.locator('.card-title').filter({hasText:'Proof'}).count(),0)
@@ -174,11 +175,14 @@ try {
     await archive.click()
     await page.getByText('Robotics',{exact:true}).click()
     await page.getByText('Lab-Rover',{exact:true}).click()
+    await page.getByText('1 task remaining',{exact:true}).waitFor()
+    assert.equal(await page.locator('.area-remaining').count(),1)
     await button('No strand · 2').click()
     assert.equal(await page.locator('.card-title').count(),2)
     await button('No strand · 2').click()
     await button('Graph').click()
     assert.equal(await page.locator('.strand-node').count(),3)
+    await page.getByRole('button',{name:/Open Gait, .*1 task left/}).waitFor()
     await button('Expand all').click()
     assert.equal(await page.locator('.strand-node').count(),4)
     await button('Board').click()

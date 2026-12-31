@@ -10,6 +10,11 @@ current level. Paste a full bead ID into Browse and press Enter to open
 the bead in its parent, even from another area. A signed-in global search
 also accepts a full ID or an old card alias.
 
+Area, project and strand cards show how many tasks remain across the full
+branch, including tasks directly under a project. Blocked tasks and tasks
+in Review still count. Done tasks and discarded branches do not. Filtering
+the board leaves these totals unchanged.
+
 To reschedule a task, open it in **Browse**, select **Edit**, choose a
 **Due date** and save. **Clear** removes the date when you save. The same
 date appears in Now and Focus. In Focus, use **Edit card**. Changing the

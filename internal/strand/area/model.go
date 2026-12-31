@@ -28,6 +28,7 @@ type Bead struct {
 	Schedule   string        `json:"schedule,omitempty"`
 	Active     int           `json:"active"`
 	Blocked    int           `json:"blocked_count"`
+	Remaining  int           `json:"remaining_tasks"`
 	Waiting    bool          `json:"waiting,omitempty"`
 	Claimable  bool          `json:"claimable"`
 	ReviewOnly bool          `json:"review_only,omitempty"`
@@ -244,6 +245,12 @@ func project(m *manifest, revision string) (View, error) {
 			if b.Column == "discarded" {
 				continue
 			}
+			// Count unfinished leaves, not the number of immediate branches.
+			// A task submitted for review stays in scope until it closes.
+			if b.Level == "task" && b.Column != "done" {
+				p.Remaining++
+			}
+			p.Remaining += b.Remaining
 			if b.Column == "working" || b.Active > 0 || b.Status == "in_progress" {
 				p.Active++
 			}

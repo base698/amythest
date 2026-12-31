@@ -176,6 +176,9 @@ test("Area projects, direct tasks, moves and discarded work share the web fixtur
   const ids=(id,expand=false,direct=false)=>serverScene(data,id,size,false,expand,direct).nodes.map(n=>n.id);
   assert.equal(serverScene(data,"",size).nodes[0].remoteState,"Working · 1 working · 1 blocked");
   assert.deepEqual(ids("p"),["s","t","y"]);
+  const project = serverScene(data,"p",size);
+  assert.match(project.nodes.find(n=>n.id==="s").nickname,/1 task left/);
+  assert.equal(boardRows(data,project).rows.find(r=>r.node.id==="s").detail,"1 task left");
   assert.deepEqual(ids("p",false,true),["t","y"]);
   const task=data.nodes.find(n=>n.id==="t");
   task.parent="s";

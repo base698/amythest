@@ -216,6 +216,7 @@ func TestNotesStrandNavigation(t *testing.T) {
 			}
 			for _, want := range []string{
 				`href="` + base + `">Now</a>`, `href="` + base + `?tab=browse">Browse</a>`,
+				`href="` + base + `?tab=agents">Agents</a>`,
 				`href="` + base + `strand/focus">Focus</a>`, `href="` + base + `notes" aria-current="page">Notes</a>`,
 				`href="` + base + `canvas/">Canvas</a>`, `popovertarget="amy-menu"`,
 				`href="` + base + `settings/access">Access</a>`, `id="search-open"`,

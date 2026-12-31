@@ -22,7 +22,7 @@ func TestAreaPane(t *testing.T) {
 	a := &Areas{width: 100, height: 25}
 	a.Update(areaResult{data: v})
 	a.enter("r")
-	if !strings.Contains(a.View(), "1 working · 1 blocked") {
+	if !strings.Contains(a.View(), "3 left") || !strings.Contains(a.View(), "1 working · 1 blocked") {
 		t.Fatal(a.View())
 	}
 	check := func(ids ...string) {

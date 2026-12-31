@@ -100,6 +100,8 @@
   .amy-nav #amy-menu { top: 53px }
 }
 @media(max-width: 410px) {
+  .amy-nav nav { font-size: clamp(12px,3.6vw,14px) }
+  .amy-nav nav :is(a,button) { padding-inline: .6vw }
   .amy-nav .amy-search { font-size: 14px; padding-inline: 6px }
   .amy-nav .amy-search span { overflow: hidden; text-overflow: ellipsis }
   .amy-nav .home-search input::placeholder { font-size: 14px }

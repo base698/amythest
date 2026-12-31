@@ -16,6 +16,7 @@ PRAGMA user_version=2;
 COMMIT;`
 
 type SessionProject struct {
+	Created       string `json:"created_at"`
 	ID            string `json:"session_id"`
 	Collector     string `json:"collector"`
 	Agent         string `json:"agent"`
@@ -46,14 +47,14 @@ func projectNames(tx *sql.Tx) ([]string, error) {
 }
 func sessionProjects(tx *sql.Tx, project string) ([]SessionProject, error) {
 	out := []SessionProject{}
-	rows, e := tx.Query(`SELECT s.id,s.collector,s.agent,s.provider_ref,COALESCE(NULLIF(sl.tab,''),s.provider_ref),COALESCE(sl.status,'gone'),COALESCE(p.project,s.project),s.project,p.project IS NOT NULL,COALESCE(p.version,0) FROM sessions s LEFT JOIN session_projects p ON p.session_id=s.id LEFT JOIN slots sl ON sl.session_id=s.id WHERE (?='' OR COALESCE(p.project,s.project)=?) ORDER BY s.created DESC,s.id LIMIT 1000`, project, project)
+	rows, e := tx.Query(`SELECT s.id,s.collector,s.agent,s.provider_ref,COALESCE(NULLIF(sl.tab,''),s.provider_ref),COALESCE(sl.status,'gone'),COALESCE(p.project,s.project),s.project,p.project IS NOT NULL,COALESCE(p.version,0),s.created FROM sessions s LEFT JOIN session_projects p ON p.session_id=s.id LEFT JOIN slots sl ON sl.session_id=s.id WHERE (?='' OR COALESCE(p.project,s.project)=?) ORDER BY s.created DESC,s.id LIMIT 1000`, project, project)
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var p SessionProject
-		if e = rows.Scan(&p.ID, &p.Collector, &p.Agent, &p.Provider, &p.Title, &p.Status, &p.Project, &p.SourceProject, &p.Assigned, &p.Version); e != nil {
+		if e = rows.Scan(&p.ID, &p.Collector, &p.Agent, &p.Provider, &p.Title, &p.Status, &p.Project, &p.SourceProject, &p.Assigned, &p.Version, &p.Created); e != nil {
 			return nil, e
 		}
 		out = append(out, p)

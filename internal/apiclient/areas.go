@@ -378,6 +378,9 @@ func projectAreas(view StrandView, data area.View, project, bead string) (Strand
 		x := StrandNode{RelationshipsVersion: n.Versions.Relationships, ManualReason: n.ManualReason, Rank: n.Priority, Request: n.LatestRequest(), ID: n.ID, Title: n.Title, Parent: n.Parent, Level: n.Level, Status: n.Status, Type: n.Type,
 			Column: col, Blocked: n.Column == "blocked", ReviewOnly: n.ReviewOnly, Dependencies: n.Dependencies, Session: n.Session, Notes: n.Notes,
 			Restart: n.Waiting, Repositories: n.Repositories, NoteBacklinks: n.NoteBacklinks, Claimable: n.Claimable, Active: n.Active, BlockedCount: n.Blocked}
+		if n.Level != "task" {
+			x.RemainingTasks = &n.Remaining
+		}
 		if bead == "" {
 			view.Nodes = append(view.Nodes, x)
 		} else if bead == n.ID {

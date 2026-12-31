@@ -10,12 +10,12 @@ const API = `${NOTES_BASE}api/work`
 export function mediaURL(hash: string): string { return `${API}/media/${hash}` }
 export type Run = { id: string; collector: string; session_id: string; card_id: string; project: string; started_at: string; finished_at: string; outcome: string; output_version: number; reviewed_through_version: number; historical: boolean; reviewable: boolean }
 type Binding = { id: string; version: number; card_id: string; acknowledged: boolean }
-export type Slot = { bead?: string; collector: string; pane: string; session_id: string; status: string; project: string; tab: string; binding?: Binding; binding_version: number }
-export type Machine = { collector: string; name: string; online: boolean; syncing: boolean }
+export type Slot = { bead?: string; collector: string; pane: string; session_id: string; status: string; project: string; tab: string; binding?: Binding; binding_version: number; last_output_at?: string; active_run_id?: string }
+export type Machine = { collector: string; name: string; online: boolean; syncing: boolean; last_contact?: string }
 export type Artifact = { project?: string; identity_key: string; id: string; link_id: string; run_id: string; card_id: string; kind: string; ref: string; title: string; media_hash: string; available: boolean; remote_path: string; attribution: string; featured: boolean; created_at?: string; input?: boolean }
 export type Document = { project?: string; key: string; run_id: string; kind: string; title: string; body: string; created_at: string }
-export type SessionProject = { session_id: string; collector: string; agent: string; provider_ref: string; title: string; status: string; project: string; source_project: string; assigned: boolean; project_version: number }
-export type Snapshot = { projects: string[]; sessions: SessionProject[]; runs: Run[]; slots: Slot[]; machines: Machine[]; artifacts: Artifact[]; documents: Document[] }
+export type SessionProject = { session_id: string; collector: string; agent: string; provider_ref: string; title: string; status: string; project: string; source_project: string; assigned: boolean; project_version: number; created_at?: string }
+export type Snapshot = { projects: string[]; sessions: SessionProject[]; runs: Run[]; slots: Slot[]; machines: Machine[]; artifacts: Artifact[]; documents: Document[]; before_run?: string }
 export async function read<T>(path: string, signal?: AbortSignal): Promise<T | null> {
  const response = await fetch(`${API}${path}`, { credentials: 'same-origin', signal })
  if (response.status === 404) return null
@@ -57,13 +57,17 @@ async function change(path: string, body: unknown) {
  const response = await fetch(`${API}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf }, body: JSON.stringify(body) })
  if (!response.ok) throw new Error(response.status === 409 ? 'This changed while you were viewing it. Refresh and try again.' : 'Could not save the Work change.')
 }
-export const WorkContext = createContext<{ data: Snapshot | null; inbox: Attention[]; refresh: () => Promise<void> }>({ data: null, inbox: [], refresh: async () => {} })
+export const WorkContext = createContext<{ data: Snapshot | null; inbox: Attention[]; refresh: () => Promise<void>; error?: string }>({ data: null, inbox: [], refresh: async () => {} })
 export function WorkProvider({ children }: { children: ReactNode }) {
  const [data, setData] = useState<Snapshot | null>(null), [inbox, setInbox] = useState<Attention[]>([])
+ const [error, setError] = useState('')
  const lastKey = useRef('')
  const disabled = useRef(false)
  const load = useCallback(async (signal?: AbortSignal) => {
-  const [d, i] = await Promise.all([read<Snapshot>('/snapshot?summary=1', signal), read<Attention[]>('/inbox', signal)])
+  const agents = new URLSearchParams(window.location.search).get('tab') === 'agents'
+  const [d, i] = await Promise.all([read<Snapshot>('/snapshot?summary=1', signal), agents ? null : read<Attention[]>('/inbox', signal)])
+  if (signal?.aborted) return false
+  setError(d ? '' : 'Work is not enabled on this server.')
   if (d === null) {
    disabled.current = true
    if (lastKey.current !== 'null') {
@@ -84,7 +88,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
  }, [])
  const refresh = useCallback(async () => {
   disabled.current = false
-  await load()
+  try { await load() } catch (e) { setError('Could not refresh Work.'); throw e }
  }, [load])
  useEffect(() => {
   const controller = new AbortController()
@@ -97,7 +101,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
      clearInterval(timer)
      timer = undefined
     }
-   } catch { /* Keep the last snapshot during a transient disconnect. */ }
+   } catch { if (!controller.signal.aborted) setError('Could not refresh Work.') }
   }
   void poll()
   timer = setInterval(poll, 15000)
@@ -109,7 +113,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
    document.removeEventListener('visibilitychange', onVisible)
   }
  }, [load])
- const value = useMemo(() => ({ data, inbox, refresh }), [data, inbox, refresh])
+ const value = useMemo(() => ({ data, inbox, refresh, error }), [data, inbox, refresh, error])
  return <WorkContext.Provider value={value}>{children}</WorkContext.Provider>
 }
 export function useWorkEnabled() { return useContext(WorkContext).data !== null }

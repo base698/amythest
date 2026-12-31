@@ -39,6 +39,7 @@
 .area-position { margin:14px 0; font-size:13px }
 .area-position select { min-width:80px; flex:none }
 .area-columns small, .area-counts { font-size:11px; color:var(--muted) }
+.area-columns .area-remaining { color:var(--text-soft); font-size:12px; font-variant-numeric:tabular-nums }
 .area-counts { display:flex; gap:9px; border-top:1px solid var(--border); align-items:center; padding:4px 10px }
 .area-counts button { margin-left:auto }
 .area-counts [data-held=true] { color:var(--danger-text) }

@@ -12,7 +12,8 @@ import (
 const slotOverviewSQL = `SELECT s.collector,s.pane,s.session_id,s.status,s.project,s.tab,s.last_output,s.inactivity,COALESCE(b.id,''),COALESCE(b.version,0),COALESCE(b.card_id,''),COALESCE(b.acked,0),(SELECT COALESCE(MAX(version),0) FROM bindings bv WHERE bv.collector=s.collector AND bv.pane=s.pane),
  COALESCE((SELECT CASE WHEN json_extract(payload,'$.project')=s.project THEN json_extract(payload,'$.bead') END
  FROM events INDEXED BY idx_seen_session WHERE kind='slot.seen' AND json_extract(payload,'$.session_id')=+s.session_id AND collector=s.collector
- ORDER BY received DESC,seq DESC LIMIT 1),'')
+ ORDER BY received DESC,seq DESC LIMIT 1),''),
+ COALESCE((SELECT id FROM runs WHERE session_id=s.session_id AND finished='' AND historical=0),'')
  FROM effective_slots s LEFT JOIN bindings b ON b.collector=s.collector AND b.pane=s.pane AND b.session_id=s.session_id AND b.active=1 WHERE (?='' OR b.card_id=?) AND (?='' OR s.project=?) ORDER BY s.collector,s.pane LIMIT 1000`
 
 // Snapshot is bounded and uses one read transaction so review watermarks describe
@@ -39,8 +40,41 @@ func (s *Store) RunSnapshot(run string) (CardData, error) {
 	}
 	return s.snapshot("", "", run, true, "", "")
 }
+func emptySnapshot() CardData {
+	return CardData{Runs: []Run{}, Artifacts: []Artifact{}, Documents: []Document{}, Slots: []Slot{}, Machines: []Machine{}, Projects: []string{}, Sessions: []SessionProject{}}
+}
+
+// SessionRuns pages through run summaries independently of the overview's
+// recent window. Fetch output only when a reader opens a run via RunSnapshot.
+func (s *Store) SessionRuns(session, before string) (CardData, error) {
+	out := emptySnapshot()
+	if !validID(session) || (before != "" && !validID(before)) {
+		return out, invalid("invalid session_id or before_run")
+	}
+	const pageSize = 50
+	rows, err := s.readDB().Query(`SELECT `+runColumns+` FROM effective_runs
+		WHERE session_id=? AND (?='' OR (started,id)<(SELECT started,id FROM runs WHERE id=? AND session_id=?))
+		ORDER BY started DESC,id DESC LIMIT ?`, session, before, before, session, pageSize+1)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if len(out.Runs) == pageSize {
+			out.BeforeRun = out.Runs[pageSize-1].ID
+			break
+		}
+		r, err := scanRun(rows)
+		if err != nil {
+			return out, err
+		}
+		out.Runs = append(out.Runs, r)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) snapshot(card, project, run string, details bool, after, before string) (CardData, error) {
-	out := CardData{Runs: []Run{}, Artifacts: []Artifact{}, Documents: []Document{}, Slots: []Slot{}, Machines: []Machine{}, Projects: []string{}, Sessions: []SessionProject{}}
+	out := emptySnapshot()
 	tx, e := s.readDB().Begin()
 	if e != nil {
 		return out, e
@@ -109,7 +143,7 @@ func (s *Store) snapshot(card, project, run string, details bool, after, before 
 	for rows.Next() {
 		var p Slot
 		b := Binding{}
-		if e = rows.Scan(&p.Collector, &p.Pane, &p.Session, &p.Status, &p.Project, &p.Tab, &p.LastOutput, &p.Inactivity, &b.ID, &b.Version, &b.Card, &b.Acknowledged, &p.BindingVersion, &p.Bead); e != nil {
+		if e = rows.Scan(&p.Collector, &p.Pane, &p.Session, &p.Status, &p.Project, &p.Tab, &p.LastOutput, &p.Inactivity, &b.ID, &b.Version, &b.Card, &b.Acknowledged, &p.BindingVersion, &p.Bead, &p.ActiveRun); e != nil {
 			rows.Close()
 			return out, e
 		}

@@ -43,6 +43,7 @@ type StrandNode struct {
 	Claimable            bool                `json:"claimable,omitempty"`
 	Active               int                 `json:"active,omitempty"`
 	BlockedCount         int                 `json:"blocked_count,omitempty"`
+	RemainingTasks       *int                `json:"remaining_tasks,omitempty"`
 	ID                   string              `json:"id"`
 	Title                string              `json:"title"`
 	Parent               string              `json:"parent,omitempty"`

@@ -1,0 +1,127 @@
+.agents-page {
+  --online: #64d0be;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.45;
+}
+[data-theme=light] .agents-page { --online: #147a73 }
+.agents-page main {
+  width: min(1160px,94%);
+  margin: auto;
+  padding: 32px 0 60px;
+  overflow-wrap: anywhere;
+}
+.agents-page :is(h1,h2,h3,p) { margin: 0 }
+.agents-title, .agents-controls, .agents-controls > div, .agents-machine header,
+.agents-dialog > header, .agents-paging { display: flex; align-items: center; gap: 12px }
+.agents-title, .agents-controls, .agents-dialog > header { justify-content: space-between }
+.agents-title h1 { font-size: clamp(28px,3vw,40px); letter-spacing: -.035em; line-height: 1.15 }
+.agents-page :is(button,a,summary):focus-visible { outline: 3px solid var(--accent-2); outline-offset: -2px }
+.agents-page :is(button,summary) { cursor: pointer }
+.agents-page :is(button:disabled) { cursor: wait }
+.agents-page :is(main,dialog) a { color: var(--accent-text); text-underline-offset: 3px }
+.agents-page main > p { margin-top: 18px; color: var(--muted) }
+.agents-page [role=alert] { color: var(--danger-text) }
+.agents-controls { margin: 22px 0; flex-wrap: wrap }
+.agents-controls > div { gap: 4px; flex-wrap: wrap }
+.agents-controls button, .agents-slot button, .agents-more, .agents-session {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent-text);
+  text-align: left;
+}
+.agents-controls button {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  padding: 8px 12px;
+  font-weight: 580;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.agents-controls button span { font-size: .9em; font-weight: 450; font-variant-numeric: tabular-nums }
+.agents-views { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 3px }
+.agents-views button[aria-pressed=true] { background: var(--accent-strong); color: white }
+.agents-kinds button { font-size: 14px; padding-inline: 9px }
+.agents-kinds button[aria-pressed=true] { color: var(--accent-text); background: var(--glow) }
+.agents-controls button[aria-pressed=false]:hover { color: var(--text); background: var(--chip) }
+.agents-machine { margin-top: 30px }
+.agents-machine header { flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 14px; margin-bottom: 10px }
+.agents-machine h2 { color: var(--text); font-size: 19px; letter-spacing: -.02em }
+.agents-machine header > :last-child { margin-left: auto }
+.agents-page [data-state] { display: inline-flex; align-items: center; gap: 7px; font-weight: 550 }
+.agents-page [data-state]::before { content: ""; width: 7px; height: 7px; background: currentColor; border-radius: 50%; flex: none }
+.agents-page :is([data-state=Online],[data-state=working]) { color: var(--online) }
+.agents-page :is([data-state=Syncing],[data-state=done]) { color: var(--accent-text) }
+.agents-page [data-state=blocked] { color: var(--danger-text) }
+.agents-list { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); overflow: hidden }
+.agents-list > p { padding: 16px; color: var(--muted) }
+.agents-row {
+  display: grid;
+  grid-template-columns: 11% minmax(0, 1fr) 19% 17% 155px;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 20px;
+  color: var(--muted);
+  font-size: 14px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.agents-row > * { min-width: 0 }
+.agents-row > :last-child { text-align: right; font-variant-numeric: tabular-nums }
+.agents-guide { background: var(--panel-2); font-size: 13px; font-weight: 550; padding-block: 9px; border: none }
+.agents-row strong { color: var(--text-soft); font-size: 15px }
+.agents-row small, .agents-slot button { display: block }
+.agents-row small { margin-top: 2px; font-size: 13px }
+.agents-slot button, .agents-session b { padding: 0; color: var(--accent-text); font-size: 15px; font-weight: 600; overflow-wrap: anywhere }
+.agents-slot .agents-run-link { font-size: 13px; margin-top: 2px }
+.agents-slot button:hover, .agents-session:hover b { text-decoration: underline }
+.agents-session:hover, .agents-more:hover, .agents-slot:hover { background: var(--card-hover) }
+.agents-more { display: block; width: 100%; padding: 12px 20px; border-top: 1px solid var(--border); font-size: 14px; font-weight: 580 }
+.agents-dialog {
+  width: min(720px,94%);
+  max-height: 88dvh;
+  padding: 0 22px 20px;
+  border: 1px solid var(--border-2);
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.agents-dialog::backdrop { background: #090c1e99 }
+body:has(.agents-dialog[open]) { overflow: hidden }
+.agents-dialog > header { position: sticky; top: 0; padding: 18px 0 12px; background: var(--panel); z-index: 1 }
+.agents-dialog h2 { font-size: 20px; min-width: 0 }
+.agents-dialog h3 { font-size: 17px; margin: 20px 0 10px }
+.agents-dialog :is(small,time) { color: var(--muted); font-size: 13px }
+.agents-dialog summary { padding: 12px 0; color: var(--accent-text); font-weight: 580 }
+.agents-dialog summary time { font-weight: 400; margin-left: 10px }
+.agents-run { border-top: 1px solid var(--border) }
+.agents-output { background: var(--panel-2); border-radius: 8px; padding: 12px; margin: 0 0 12px }
+.agents-output pre { max-height: 45vh; overflow: auto; font: 13px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere }
+.agents-paging { margin-top: 8px }
+@media(max-width: 780px) {
+  .agents-page main { padding-top: 20px }
+  .agents-machine { margin-top: 20px }
+  .agents-machine header > :last-child { margin-left: 0 }
+  .agents-machine h2 { flex-basis: 100%; font-size: 17px }
+  .agents-machine header { font-size: 13px; gap: 5px 10px }
+  .agents-controls { gap: 10px; margin: 14px 0 }
+  .agents-controls button { padding: 9px 8px; font-size: 14px }
+  .agents-kinds button { padding-inline: 6px; font-size: 13px; gap: 4px }
+  .agents-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); padding: 14px; gap: 5px 12px; font-size: 13px }
+  .agents-guide { display: none }
+  .agents-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2 }
+  .agents-slot > :nth-child(3), .agents-session > :nth-child(4) { grid-area: 1 / 2; text-align: right; justify-self: end }
+  .agents-slot > :nth-child(5)::before { content: "Output "; }
+  .agents-slot .agents-run-link { margin-left: auto }
+  .agents-row:nth-child(2) { border-top: none }
+  .agents-dialog { padding-inline: 14px }
+  .agents-dialog h2 { font-size: 17px }
+}
+@media(max-width: 365px) {
+  .agents-views button { padding-inline: 5px; font-size: 13px }
+}

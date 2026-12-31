@@ -62,6 +62,8 @@ clients ship separately.
   brings them back, each result flagged with its archived provenance.
 - **Amythest home.** With boards enabled, `/` opens Now, `/?tab=browse`
   opens Browse, `/strand/focus` opens Focus and `/notes` opens the vault.
+  With Work enabled, [Agents](docs/work.md#agents) at `/?tab=agents`
+  shows collector status, live slots and session history.
   Focus shows collected work beside each daily note. Today and Yesterday
   also work without a note. Each vault task has a shortcut to its source
   line. [Map local checkouts](docs/collector.md#routing-herdr-work-and-indexing-commits)

@@ -170,6 +170,7 @@ CREATE INDEX IF NOT EXISTS idx_artifacts_kind_ref ON artifacts(kind, ref);
 CREATE INDEX IF NOT EXISTS idx_slots_session ON slots(session_id);
 CREATE INDEX IF NOT EXISTS idx_seen_session ON events(json_extract(payload,'$.session_id'),received DESC,seq DESC) WHERE kind='slot.seen';
 CREATE INDEX IF NOT EXISTS idx_runs_project_started ON runs(project, started);
+CREATE INDEX IF NOT EXISTS idx_runs_session_started ON runs(session_id, started, id);
 `
 
 const schema = `
@@ -253,6 +254,7 @@ type Document struct {
 	Version    int64  `json:"output_version"`
 }
 type Slot struct {
+	ActiveRun      string   `json:"active_run_id,omitempty"`
 	Bead           string   `json:"bead,omitempty"`
 	BindingVersion int64    `json:"binding_version"`
 	Collector      string   `json:"collector"`
@@ -273,6 +275,7 @@ type Machine struct {
 	Online      bool   `json:"online"`
 }
 type CardData struct {
+	BeforeRun string           `json:"before_run,omitempty"`
 	Projects  []string         `json:"projects"`
 	Sessions  []SessionProject `json:"sessions"`
 	Runs      []Run            `json:"runs"`

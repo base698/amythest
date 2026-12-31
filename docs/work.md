@@ -23,6 +23,19 @@ work.db and media alongside the vault; copying a live database file without its 
 is not a valid backup. SQLite's online backup API or a stopped-service copy is needed.
 Restore drills and reconciliation remain a cutover gate.
 
+## Agents
+
+Open **Agents** at `/?tab=agents` to see the slots each collector reports.
+The list refreshes every 15 seconds while the page is visible. An asleep
+machine shows its last known state. A slot's status, current card binding
+and active run are independent. A run keeps the card it started on.
+
+Select a tab to see its runs or choose **Session history** for the newest
+1,000 sessions, including ended ones. Filter by agent kind or search by
+project, machine, tab or session ID. Expand a run to read its output and
+open artifacts. This view is read-only. Use the card's Work tab to assign
+an agent or review its output.
+
 ## Using the first path
 
 1. Register a collector with `amythest-collector register --server https://host/notes --name laptop`.
@@ -67,7 +80,7 @@ output clock do not claim inactivity or produce synthetic stall alerts.
 Card views are bounded to 200 recent runs, 500 artifact associations and 200 reduced
 messages. Review is disabled for a run whose retained output does not all fit in the
 view. Attention includes up to 1,000 newest unmuted pending reviews; it is not limited to the
-recent-run overview. Larger-history navigation is a remaining task.
+recent-run overview. The Agents page can page through older runs by session.
 
 ## Milestones
 
@@ -159,8 +172,12 @@ and records the rejected position/reason. It does not repair dependent missing I
 
 Readers and owners can use `GET /api/work/snapshot?card_id=&project=`, `/inbox`,
 `/search?q=&card_id=&project=&kind=&after=&before=&limit=` and `/media/{sha256}`.
-Use `snapshot?summary=1` for the smaller overview and `snapshot?run_id=` to inspect
-a specific run. `POST /api/work/dismiss` accepts `{items: [{subject, version}]}`
+Use `snapshot?summary=1` for the smaller overview, including each slot's
+`active_run_id` when present. Use `snapshot?session_id=` for up to 50 run
+summaries, newest first. Pass the response's optional `before_run` value as
+a query parameter with the same session ID to get the next page. Use
+`snapshot?run_id=` to inspect a specific run and its artifacts.
+`POST /api/work/dismiss` accepts `{items: [{subject, version}]}`
 (up to 1,000); a stale version rejects the entire batch with 409. Search applies filters before ranking,
 returns at most 100 hits and indexes a shared artifact once across associations.
 Dates are inclusive YYYY-MM-DD. Refiling changes artifact search scope immediately.

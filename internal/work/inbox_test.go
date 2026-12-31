@@ -71,6 +71,55 @@ func TestInboxContextDismissAndNewOutput(t *testing.T) {
 	}
 }
 
+func TestSessionRunsOutsideOverview(t *testing.T) {
+	s := testStore(t)
+	seed(t, s)
+	other := event(3, "slot.seen")
+	other.Session, other.Pane = "other", "other-pane"
+	ingest(t, s, event(2, "run.start"), other)
+	// A long-running agent and an idle agent with many historical runs.
+	// Equal timestamps exercise the cursor's deterministic tie-break.
+	if _, err := s.db.Exec(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<201)
+		INSERT INTO runs(id,collector,session_id,binding_id,binding_version,card_id,project,started,historical)
+		SELECT printf('past-%03d',i),'collector','other','',0,'','demo','2099-01-01',1 FROM seq`); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Overview()
+	if err != nil || len(d.Runs) != 200 || len(d.Slots) != 2 {
+		t.Fatal(err, len(d.Runs), len(d.Slots))
+	}
+	for _, slot := range d.Slots {
+		if (slot.Session == "session" && slot.ActiveRun != "run") || (slot.Session == "other" && slot.ActiveRun != "") {
+			t.Fatal(slot)
+		}
+	}
+	if _, err = s.AssignProject("assign", "other", "moved", 0); err != nil {
+		t.Fatal(err)
+	}
+	want := 201
+	for cursor := ""; ; {
+		page, err := s.SessionRuns("other", cursor)
+		if err != nil || len(page.Runs) == 0 || len(page.Runs) > 50 {
+			t.Fatal(err, len(page.Runs))
+		}
+		for _, r := range page.Runs {
+			if r.ID != fmt.Sprintf("past-%03d", want) || r.Session != "other" || r.Project != "moved" {
+				t.Fatal(want, r)
+			}
+			want--
+		}
+		if cursor = page.BeforeRun; cursor == "" {
+			break
+		}
+	}
+	if want != 0 {
+		t.Fatal("missing runs", want)
+	}
+	if page, err := s.SessionRuns("session", "past-002"); err != nil || len(page.Runs) != 0 {
+		t.Fatal("foreign cursor", page, err)
+	}
+}
+
 func TestRunSnapshotOutsideRecentWindowAndDismissedBacklog(t *testing.T) {
 	s := testStore(t)
 	seed(t, s)

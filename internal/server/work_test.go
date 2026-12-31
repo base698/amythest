@@ -42,6 +42,12 @@ func TestWorkPrivateRouteCapabilities(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", test.method, test.path, w.Code, w.Body.String())
 		}
 	}
+	if w := req("GET", "/api/work/snapshot?session_id=missing", reader, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"runs":[]`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := req("GET", "/api/work/snapshot?before_run=id", reader, ""); w.Code != 422 {
+		t.Fatal("accepted cursor without a session", w.Code)
+	}
 	token, next, e := s.kanbanAuth.ReplaceCredential(cred.ID, time.Now())
 	if e != nil || next.ClientID != cred.ID {
 		t.Fatal(e)

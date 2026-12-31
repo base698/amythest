@@ -4,7 +4,7 @@ import '../styles/commandBar.css'
 
 type Props = {
   base: string
-  active: 'Now' | 'Browse' | 'Focus' | 'Canvas' | 'Strand'
+  active: 'Now' | 'Browse' | 'Focus' | 'Agents' | 'Canvas' | 'Strand'
   search: ReactNode
   access?: boolean
   logout?: () => void
@@ -35,6 +35,7 @@ export function CommandBar({ base, active, search, access, logout, onFocus, chan
         event.preventDefault()
         onFocus()
       }} aria-current={active === 'Focus' ? 'page' : undefined}>Focus</a>
+      <a href={home + '?tab=agents'} aria-current={active === 'Agents' ? 'page' : undefined}>Agents</a>
       <a href={base + 'notes'}>Notes</a>
       <a href={base + 'canvas/'} aria-current={active === 'Canvas' ? 'page' : undefined}>Canvas</a>
     </nav>

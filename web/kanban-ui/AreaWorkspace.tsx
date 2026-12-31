@@ -21,7 +21,7 @@ type Node = {
   manual_reason?:string; review_only?:boolean; origin?:string; original_id?:string
   requests?: RequestRecord[]
   id: string; title: string; level: Level; area: string; parent?: string; issue_type: string
-  status: string; column: string; schedule?: string; active: number; blocked_count: number
+  status: string; column: string; schedule?: string; active: number; blocked_count: number; remaining_tasks: number
   priority: number; dueDate?: string; description?: string; labels?: string[]; assignee?: string; claimable: boolean; waiting?: boolean
   session?: string; dependencies?: Bead['dependencies']; notes?: string[]; note_backlinks?: string[]; backlinks?: string[]
   repositories?: Record<string, string>; comments?: { author: string; at: string; text: string }[]
@@ -79,7 +79,8 @@ function asGraph(n: Node): Bead {
   const column = n.column === 'done' ? 'done' : n.column === 'working' ? 'in_progress' : n.column === 'review' ? 'verify' :
     n.schedule === 'backlog' || n.schedule === 'triage' ? n.schedule : 'ready'
   return { id: n.id, title: n.title, type: n.issue_type, parent: n.parent, status: n.status, column, priority: n.priority,
-    blocked: n.column === 'blocked', dependencies: n.dependencies?.filter(d => d.type !== 'parent-child'), provider: title(n.level), areaState: { column:n.column, active:n.active, blocked:n.blocked_count } }
+    blocked: n.column === 'blocked', dependencies: n.dependencies?.filter(d => d.type !== 'parent-child'), provider: title(n.level),
+    areaState: { column:n.column, active:n.active, blocked:n.blocked_count, remaining:n.level === 'task' ? undefined : n.remaining_tasks } }
 }
 
 export function AreaWorkspace({session, logout}: { session: Session; logout: () => void }) {
@@ -420,6 +421,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
                   <span className="area-kind">{moving?.bead===n.id ? 'Saving…' : dropTarget === n.id ? 'Move into '+n.level : <>
                     {n.level}{n.level === 'area' && n.status === 'deferred' && ' · Archived'}{n.level === 'task' && n.schedule && ' · ' + n.schedule}{n.waiting && ' · Waiting for restart'}</>}</span>
                   <strong className="card-title">{n.title}</strong>
+                  {n.level !== 'task' && n.remaining_tasks != null && <small className="area-remaining">{n.remaining_tasks} {n.remaining_tasks === 1 ? 'task' : 'tasks'} remaining</small>}
                   {n.review_only && <small>{n.column === 'review' ? 'Waiting for prerequisites to close' : 'Can submit for review'}</small>}
                   {n.requests?.at(-1)?.state === 'pending' && <span className="decision-tag">Needs a decision</span>}
                   {awaitingReceipt(n.requests?.at(-1)) && <span className="decision-tag">Awaiting delivery</span>}

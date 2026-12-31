@@ -143,14 +143,17 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
 		}
 		result, e = s.work.Bind("owner", in.Request, in.Collector, in.Session, in.Card, in.Expected)
 	case "GET /api/work/snapshot":
-		if run := r.URL.Query().Get("run_id"); run != "" {
+		q := r.URL.Query()
+		if q.Has("session_id") || q.Has("before_run") {
+			result, e = s.work.SessionRuns(q.Get("session_id"), q.Get("before_run"))
+		} else if run := q.Get("run_id"); run != "" {
 			result, e = s.work.RunSnapshot(run)
-		} else if r.URL.Query().Get("summary") == "1" {
+		} else if q.Get("summary") == "1" {
 			result, e = s.work.Overview()
-		} else if q := r.URL.Query(); q.Has("after") || q.Has("before") {
+		} else if q.Has("after") || q.Has("before") {
 			result, e = s.work.SnapshotRange(q.Get("card_id"), q.Get("project"), q.Get("after"), q.Get("before"))
 		} else {
-			result, e = s.work.Snapshot(r.URL.Query().Get("card_id"), r.URL.Query().Get("project"))
+			result, e = s.work.Snapshot(q.Get("card_id"), q.Get("project"))
 		}
 	case "GET /api/work/inbox":
 		result, e = s.work.Inbox()

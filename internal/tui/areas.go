@@ -327,6 +327,9 @@ func (a *Areas) View() string {
 		if a.expanded || a.moving != "" || a.discarded {
 			name = a.path(n)
 		}
+		if n.Level != "task" {
+			name += fmt.Sprintf("   %d left", n.Remaining)
+		}
 		if n.Active+n.Blocked > 0 {
 			name += fmt.Sprintf("   %d working · %d blocked", n.Active, n.Blocked)
 		}

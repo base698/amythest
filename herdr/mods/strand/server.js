@@ -156,6 +156,11 @@ function linkedProject(data, cards = true) {
   return linked.size === 1 ? [...linked][0] : "";
 }
 
+function remainingTasks(n) {
+  if (n.level === "task" || n.remaining_tasks == null) return "";
+  return n.remaining_tasks + (n.remaining_tasks === 1 ? " task left" : " tasks left");
+}
+
 const largeLevel = 12;
 
 export function serverScene(data, scope, size, showDone, expanded = false, direct = false) {
@@ -221,7 +226,7 @@ export function serverScene(data, scope, size, showDone, expanded = false, direc
     const source = byID.get(n.id);
     if (data.area_root && source) {
       n.remoteState = source.request?.state==="pending" ? "Needs a decision" : source.restart ? "Waiting for restart" : statusText(source.blocked ? "blocked" : source.column,source.active,source.blocked_count);
-      n.nickname = source.area_session || source.level;
+      n.nickname = [remainingTasks(source), source.area_session || source.level].filter(Boolean).join(" · ");
       if (n.child) n.tasks = serverActivity(data,n.id).buckets.outstanding.map(item => item.id);
       continue;
     }
@@ -339,7 +344,7 @@ export function boardRows(data, scene, {query="", expanded=false, direct=false, 
       prereq ? "Requires " + (byID.get(prereq.depends_on_id)?.title || prereq.depends_on_id) :
       n.blocked_count ? n.blocked_count + " blocked" : n.area_session || "";
     counts.set(group,(counts.get(group)||0)+1);
-    rows.push({node,group,detail,parent:parent!==scene.parent?.title ? parent : "",rank:n.rank || 0});
+    rows.push({node,group,detail:[remainingTasks(n),detail].filter(Boolean).join(" · "),parent:parent!==scene.parent?.title ? parent : "",rank:n.rank || 0});
   }
   rows.sort((a,b)=>groups.indexOf(a.group)-groups.indexOf(b.group) || a.rank-b.rank ||
     a.node.title.localeCompare(b.node.title) || a.node.id.localeCompare(b.node.id));

@@ -12,6 +12,39 @@ import (
 	"github.com/base698/amythest/internal/strand/store"
 )
 
+func TestRemainingTasks(t *testing.T) {
+	snap := store.Snapshot{Graph: strand.Graph{ProjectID: "private"}, Metadata: map[string]json.RawMessage{}}
+	add := func(id, parent, level, status string) {
+		kind := "epic"
+		if level == "task" {
+			kind = "task"
+		}
+		snap.Nodes = append(snap.Nodes, &strand.Node{ID: id, Parent: parent, Type: kind, Status: status})
+		snap.Metadata[id] = []byte(`{"amythest_area":{"level":"` + level + `"}}`)
+	}
+	add("area", "", "area", "open")
+	add("project", "area", "project", "open")
+	add("direct", "project", "task", "backlog")
+	add("strand", "project", "strand", "open")
+	add("working", "strand", "task", "in_progress")
+	add("review", "strand", "task", "review")
+	add("blocked", "strand", "task", "blocked")
+	add("done", "strand", "task", "closed")
+	add("dropped", "strand", "task", "discarded")
+	add("hidden", "project", "strand", "discarded")
+	add("child", "hidden", "task", "open")
+	add("empty", "project", "strand", "open")
+	v, err := project(&manifest{Stores: []generation{{Snapshot: snap}}}, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{"area": 4, "project": 4, "strand": 3, "empty": 0, "direct": 0} {
+		if got := v.Find(id).Remaining; got != want {
+			t.Errorf("%s: got %d remaining, want %d", id, got, want)
+		}
+	}
+}
+
 func TestScopedVersions(t *testing.T) {
 	c := &Catalog{}
 	build := func(path, title, status string) View {
