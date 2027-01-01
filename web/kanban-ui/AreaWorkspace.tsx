@@ -1,5 +1,5 @@
 import { atLevel, childLevels, restrictedParent, restrictionText } from '../../herdr/mods/strand/levels.js'
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { CommandBar } from '../src/CommandBar'
 import { api, API_BASE, boardNameFromPath, type Session } from './kanbanApi'
 import { BOARD_MOUNT, cardIdFromHash, NOTES_BASE, KANBAN_MOUNT } from './mount'
@@ -44,6 +44,7 @@ type View = {
 type Change = { action: string; [key: string]: string | number | boolean | undefined }
 const url = API_BASE + '/strand/areas'
 const columns = ['open', 'working', 'blocked', 'review', 'done']
+const donePageSize = 10
 const archivedArea = (n: Node) => n.level === 'area' && n.status === 'deferred'
 const awaitingReceipt = (q?:RequestRecord) => (q?.state === 'approved' || q?.state === 'changes') && !q.received_at
 const holdMessage = (n: Node) => archivedArea(n)
@@ -65,6 +66,33 @@ function boardOrder(list:Node[], order:View['column_order']) {
     visible.forEach((at,i)=>{ result[slots[i]] = list[at] })
   }
   return result
+}
+
+function DoneHeader({count, open, toggle, page, pages, changePage}: {
+  count:number; open:boolean; toggle:()=>void; page:number; pages:number; changePage:(page:number)=>void
+}) {
+  const label = open ? 'Collapse Done' : 'Expand Done'
+  return <div className="column-header done-header" onKeyDown={e=>{
+    if (!open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+    const step = e.key==='PageDown' ? 1 : e.key==='PageUp' ? -1 : 0
+    if (!step || page+step < 0 || page+step >= pages) return
+    e.preventDefault()
+    changePage(page+step)
+  }}>
+    <h2><button type="button" className="done-toggle" aria-expanded={open} aria-controls="done-cards"
+      title={label} aria-label={label+' ('+count+')'} onClick={toggle}>
+      <span className="done-title">Done</span>
+      <span className="count">{count}</span>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M10 3 5 8l5 5"/>
+      </svg>
+    </button></h2>
+    {open && pages > 1 && <nav className="done-pages" aria-label="Done pages">
+      <button type="button" className="quiet" disabled={page===0} onClick={()=>changePage(page-1)}>Previous</button>
+      <span aria-live="polite">Page {page+1} of {pages}</span>
+      <button type="button" className="quiet" disabled={page===pages-1} onClick={()=>changePage(page+1)}>Next</button>
+    </nav>}
+  </div>
 }
 
 export function areaRoute(location: Location) {
@@ -262,10 +290,41 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
   }
   const moving = saving?.action === 'column' ? saving : undefined
   const cards = boardOrder(list, data?.column_order)
-  const peers = (n:Node) => cards.filter(other=>other.column===n.column && other.parent===n.parent)
+  const columnOf = (n:Node) => moving?.bead===n.id ? moving.status : n.column
+  const done = cards.filter(n => columnOf(n)==='done')
+  const [doneOpen, setDoneOpen] = useState(false)
+  const [donePage, setDonePage] = useState(0)
+  const viewport = useRef<HTMLDivElement>(null)
+  const pages = Math.ceil(done.length / donePageSize)
+  const page = Math.min(donePage, Math.max(0, pages-1))
+  const selectedPage = Math.floor(done.findIndex(n=>n.id===selected?.id) / donePageSize)
+  const searchDone = !!search && done.length > 0
+  const onlyDoneMatches = searchDone && cards.length===done.length
+  useLayoutEffect(() => { setDoneOpen(searchDone) }, [scopeID, search, searchDone])
+  useLayoutEffect(() => { setDonePage(0) }, [scopeID, search, schedule, expanded, direct])
+  useLayoutEffect(() => {
+    if (selectedPage >= 0) {
+      setDoneOpen(true)
+      setDonePage(selectedPage)
+    }
+  }, [scopeID, selected?.id, selectedPage])
+  useLayoutEffect(() => {
+    const board = viewport.current
+    if (!board || graph) return
+    // Done is the last column. Reveal it on narrow boards without panning
+    // away from active search results, then return to Open on collapse.
+    if (doneOpen) board.scrollTop = 0
+    if (!doneOpen) board.scrollLeft = 0
+    else if (!search || onlyDoneMatches || page > 0) board.scrollLeft = board.scrollWidth
+  }, [doneOpen, page, onlyDoneMatches, graph])
+  const visibleDone = doneOpen ? done.slice(page*donePageSize, (page+1)*donePageSize) : []
+  const shownCount = graph || discarded ? list.length : cards.length - done.length + visibleDone.length
+  const peers = (n:Node, source=cards) => source.filter(other=>other.column===n.column && other.parent===n.parent)
   const child = find(dragged)
   const finishDrag = () => { setDragged(''); setDropTarget('') }
-  const siblings = child && data?.column_order ? peers(child) : []
+  // A drop in the header or a gap is relative to this page. The inspector
+  // still offers every position in the full filtered sibling order.
+  const siblings = child && data?.column_order ? peers(child, child.column==='done' ? visibleDone : cards) : []
   // The middle of a valid container still means "move into". Let its
   // edges bubble to the column for insertion alongside it.
   function dropProps(parent?:Node, column?:string) {
@@ -394,7 +453,7 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
       {graph && <button className="quiet" onClick={() => {setZoom(0);setFit(fit+1)}}>Fit</button>}
       {!selected && <button className="quiet" onClick={refresh} disabled={busy}>Reload</button>}
       <span role="status">{moving ? 'Moving to '+title(String(moving.status))+'…' : saving?.action === 'new' ?
-        'Creating '+String(saving.level)+'…' : busy ? 'Saving…' : !data ? 'Loading…' : list.length + ' shown'}</span>
+        'Creating '+String(saving.level)+'…' : busy ? 'Saving…' : !data ? 'Loading…' : shownCount + (shownCount < list.length ? ' of '+list.length : '') + ' shown'}</span>
     </div>
     {!scopeID && archived.length > 0 && <section id="archived-areas" aria-label="Archived areas" hidden={!showArchive}>
       {archived.map(n => <div key={n.id}>
@@ -404,14 +463,17 @@ export function AreaWorkspace({session, logout}: { session: Session; logout: () 
     </section>}
     {error && !selected && <div role="alert" className="error-banner">{error}<button onClick={refresh}>Refresh</button></div>}
     <div className="strand-content">
-      <div className="strand-viewport" key={scopeID}>
+      <div className="strand-viewport" key={scopeID} ref={viewport}>
         {graph ? <StrandGraph project={scopeID} zoom={zoom} onZoomChange={setZoom} fitRequest={fit} beads={scene.beads} scope={scopeID}
           drafts={drafts} tree={tree} selection={selected?.id || ''} onSelect={inspect} onDrill={id => go(id)}/> :
-          <div className="board area-columns">{(discarded ? ['discarded'] : columns).map(col => {
-            const items = cards.filter(n => (moving?.bead===n.id ? moving.status : n.column) === col)
+          <div className="board area-columns" data-done-collapsed={!discarded && !doneOpen}>{(discarded ? ['discarded'] : columns).map(col => {
+            const isDone = col==='done'
+            const items = isDone ? visibleDone : cards.filter(n => columnOf(n) === col)
             return <section className="column" key={col} data-column={col} {...dropProps(undefined,col)}>
-              <div className="column-header"><h2>{title(col)}</h2><span className="count">{items.length}</span></div>
-              <div className="card-list">{items.map(n => <article className="card" key={n.id} data-selected={n.id===selected?.id}
+              {isDone ? <DoneHeader count={done.length} open={doneOpen} toggle={()=>setDoneOpen(!doneOpen)}
+                page={page} pages={pages} changePage={setDonePage}/> :
+                <div className="column-header"><h2>{title(col)}</h2><span className="count">{items.length}</span></div>}
+              <div className="card-list" id={isDone ? 'done-cards' : undefined}>{items.map(n => <article className="card" key={n.id} data-selected={n.id===selected?.id}
                 data-bead={n.id} data-insert={dropTarget==='before:'+n.id ? 'before' : dropTarget==='after:'+n.id ? 'after' : undefined}
                 aria-busy={moving?.bead===n.id} data-dragging={dragged===n.id}
                 draggable={!busy && !discarded && !restriction(n.parent) && (n.level!=='area' || !!data?.column_moves)}

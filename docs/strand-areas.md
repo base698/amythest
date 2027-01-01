@@ -15,6 +15,13 @@ branch, including tasks directly under a project. Blocked tasks and tasks
 in Review still count. Done tasks and discarded branches do not. Filtering
 the board leaves these totals unchanged.
 
+On the Browse board, **Done** starts collapsed and shows the number of
+completed cards. Click its heading to show or hide them. Use **Previous**
+and **Next** to page through ten cards at a time. Page Up and Page Down
+also work while the heading or page controls have focus. You can still
+drop cards onto the collapsed column. Search reveals completed matches,
+and a direct link to a completed card opens its page.
+
 To reschedule a task, open it in **Browse**, select **Edit**, choose a
 **Due date** and save. **Clear** removes the date when you save. The same
 date appears in Now and Focus. In Focus, use **Edit card**. Changing the
